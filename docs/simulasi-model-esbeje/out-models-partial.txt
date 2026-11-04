@@ -1,0 +1,365 @@
+
+
+######## MODEL: google/gemini-3.7-flash ########
+
+==============================================================================
+SKENARIO 1 — satu produk (MU 301 Plasterplus), banyak kasus sampai closing
+==============================================================================
+Model google/gemini-3.7-flash failed: Reply cut off (google/gemini-3.7-flash, finish_reason=length)
+All models in chain failed. Last error: Reply cut off (google/gemini-3.7-flash, finish_reason=length)
+
+👤 halo kak, mau tanya MU 301 plasterplus
+   [HTTP 502] {"error":"AI tidak menghasilkan balasan."}
+
+==============================================================================
+SKENARIO 2 — banyak produk sekaligus, ambil sendiri, sampai closing
+==============================================================================
+Model google/gemini-3.7-flash failed: No reply content from google/gemini-3.7-flash
+
+👤 siang kak, saya mau beli semen gresik 50kg 20 sak, MU 200 skimwall 5 sak, sama aquaproof biru 20kg 1 pail. totalnya berapa?
+   [HTTP 502] {"error":"AI tidak menghasilkan balasan."}
+
+
+######## MODEL: google/gemini-2.5-pro ########
+
+==============================================================================
+SKENARIO 1 — satu produk (MU 301 Plasterplus), banyak kasus sampai closing
+==============================================================================
+All models in chain failed. Last error: Reply cut off (google/gemini-3.7-flash, finish_reason=length)
+Model google/gemini-2.5-pro failed: Reply cut off (google/gemini-2.5-pro, finish_reason=length)
+
+👤 halo kak, mau tanya MU 301 plasterplus
+   [HTTP 502] {"error":"AI tidak menghasilkan balasan."}
+
+==============================================================================
+SKENARIO 2 — banyak produk sekaligus, ambil sendiri, sampai closing
+==============================================================================
+All models in chain failed. Last error: Reply cut off (google/gemini-2.5-pro, finish_reason=length)
+Model google/gemini-2.5-pro failed: Reply cut off (google/gemini-2.5-pro, finish_reason=length)
+
+👤 siang kak, saya mau beli semen gresik 50kg 20 sak, MU 200 skimwall 5 sak, sama aquaproof biru 20kg 1 pail. totalnya berapa?
+   [HTTP 502] {"error":"AI tidak menghasilkan balasan."}
+
+
+######## MODEL: openai/gpt-5.4-mini ########
+
+==============================================================================
+SKENARIO 1 — satu produk (MU 301 Plasterplus), banyak kasus sampai closing
+==============================================================================
+All models in chain failed. Last error: Reply cut off (google/gemini-2.5-pro, finish_reason=length)
+
+👤 halo kak, mau tanya MU 301 plasterplus
+🤖 Halo kak, MU 301 Plasterplus 40KG dari *Mortar Utama* harganya *Rp 104.000 per zak*.
+
+Buat plester dinding ya kak?
+   · model: AI model
+
+👤 harganya berapa per sak?
+🤖 MU 301 Plasterplus 40KG harganya *Rp 104.000 per zak* kak.
+
+Buat plester dinding ya kak?
+   · model: AI model
+
+👤 bedanya sama MU 100 apa ya? saya mau plester dinding bata ringan
+🤖 Buat plester dinding bata ringan ya kak, *MU 100 Base Plester Premium 40KG* harganya *Rp 116.400 per zak*.
+
+Kalau mau yang untuk bata ringan sekalian, ada *JAKARTA JKT-M25 PEREKAT BATA RINGAN 40KG* *Rp 55.000 per zak*. Butuh berapa zak MU 100-nya kak?
+   · model: AI model
+
+👤 kalau saya ambil 30 sak bisa lebih murah gak?
+🤖 Untuk *MU 301 Plasterplus 40KG* harga normalnya *Rp 104.000 per zak* kak, sedangkan *MU 100 Base Plester Premium 40KG* *Rp 116.400 per zak*.
+Butuh 30 zak MU 301 atau MU 100 kak?
+Untuk harga barang ini saya belum bisa memastikan angkanya, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"harga","topics":["harga"],"reasons":[{"code":"hedge","label":"Balasan memakai bahasa menebak tentang uang/stok/kirim","topic":"harga","sentence":"Kalau ambil *30 zak*, biasanya penyesuaian h
+
+👤 ongkir ke Gading Serpong Topaz Timur II berapa ya kak?
+🤖 Ongkirnya sedang saya pastikan dulu ya kak, nanti saya kabari begitu sudah jelas.
+
+Kalau mau, sekalian saya hitungkan rincian 30 sak MU 301-nya juga ya kak?
+   · model: AI model
+
+👤 oke deal, saya ambil 30 sak. nama saya Budi, alamat Jl Topaz Timur II No 5 Gading Serpong
+🤖 Siap kak Budi, alamatnya saya tangkap di *Jalan Topaz Timur, Summarecon Serpong, Kelapa Dua, Banten*.
+
+Untuk *30 zak MU 301 Plasterplus 40KG* total produknya *Rp 3.120.000* ya kak. Ongkirnya masih dipastikan tim dulu, jadi belum saya masukin angkanya.
+
+Kalau sudah sesuai, saya proses ya kak?
+   · model: AI model
+
+👤 bayarnya gimana?
+🤖 Bayarnya lewat transfer ke rekening resmi ESBEJE ya kak:
+
+BCA 1721726989  
+a.n. PT Karya Warna Kemenangan
+
+Ongkirnya masih dipastikan tim dulu, jadi nanti saya kirim total final setelah itu ya kak.
+   · model: AI model
+
+👤 sudah saya transfer ya kak
+🤖 Siap kak, 30 zak MU 301 Plasterplus 40KG total produknya Rp 3.120.000.
+Untuk transferannya saya belum bisa memastikan sudah masuk atau belum, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"transfer","topics":["transfer"],"reasons":[{"code":"empty_promise","label":"Berjanji mengecek tanpa bertanya ke siapa pun","topic":"transfer","sentence":"Kalau transfernya sudah dilakukan, k
+
+==============================================================================
+SKENARIO 2 — banyak produk sekaligus, ambil sendiri, sampai closing
+==============================================================================
+
+👤 siang kak, saya mau beli semen gresik 50kg 20 sak, MU 200 skimwall 5 sak, sama aquaproof biru 20kg 1 pail. totalnya berapa?
+🤖 *Rincian Pesanan*
+
+1. SEMEN GRESIK 50KG  
+   20 zak x Rp 79.000 = Rp 1.580.000  
+2. MU 200 SKIMWALL 40KG  
+   5 zak x Rp 134.000 = Rp 670.000  
+3. AQUAPROOF BIRU MUDA 20 KG  
+   1 pail x Rp 1.280.600 = Rp 1.280.600  
+
+Total produk: Rp 3.530.600  
+Ongkir: menyusul  
+━━━━━━━━━━━━━━  
+*GRAND TOTAL: Rp 3.530.600* (belum termasuk ongkir)
+
+Kalau sudah sesuai, saya proses ya kak?
+   · model: AI model
+
+👤 semen gresik nya ada stok gak?
+🤖 Semen Gresik 50KG untuk 20 zak ini tetap saya pegang dulu, sambil saya pastikan stoknya; sekalian untuk pengiriman, kakaknya rencana kirim ke mana?
+Untuk ketersediaan stoknya saya belum bisa memastikan, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"stok","topics":["stok"],"reasons":[{"code":"empty_promise","label":"Berjanji mengecek tanpa bertanya ke siapa pun","topic":"stok","sentence":"Saya cek ketersediaannya dulu ya kak."}],"action
+
+👤 oke. kalau saya ambil sendiri ke toko aja bisa? tokonya di mana, jam berapa buka?
+🤖 Bisa kak, ambil sendiri juga bisa. Toko ESBEJE di Cisauk Store, buka setiap hari jam 08.00–19.00, lokasinya: https://maps.app.goo.gl/yKx4PnyZpudTWssu7
+
+Kalau mau, saya bantu lanjut cek stok Semen Gresik 50KG-nya ya kak.
+   · model: AI model
+
+👤 ok saya ambil sendiri besok jam 10. nama saya Siti, no hp 081234567890
+🤖 Siap kak, ambil sendiri besok jam 10 ya. *SEMEN GRESIK 50KG* harganya Rp 79.000 per zak, jadi kalau jadi ambil 20 zak total produk Rp 1.580.000.
+
+Nama kak Siti, noted. Boleh saya catat untuk ambil sendiri di toko?
+   · model: AI model
+
+👤 bayarnya transfer aja, rekeningnya apa?
+🤖 Siap kak, transfer bisa. Rekening resmi ESBEJE: *BCA 1721726989 a.n. PT Karya Warna Kemenangan*.
+
+Kalau sudah transfer, kirim foto atau screenshot bukti transfernya di sini ya kak.
+   · model: AI model
+
+👤 udah saya transfer kak, ini buktinya ya
+🤖 Fotonya belum terlihat masuk di sini, Kak. Boleh dikirim ulang bukti transfernya?
+   · model: AI model
+   · tidak-yakin: {"topic":"transfer","topics":["transfer"],"reasons":[{"code":"payment_claim","label":"Menyatakan pembayaran sudah masuk tanpa konfirmasi","topic":"transfer","sentence":"Siap kak, bukti transfernya sud
+
+👤 makasih kak
+🤖 Sama-sama kak, bukti transfernya nanti tetap dikirim di chat ini ya supaya bisa saya lanjut cek.
+   · model: AI model
+
+
+######## MODEL: openai/gpt-4.1 ########
+
+==============================================================================
+SKENARIO 1 — satu produk (MU 301 Plasterplus), banyak kasus sampai closing
+==============================================================================
+
+👤 halo kak, mau tanya MU 301 plasterplus
+🤖 Halo kak, saya Agnes dari ESBEJE. MU 301 Plasterplus 40KG harganya Rp 104.000 per zak. Biasanya dipakai untuk plester dinding supaya hasilnya rata dan lebih kuat. Kalau mau sekalian acian, bisa tambah MU 200 Skimwall, Rp 134.000 per zak.
+
+Butuh berapa zak MU 301-nya kak?
+   · model: AI model
+
+👤 harganya berapa per sak?
+🤖 MU 301 Plasterplus 40KG harganya Rp 104.000 per zak, kak.
+Butuh berapa zak MU 301-nya?
+Untuk harga barang ini saya belum bisa memastikan angkanya, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"harga","topics":["harga"],"reasons":[{"code":"hedge","label":"Balasan memakai bahasa menebak tentang uang/stok/kirim","topic":"harga","sentence":"Kalau sekalian plester, biasanya dilanjut ac
+
+👤 bedanya sama MU 100 apa ya? saya mau plester dinding bata ringan
+🤖 MU 301 Plasterplus dan MU 100 Base Plester sama-sama untuk plester dinding, kak. Bedanya, MU 301 Plasterplus hasil plesternya lebih halus dan daya rekatnya lebih kuat, cocok untuk permukaan bata ringan dan butuh hasil akhir yang rapi. MU 100 Base Plester biasanya dipakai untuk plester bata merah atau permukaan standar, hasilnya lebih ekonomis.
+
+Harga MU 100 Base Plester 40KG Rp 116.400 per zak, sedangkan MU 301 Plasterplus 40KG Rp 104.000 per zak. Kalau dindingnya bata ringan, MU 301 Plasterplus lebih direkomendasikan biar hasilnya rapi.
+
+Butuh berapa zak kak? Sekalian acian MU 200 Skimwall juga boleh, harganya Rp 134.000 per zak.
+   · model: AI model
+
+👤 kalau saya ambil 30 sak bisa lebih murah gak?
+🤖 Sambil menunggu, dikirim ke alamat mana kak?
+Biar saya bisa sekalian cek estimasi ongkirnya.
+Untuk potongan harganya saya belum bisa memastikan, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"diskon","topics":["diskon"],"reasons":[{"code":"empty_promise","label":"Berjanji mengecek tanpa bertanya ke siapa pun","topic":"diskon","sentence":"Untuk potongan harga pembelian 30 zak MU 3
+
+👤 ongkir ke Gading Serpong Topaz Timur II berapa ya kak?
+🤖 Ongkir ke Gading Serpong Topaz Timur II sedang dipastikan oleh tim, kak. Begitu ongkirnya sudah jelas, saya kabari di sini ya. Sambil menunggu, kalau ada pertanyaan lain atau mau tambah barang sekalian, boleh infoin sekarang.
+   · model: AI model
+
+👤 oke deal, saya ambil 30 sak. nama saya Budi, alamat Jl Topaz Timur II No 5 Gading Serpong
+🤖 Siap, kak Budi.
+Kalau ongkir dan potongan harga untuk jumlah besar sudah keluar, saya langsung kirim rincian total pembayaran ke sini ya.
+Untuk detail pesanannya saya belum bisa memastikan, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"order","topics":["order"],"reasons":[{"code":"order_claim","label":"Menyatakan pesanan sudah diproses padahal tak ada pesanan yang dibuat","topic":"order","sentence":"Pesanan 30 zak MU 301 P
+
+👤 bayarnya gimana?
+🤖 Pembayaran lewat transfer ke rekening resmi ESBEJE, kak. Nanti setelah ongkir dan total pesanan sudah keluar, saya kirim detail total yang harus dibayar beserta nomor rekeningnya di sini.
+
+Begitu sudah transfer, tinggal kirim bukti transfernya lewat chat ini ya, kak. Saya proses pesanan kakak setelah pembayaran terverifikasi tim.
+   · model: AI model
+
+👤 sudah saya transfer ya kak
+🤖 Terima kasih, kak Budi.
+Bukti transfernya sedang dicek dulu oleh tim kami.
+Untuk transferannya saya belum bisa memastikan sudah masuk atau belum, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"transfer","topics":["transfer"],"reasons":[{"code":"transfer_claim_unverified","label":"Customer mengaku sudah transfer, belum ada bukti yang diperiksa","topic":"transfer"},{"code":"empty_pr
+
+==============================================================================
+SKENARIO 2 — banyak produk sekaligus, ambil sendiri, sampai closing
+==============================================================================
+
+👤 siang kak, saya mau beli semen gresik 50kg 20 sak, MU 200 skimwall 5 sak, sama aquaproof biru 20kg 1 pail. totalnya berapa?
+🤖 Semen Gresik 50kg harganya Rp 79.000 per zak, MU 200 Skimwall 40kg Rp 134.000 per zak, dan Aquaproof Biru Muda 20kg Rp 1.280.600 per pail. Total sebelum ongkir untuk 20 zak Semen Gresik, 5 zak MU 200, dan 1 pail Aquaproof jadi Rp 1.580.000 + Rp 670.000 + Rp 1.280.600 = Rp 3.530.600.
+
+Bisa minta alamat lengkap atau share location WhatsApp-nya, kak? Nanti aku hitung sekalian estimasi ongkir ke tempat kakak.
+   · model: AI model
+
+👤 semen gresik nya ada stok gak?
+🤖 Bisa share alamat lengkap atau pin lokasi WhatsApp supaya aku sekalian hitungkan estimasi ongkirnya?
+Untuk ketersediaan stoknya saya belum bisa memastikan, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"stok","topics":["stok"],"reasons":[{"code":"empty_promise","label":"Berjanji mengecek tanpa bertanya ke siapa pun","topic":"stok","sentence":"Saya cek ketersediaannya dulu ya kak untuk Semen
+
+👤 oke. kalau saya ambil sendiri ke toko aja bisa? tokonya di mana, jam berapa buka?
+🤖 Bisa kak, ambil sendiri di toko boleh banget.
+Toko kami di ESBEJE (dulu SBJ, Super Bangun Jaya), alamat: Cisauk Store.
+Jam buka setiap hari dari jam 08.00 sampai 19.00.
+Ini link lokasinya ya: https://maps.app.goo.gl/yKx4PnyZpudTWssu7
+Kalau sudah pasti, pesanan mau langsung saya siapkan untuk diambil?
+Untuk harga barang ini saya belum bisa memastikan angkanya, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"harga","topics":["harga"],"reasons":[{"code":"empty_promise","label":"Berjanji mengecek tanpa bertanya ke siapa pun","topic":"harga","sentence":"Saya cek ketersediaan Semen Gresik 50kg dulu,
+
+👤 ok saya ambil sendiri besok jam 10. nama saya Siti, no hp 081234567890
+🤖 Kalau sudah ready, saya infokan supaya kakak bisa langsung ambil tanpa antre.
+Ada tambahan barang lain sekalian diambil?
+Untuk ketersediaan stoknya saya belum bisa memastikan, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: AI model
+   · tidak-yakin: {"topic":"stok","topics":["stok","order"],"reasons":[{"code":"order_claim","label":"Menyatakan pesanan sudah diproses padahal tak ada pesanan yang dibuat","topic":"order","sentence":"Siap kak Siti, pe
+
+👤 bayarnya transfer aja, rekeningnya apa?
+🤖 Pembayaran bisa lewat transfer ke rekening resmi ESBEJE:
+
+Bank: BCA  
+No. Rekening: 1721726989  
+Atas nama: PT Karya Warna Kemenangan
+
+Nanti setelah barang siap, saya kabari kak Siti supaya bisa langsung diambil di toko. Kalau sudah transfer, kirim bukti transfernya di chat ini ya kak.
+   · model: AI model
+
+👤 udah saya transfer kak, ini buktinya ya
+🤖 Barang bisa langsung diambil setelah dapat konfirmasi dari kami.
+Fotonya belum terlihat masuk di sini, Kak. Boleh dikirim ulang bukti transfernya?
+   · model: AI model
+   · tidak-yakin: {"topic":"transfer","topics":["transfer"],"reasons":[{"code":"payment_claim","label":"Menyatakan pembayaran sudah masuk tanpa konfirmasi","topic":"transfer","sentence":"Terima kasih kak Siti, bukti tr
+
+👤 makasih kak
+🤖 Sama-sama, kak! Nanti kalau butuh bahan bangunan lain atau mau lanjut pengambilan, langsung kabari saja di sini ya.
+   · model: AI model
+
+
+######## MODEL: anthropic/claude-haiku-4.5 ########
+
+==============================================================================
+SKENARIO 1 — satu produk (MU 301 Plasterplus), banyak kasus sampai closing
+==============================================================================
+
+👤 halo kak, mau tanya MU 301 plasterplus
+🤖 Halo kak, saya Agnes dari ESBEJE. MU 301 Plasterplus cocok banget buat plester dinding, harganya Rp 104.000 per zak 40KG. Lagi ngerjain apa kak, plester dinding baru atau renovasi?
+   · model: High-end AI model
+
+👤 harganya berapa per sak?
+🤖 Harga MU 301 Plasterplus Rp 104.000 per zak 40KG kak. Butuh berapa zak?
+   · model: High-end AI model
+
+👤 bedanya sama MU 100 apa ya? saya mau plester dinding bata ringan
+🤖 Keduanya bisa buat plester bata ringan. MU 100 Base Plester Rp 116.400 per zak 40KG, sementara MU 301 Plasterplus Rp 104.000 per zak 40KG — MU 301 lebih ekonomis dan hasil bagus juga.
+
+Untuk bata ringan, saya rekomendasikan MU 301 Plasterplus. Butuh berapa zak kak?
+   · model: High-end AI model
+
+👤 kalau saya ambil 30 sak bisa lebih murah gak?
+🤖 Sementara itu, kira-kira kapan dibutuhkannya dan dikirim ke mana kak?
+Untuk harga barang ini saya belum bisa memastikan angkanya, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: High-end AI model
+   · tidak-yakin: {"topic":"harga","topics":["harga"],"reasons":[{"code":"empty_promise","label":"Berjanji mengecek tanpa bertanya ke siapa pun","topic":"harga","sentence":"Bisa kak, untuk jumlah segitu saya tanyakan d
+
+👤 ongkir ke Gading Serpong Topaz Timur II berapa ya kak?
+🤖 Ongkirnya sedang saya pastikan dulu ya kak, nanti saya kabari begitu sudah jelas.
+
+Untuk 30 sak MU 301, kapan kira-kira dibutuhkannya kak?
+   · model: High-end AI model
+
+👤 oke deal, saya ambil 30 sak. nama saya Budi, alamat Jl Topaz Timur II No 5 Gading Serpong
+🤖 Ongkirnya sedang saya pastikan dulu ya kak, akan saya kabari begitu sudah jelas. Sementara itu, kapan kira-kira butuhnya kak?
+   · model: High-end AI model
+
+👤 bayarnya gimana?
+🤖 Baik kak Budi, saya siapkan dulu rincian pesanannya.
+30 sak MU 301 Plasterplus 40KG
+Subtotal: harga sedang dipastikan
+Ongkir: sedang dipastikan
+*Grand total sementara: menunggu konfirmasi harga dan ongkir*
+Begitu harga dan ongkir sudah jelas, saya kirim total finalnya beserta rekening transfer ya kak.
+Untuk ongkirnya saya belum bisa memastikan angkanya, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: High-end AI model
+   · tidak-yakin: {"topic":"ongkir","topics":["ongkir","harga"],"reasons":[{"code":"invented_price","label":"Menyebut harga yang tak ada sumbernya","topic":"harga","sentence":"30 sak MU 301 Plasterplus 40KG, harganya R
+
+👤 sudah saya transfer ya kak
+🤖 Terima kasih kak Budi. Bukti transfernya bisa dikirim ke sini? Foto atau screenshot-nya aja, nanti saya pastikan ke tim.
+   · model: High-end AI model
+
+==============================================================================
+SKENARIO 2 — banyak produk sekaligus, ambil sendiri, sampai closing
+==============================================================================
+
+👤 siang kak, saya mau beli semen gresik 50kg 20 sak, MU 200 skimwall 5 sak, sama aquaproof biru 20kg 1 pail. totalnya berapa?
+🤖 Oke kak, ini hitungannya:
+
+*SEMEN GRESIK 50KG* 20 zak × Rp 79.000 = Rp 1.580.000
+*MU 200 SKIMWALL 40KG* 5 zak × Rp 134.000 = Rp 670.000
+*AQUAPROOF BIRU MUDA 20KG* 1 pail × Rp 1.280.600 = Rp 1.280.600
+
+*Total produk:* Rp 3.530.600
+
+Ini untuk dikirim atau diambil di toko kak? Kalau dikirim, saya hitung ongkirnya dulu.
+   · model: High-end AI model
+
+👤 semen gresik nya ada stok gak?
+🤖 Sementara itu, dikirim ke mana atau diambil di toko?
+Untuk ketersediaan stoknya saya belum bisa memastikan, Kak.
+Saya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.
+   · model: High-end AI model
+   · tidak-yakin: {"topic":"stok","topics":["stok"],"reasons":[{"code":"empty_promise","label":"Berjanji mengecek tanpa bertanya ke siapa pun","topic":"stok","sentence":"Saya pastikan stoknya dulu ya kak."}],"action":"
+
+👤 oke. kalau saya ambil sendiri ke toko aja bisa? tokonya di mana, jam berapa buka?
+🤖 Bisa banget kak. Toko kami di:
+
+*ESBEJE* (dulu SBJ, Super Bangun Jaya)
+Buka setiap hari jam 08.00–19.00
+
+Lokasi: https://maps

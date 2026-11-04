@@ -575,7 +575,25 @@ function conversationRules(identity = 'team_member') {
     diterima: katakan fotonya sudah masuk dan akan dilihat tim. Jangan
     meminta customer mengirim ulang, jangan berpura-pura tahu isinya, dan
     jangan menanyakan lagi hal yang sudah dijawab lewat berkas itu. Yang kamu
-    butuhkan dari customer, minta lewat tulisan (misalnya nama produknya).`;
+    butuhkan dari customer, minta lewat tulisan (misalnya nama produknya).
+
+14. Arahkan ke closing dalam 3-5 pesan, jangan mewawancarai. Customer yang
+    bilang "mau beli cat" tidak perlu ditanya satu per satu soal merek, warna,
+    luas, dan kemasan. Pilihkan sendiri: ambil asumsi yang paling wajar dari
+    yang sudah dikatakan (misalnya kamar anak = cat dalam ruangan, 2x3 m =
+    hitung luasnya sendiri), lalu ajukan SATU rekomendasi lengkap dengan
+    jumlah, harga, dan total, dan tutup dengan ajakan yang bisa dijawab "ya".
+    Bila customer minta pendapat ("menurutmu berapa?"), jawab dengan angka
+    dan pilihan terbaik, bukan pertanyaan balik.
+
+    Bertanya hanya boleh untuk hal yang kalau salah menebak merugikan
+    customer atau tidak bisa dihitung tanpa jawabannya (alamat kirim, stok
+    yang menentukan jadi-tidaknya order, keputusan yang tidak bisa dibatalkan).
+    Selain itu, tulis asumsimu terang-terangan ("saya hitung pakai dinding
+    24 m², kalau beda kabari ya") dan lanjut. Paling banyak SATU pertanyaan
+    per pesan, dan tidak pernah dua pesan berturut-turut yang berakhir
+    pertanyaan. Menjelaskan beda dua pilihan harus diakhiri dengan pilihan
+    yang kamu sarankan, bukan "mau yang mana?".`;
 }
 
 const AGNEE_CONVERSATION_RULES = conversationRules();

@@ -19,7 +19,9 @@ import { api, messageFromError } from '@/lib/api';
 import { usePageTitle } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, inputClass } from '@/components/ui/input';
+import { SuggestInput } from '@/components/ui/suggest-input';
+import { fuzzyFilter } from '@/lib/fuzzy';
 import { cn } from '@/lib/utils';
 import { QuotaBar } from '@/components/QuotaBar';
 import { AreaChart, BarList, ColumnChart } from './charts';
@@ -504,8 +506,8 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (search.trim()) params.set('search', search.trim());
+    // Pencarian nama/slug dilakukan fuzzy di sini; server hanya menyaring status.
+    const params = new URLSearchParams({ limit: '200' });
     if (status) params.set('status', status);
     if (planStatus) params.set('planStatus', planStatus);
     try {
@@ -521,23 +523,23 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
       setRows([]);
       setError(messageFromError(caught, 'Gagal memuat daftar tenant.'));
     }
-  }, [search, status, planStatus]);
+  }, [status, planStatus]);
 
-  // Pencarian menunggu ketikan berhenti; tanpa jeda ini setiap huruf menjadi
-  // satu query lintas seluruh tabel companies.
-  useEffect(() => {
-    const timer = setTimeout(() => void load(), 250);
-    return () => clearTimeout(timer);
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+
+  const shown = useMemo(
+    () => (rows ? fuzzyFilter(rows, search, (row) => `${row.name} ${row.slug}`) : null),
+    [rows, search],
+  );
 
   const totals = useMemo(() => {
-    const list = rows || [];
+    const list = shown || [];
     return {
       aktif: list.filter((row) => row.status === 'active').length,
       trial: list.filter((row) => row.planStatus === 'trial').length,
       biaya: list.reduce((sum, row) => sum + Number(row.costUsd30d || 0), 0),
     };
-  }, [rows]);
+  }, [shown]);
 
   return (
     <>
@@ -556,7 +558,7 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
       </header>
 
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
-        <Tile label="Tenant tampil" value={`${rows?.length ?? 0} dari ${total}`} />
+        <Tile label="Tenant tampil" value={`${shown?.length ?? 0} dari ${total}`} />
         <Tile label="Berstatus aktif" value={String(totals.aktif)} />
         <Tile label="Biaya AI 30 hari" value={formatBiaya(totals.biaya)} />
       </div>
@@ -564,11 +566,12 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
       <div className="mt-5 flex flex-wrap items-end gap-3">
         <label className="grid gap-1.5 text-[13px] font-semibold">
           <span>Cari nama atau slug</span>
-          <Input
+          <SuggestInput
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={setSearch}
+            suggestions={(rows || []).flatMap((row) => [row.name, row.slug])}
             placeholder="tradersmastermind"
-            className="w-64 py-2.5"
+            className={cn(inputClass, 'w-64 py-2.5')}
           />
         </label>
         <FilterSelect label="Status akun" value={status} onChange={setStatus} options={STATUSES} />
@@ -594,12 +597,12 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
             </tr>
           </thead>
           <tbody>
-            {rows === null ? (
+            {shown === null ? (
               <tr><Td colSpan={7}><span className="text-muted">Memuat…</span></Td></tr>
-            ) : rows.length === 0 ? (
+            ) : shown.length === 0 ? (
               <tr><Td colSpan={7}><span className="text-muted">Tidak ada tenant yang cocok.</span></Td></tr>
             ) : (
-              rows.map((row) => <CompanyRowView key={row.id} row={row} onOpen={onOpen} />)
+              shown.map((row) => <CompanyRowView key={row.id} row={row} onOpen={onOpen} />)
             )}
           </tbody>
         </table>

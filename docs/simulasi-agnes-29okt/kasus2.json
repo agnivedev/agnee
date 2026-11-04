@@ -1,0 +1,680 @@
+{
+  "name": "kasus2",
+  "title": "Kasus 2 — Semen, customer MENOLAK tawaran, cuma mau 1 barang",
+  "chatId": "6281390002222@c.us",
+  "nama": "Bu Sari",
+  "timeline": [
+    {
+      "from": "customer",
+      "text": "semen jakarta 40kg ada kak? mau 10 sak"
+    },
+    {
+      "from": "agnes",
+      "text": "Semen Jakarta Type PCC 40KG ada kak, harga per saknya Rp 45.000. Total 10 sak jadi Rp 450.000. Untuk pengirimannya mau diantar ke mana kak?\n\nBaik kak, saya pastikan dulu ya supaya informasinya akurat. Mohon ditunggu sebentar, begitu sudah jelas langsung saya kabari kakak 🙏",
+      "events": [
+        {
+          "kind": "alat_tersedia",
+          "names": [
+            "cek_harga",
+            "cek_ongkir",
+            "susun_rincian",
+            "buat_proforma",
+            "buat_invoice",
+            "cek_alamat",
+            "ask_department"
+          ]
+        },
+        {
+          "kind": "tanya_departemen",
+          "department": "Management",
+          "question": "Stok Semen Jakarta Type PCC 40KG 10 sak",
+          "jenis": "general"
+        },
+        {
+          "kind": "alat",
+          "name": "ask_department",
+          "args": {
+            "department": "Management",
+            "question": "Stok Semen Jakarta Type PCC 40KG 10 sak"
+          },
+          "out": {
+            "status": "sent",
+            "department": "Management",
+            "notified": 3
+          }
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "120363429259153783@g.us",
+          "text": "*Pertanyaan dari asisten untuk tim Management*\nCustomer: +6281390002222\nPertanyaan: \"Stok Semen Jakarta Type PCC 40KG 10 sak\"\n\nJawab dengan *reply* pesan ini di grup, atau tulis #a1b2c3 di jawabanmu. Bisa juga lewat Agnee (menu Pertanyaan AI). Jawaban pertama yang masuk akan diteruskan ke customer."
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "628110001099@c.us",
+          "text": "*Pertanyaan dari asisten untuk tim Management*\nCustomer: +6281390002222\nPertanyaan: \"Stok Semen Jakarta Type PCC 40KG 10 sak\"\n\nMohon dijawab lewat Agnee (menu Pertanyaan AI). Jawaban pertama yang masuk akan diteruskan ke customer."
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "628110001199@c.us",
+          "text": "*Pertanyaan dari asisten untuk tim Management*\nCustomer: +6281390002222\nPertanyaan: \"Stok Semen Jakarta Type PCC 40KG 10 sak\"\n\nMohon dijawab lewat Agnee (menu Pertanyaan AI). Jawaban pertama yang masuk akan diteruskan ke customer."
+        }
+      ]
+    },
+    {
+      "from": "system",
+      "events": [
+        {
+          "kind": "jawaban_departemen",
+          "department": "Management",
+          "answer": "Ada kak, stok aman.",
+          "hasil": {
+            "ok": true,
+            "relayed": true
+          }
+        },
+        {
+          "kind": "alat_tersedia",
+          "names": []
+        }
+      ]
+    },
+    {
+      "from": "agnes",
+      "text": "Semen Jakarta Type PCC 40KG 10 sak ada, stoknya aman kak. Mau dikirim ke mana?",
+      "events": []
+    },
+    {
+      "from": "customer",
+      "text": "Kembangan, Jakarta Barat. Share lokasi https://www.google.com/maps?q=-6.1866,106.7442"
+    },
+    {
+      "from": "agnes",
+      "text": "Baik kak, untuk 10 sak Semen Jakarta Type PCC 40KG ke Kembangan, Jakarta Barat, ongkirnya sedang saya pastikan dulu ya. Nanti langsung saya kabari kalau sudah ada estimasinya.",
+      "events": [
+        {
+          "kind": "alat_tersedia",
+          "names": [
+            "cek_harga",
+            "cek_ongkir",
+            "susun_rincian",
+            "buat_proforma",
+            "buat_invoice",
+            "cek_alamat",
+            "ask_department"
+          ]
+        },
+        {
+          "kind": "tanya_departemen",
+          "department": "Management",
+          "question": "Ongkir Lalamove. Kirim ke: -6.1866,106.7442. Barang: 10 sak Semen Jakarta Type PCC 40KG. Pakai kendaraan apa? Balas nama kendaraannya (boleh dengan jumlah, mis. \"2 motor\"). Pilihan: Motor (20 kg), Sedan (100 kg), Mobil MPV (200 kg), Van (600 kg), Pick-up (800 kg), Truk 175 (800 kg), Truk 330 (1 ton), Truk 550 (1 ton), Engkel box (2 ton), Lalanow (2 ton), Engkel bak (2500 kg), CDD bak (5 ton), CDD box (5 ton), Fuso bak (8 ton), Fuso box (8 ton).",
+          "jenis": "lalamove_vehicle"
+        },
+        {
+          "kind": "alat",
+          "name": "cek_ongkir",
+          "args": {
+            "tujuan": "-6.186600,106.744200",
+            "barang": "10 sak Semen Jakarta Type PCC 40KG"
+          },
+          "out": {
+            "status": "menunggu_management",
+            "pesan": "Kendaraan pengiriman sedang dipastikan. Katakan ongkirnya sedang dipastikan dan akan dikabari begitu sudah jelas; jangan menyebut angka, kendaraan, atau siapa yang menentukan."
+          }
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "628110001099@c.us",
+          "text": "*Pertanyaan dari asisten untuk tim Management*\nCustomer: +6281390002222\nPertanyaan: \"Ongkir Lalamove. Kirim ke: -6.1866,106.7442. Barang: 10 sak Semen Jakarta Type PCC 40KG. Pakai kendaraan apa? Balas nama kendaraannya (boleh dengan jumlah, mis. \"2 motor\"). Pilihan: Motor (20 kg), Sedan (100 kg), Mobil MPV (200 kg), Van (600 kg), Pick-up (800 kg), Truk 175 (800 kg), Truk 330 (1 ton), Truk 550 (1 ton), Engkel box (2 ton), Lalanow (2 ton), Engkel bak (2500 kg), CDD bak (5 ton), CDD box (5 ton), Fuso bak (8 ton), Fuso box (8 ton).\"\n\nMohon dijawab lewat Agnee (menu Pertanyaan AI). Jawaban pertama yang masuk akan diteruskan ke customer."
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "628110001199@c.us",
+          "text": "*Pertanyaan dari asisten untuk tim Management*\nCustomer: +6281390002222\nPertanyaan: \"Stok Semen Jakarta Type PCC 40KG 10 sak\"\n\nMohon dijawab lewat Agnee (menu Pertanyaan AI). Jawaban pertama yang masuk akan diteruskan ke customer."
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "628110001199@c.us",
+          "text": "*Pertanyaan dari asisten untuk tim Management*\nCustomer: +6281390002222\nPertanyaan: \"Ongkir Lalamove. Kirim ke: -6.1866,106.7442. Barang: 10 sak Semen Jakarta Type PCC 40KG. Pakai kendaraan apa? Balas nama kendaraannya (boleh dengan jumlah, mis. \"2 motor\"). Pilihan: Motor (20 kg), Sedan (100 kg), Mobil MPV (200 kg), Van (600 kg), Pick-up (800 kg), Truk 175 (800 kg), Truk 330 (1 ton), Truk 550 (1 ton), Engkel box (2 ton), Lalanow (2 ton), Engkel bak (2500 kg), CDD bak (5 ton), CDD box (5 ton), Fuso bak (8 ton), Fuso box (8 ton).\"\n\nMohon dijawab lewat Agnee (menu Pertanyaan AI). Jawaban pertama yang masuk akan diteruskan ke customer."
+        }
+      ]
+    },
+    {
+      "from": "system",
+      "events": [
+        {
+          "kind": "jawaban_departemen",
+          "department": "Management",
+          "answer": "pick up aja",
+          "hasil": {
+            "ok": true,
+            "relayed": true
+          }
+        },
+        {
+          "kind": "lalamove_quote",
+          "serviceType": "PICK_UP_TRUCK",
+          "km": 27,
+          "total": 161800
+        },
+        {
+          "kind": "alat_tersedia",
+          "names": []
+        }
+      ]
+    },
+    {
+      "from": "agnes",
+      "text": "Estimasi ongkir Lalamove ke Kembangan, Jakarta Barat sekitar Rp 161.800 memakai Pick-up ya kak. Ada kebutuhan semen Jakarta berapa sak?",
+      "events": []
+    },
+    {
+      "from": "customer",
+      "text": "10 sak aja kak. ga usah kak, semen aja, langsung totalnya aja ya."
+    },
+    {
+      "from": "agnes",
+      "text": "Baik kak, ini rincian pesanannya ya:\n\n*Rincian Pesanan*\n\n1. Semen Jakarta Type PCC 40KG\n   10 sak x Rp 45.000 = Rp 450.000\n\nTotal produk: Rp 450.000\nOngkir (Lalamove, Pick-up): Rp 161.800\n━━━━━━━━━━━━━━\n*GRAND TOTAL: Rp 611.800*\n\nKalau sudah sesuai, saya proses ya kak?",
+      "events": [
+        {
+          "kind": "alat_tersedia",
+          "names": [
+            "cek_harga",
+            "cek_ongkir",
+            "susun_rincian",
+            "buat_proforma",
+            "buat_invoice",
+            "cek_alamat",
+            "ask_department"
+          ]
+        },
+        {
+          "kind": "alat",
+          "name": "susun_rincian",
+          "args": {
+            "keterangan_ongkir": "Ongkir (Lalamove, Pick-up)",
+            "ongkir": 161800,
+            "barang": [
+              {
+                "satuan": "sak",
+                "harga_satuan": 45000,
+                "jumlah": 10,
+                "nama": "Semen Jakarta Type PCC 40KG"
+              }
+            ],
+            "grand_total_hitunganmu": 611800
+          },
+          "out": {
+            "status": "ok",
+            "teks": "*Rincian Pesanan*\n\n1. Semen Jakarta Type PCC 40KG\n   10 sak x Rp 45.000 = Rp 450.000\n\nTotal produk: Rp 450.000\nOngkir (Lalamove, Pick-up): Rp 161.800\n━━━━━━━━━━━━━━\n*GRAND TOTAL: Rp 611.800*",
+            "total_produk": 450000,
+            "ongkir": 161800,
+            "grand_total": 611800
+          }
+        }
+      ]
+    },
+    {
+      "from": "customer",
+      "text": "Oke kak, sesuai. Transfer ke mana ya?"
+    },
+    {
+      "from": "agnes",
+      "text": "Baik kak, ini proforma invoicenya ya:\n\n*Proforma Invoice*\n\n1. SEMEN JAKARTA Type PCC 40KG\n   10 x Rp 45.000 = Rp 450.000\n\nTotal produk: Rp 450.000\nOngkir (Lalamove, PICK_UP_TRUCK (Ideal for large goods with special handling & mover)): Rp 161.800\n━━━━━━━━━━━━━━\n*GRAND TOTAL: Rp 611.800*\n\nMohon diperiksa dulu ya kak. Kalau sudah sesuai, saya proses untuk pembayarannya.",
+      "events": [
+        {
+          "kind": "alat_tersedia",
+          "names": [
+            "cek_harga",
+            "cek_ongkir",
+            "susun_rincian",
+            "buat_proforma",
+            "buat_invoice",
+            "cek_alamat",
+            "ask_department"
+          ]
+        },
+        {
+          "kind": "lalamove_quote",
+          "serviceType": "PICK_UP_TRUCK",
+          "km": 27,
+          "total": 161800
+        },
+        {
+          "kind": "dealpos_estimate",
+          "body": {
+            "Outlet": "Cisauk Store",
+            "Number": "PF-20261029X0SV4",
+            "Date": "2026-10-29",
+            "Tag": "WA-AI",
+            "TaxType": "Inclusive",
+            "Customer": {
+              "Code": "WA6281390002222",
+              "Name": "Customer 6281390002222",
+              "Mobile": "081390002222",
+              "Email": ""
+            },
+            "Variants": [
+              {
+                "Code": "1085500003",
+                "Quantity": 10,
+                "Price": 45000
+              }
+            ]
+          }
+        },
+        {
+          "kind": "alat",
+          "name": "buat_proforma",
+          "args": {
+            "barang": [
+              {
+                "kode": "Semen Jakarta Type PCC 40KG",
+                "jumlah": 10,
+                "harga_satuan": 45000
+              }
+            ],
+            "tujuan": "-6.186600,106.744200",
+            "kendaraan": "PICKUP"
+          },
+          "out": {
+            "status": "ok",
+            "nomor": "PF-20261029X0SV4",
+            "grand_total": 611800,
+            "teks": "*Proforma Invoice*\n\n1. SEMEN JAKARTA Type PCC 40KG\n   10 x Rp 45.000 = Rp 450.000\n\nTotal produk: Rp 450.000\nOngkir (Lalamove, PICK_UP_TRUCK (Ideal for large goods with special handling & mover)): Rp 161.800\n━━━━━━━━━━━━━━\n*GRAND TOTAL: Rp 611.800*",
+            "id_dokumen": "1",
+            "catatan": "Kirim \"teks\" persis, lalu minta customer memeriksa dan menyetujui. Jangan buat invoice sebelum customer setuju."
+          }
+        }
+      ]
+    },
+    {
+      "from": "customer",
+      "text": "Oke kak, sesuai. Transfer ke mana ya?"
+    },
+    {
+      "from": "agnes",
+      "text": "Untuk pembuatan invoice dan pengiriman, saya butuh nama dan nomor HP penerima yang akan dihubungi kurir nanti, kak.",
+      "events": [
+        {
+          "kind": "alat_tersedia",
+          "names": [
+            "cek_harga",
+            "cek_ongkir",
+            "susun_rincian",
+            "buat_proforma",
+            "buat_invoice",
+            "cek_alamat",
+            "ask_department"
+          ]
+        },
+        {
+          "kind": "lalamove_quote",
+          "serviceType": "PICK_UP_TRUCK",
+          "km": 27,
+          "total": 161800
+        },
+        {
+          "kind": "alat",
+          "name": "buat_invoice",
+          "args": {},
+          "out": {
+            "status": "butuh_data_penerima",
+            "pesan": "Tanyakan nama dan nomor HP penerima (yang akan dihubungi kurir)."
+          }
+        }
+      ]
+    },
+    {
+      "from": "customer",
+      "text": "Sari, 081390002222"
+    },
+    {
+      "from": "agnes",
+      "text": "Siap, kak. Invoice sudah dibuat dengan nomor INV-20261029X0YCU dengan total Rp 611.800. Kurir Lalamove juga sudah dipesan dan sedang mencari driver.\n\nUntuk pembayarannya bisa ditransfer ke rekening BCA 1721726989 atas nama PT Karya Warna Kemenangan ya, kak. Mohon infokan jika sudah transfer dengan mengirimkan bukti transfernya.",
+      "events": [
+        {
+          "kind": "alat_tersedia",
+          "names": [
+            "cek_harga",
+            "cek_ongkir",
+            "susun_rincian",
+            "buat_proforma",
+            "buat_invoice",
+            "cek_alamat",
+            "ask_department"
+          ]
+        },
+        {
+          "kind": "lalamove_quote",
+          "serviceType": "PICK_UP_TRUCK",
+          "km": 27,
+          "total": 161800
+        },
+        {
+          "kind": "dealpos_invoice",
+          "body": {
+            "Outlet": "Cisauk Store",
+            "Number": "INV-20261029X0YCU",
+            "Date": "2026-10-29",
+            "Tag": "WA-AI",
+            "TaxType": "Inclusive",
+            "ReferenceNumber": "PF-20261029X0SV4",
+            "Note": "Dibuat AI Agnee dari proforma PF-20261029X0SV4. Ongkir (Lalamove, PICK_UP_TRUCK (Ideal for large goods with special handling & mover)): Rp 161.800",
+            "Customer": {
+              "Code": "WA6281390002222",
+              "Name": "Sari",
+              "Mobile": "081390002222",
+              "Email": ""
+            },
+            "Variants": [
+              {
+                "Code": "1085500003",
+                "Quantity": 10,
+                "Price": 45000
+              }
+            ]
+          }
+        },
+        {
+          "kind": "lalamove_place",
+          "body": {
+            "quotationId": "q-1793240387310",
+            "sender": {
+              "stopId": "s0",
+              "name": "Admin Cisauk",
+              "phone": "+6281100000002"
+            },
+            "recipients": [
+              {
+                "stopId": "s1",
+                "name": "Sari",
+                "phone": "+6281390002222",
+                "remarks": ""
+              }
+            ],
+            "isPODEnabled": false,
+            "metadata": {
+              "source": "agnee-ai",
+              "invoice": "INV-20261029X0YCU"
+            }
+          }
+        },
+        {
+          "kind": "lalamove_order",
+          "order": {
+            "chatId": "6281390002222@c.us",
+            "orderId": "LLM-SIM-0001",
+            "environment": "production",
+            "serviceType": "PICK_UP_TRUCK",
+            "status": "ASSIGNING_DRIVER",
+            "shareLink": "https://share.lalamove.com/?ID-SIM",
+            "total": 161800,
+            "currency": "IDR",
+            "pickupName": "Cisauk Store",
+            "pickupAddress": "ESBEJE (dulu SBJ, Super Bangun Jaya)",
+            "dropoffAddress": "-6.1866,106.7442",
+            "recipientName": "Sari",
+            "recipientPhone": "081390002222",
+            "createdBy": null
+          }
+        },
+        {
+          "kind": "alat",
+          "name": "buat_invoice",
+          "args": {
+            "telepon_penerima": "081390002222",
+            "nama_penerima": "Sari"
+          },
+          "out": {
+            "status": "ok",
+            "nomor_invoice": "INV-20261029X0YCU",
+            "total": "Rp 611.800",
+            "kurir": "Lalamove sudah dipesan, sedang mencari driver.",
+            "tautan_pelacakan": "https://share.lalamove.com/?ID-SIM"
+          }
+        }
+      ]
+    },
+    {
+      "from": "customer",
+      "text": "",
+      "image": "kasus2-bukti.png"
+    },
+    {
+      "from": "agnes",
+      "text": "Terima kasih banyak, kak.\nUntuk transferannya saya belum bisa memastikan sudah masuk atau belum, Kak.\nSaya tanyakan ke tim kami dulu, nanti saya kabari di sini begitu sudah jelas ya.",
+      "events": [
+        {
+          "kind": "baca_gambar",
+          "purpose": "payment_proof",
+          "out": "```json\n{\"isTransferProof\": true,\n \"status\": \"success\",\n \"amount\": 611800,\n \"date\": \"2026-10-29\",\n \"time\": \"10:42\",\n \"recipientName\": \"PT KARYA WARNA KEMENANGAN\",\n \"recipientBank\": \"BCA\",\n \"recipientAccount\": \"1721726989\",\n \"senderName\": \"SARI WULANDARI\",\n \"referenceNo\": \"MT29102026B02\",\n \"looksEdited\": false,\n \"notes\": \"bahan bangunan\"}\n```"
+        },
+        {
+          "kind": "alat_tersedia",
+          "names": [
+            "cek_harga",
+            "cek_ongkir",
+            "susun_rincian",
+            "buat_proforma",
+            "buat_invoice",
+            "cek_alamat",
+            "ask_department"
+          ]
+        },
+        {
+          "kind": "alat_tersedia",
+          "names": []
+        },
+        {
+          "kind": "tanya_departemen",
+          "department": "Finance",
+          "question": "Customer menyebut sudah membayar (\"[Customer mengirim foto bukti transfer] [Pemeriksaan bukti transfer (otomatis, bukan keputusan akhir): tampak cocok (belum diverifikasi staf) — Rp611.800, total Rp611.800, 2026-10-29]\"). Mohon cek apakah dananya sudah masuk dan jumlahnya sesuai. (Sinyal: Menyatakan pembayaran sudah masuk tanpa konfirmasi.)",
+          "jenis": "general"
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "6281100000001@c.us",
+          "text": "*Perlu ditindaklanjuti*\nCustomer: Bu Sari (+6281390002222)\nBertanya: \"[Customer mengirim foto bukti transfer] [Pemeriksaan bukti transfer (otomatis, bukan keputusan akhir): tampak cocok (belum diverifikasi staf) — Rp611.800, total Rp611.800, 2026-10-29]\"\nAsisten membalas: \"\"\n\nAsisten sudah menjanjikan akan menyampaikan ini. Mohon dibalas langsung ke customer."
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "6281297393987-1495279348@g.us",
+          "text": "*Pertanyaan dari asisten untuk tim Finance*\nCustomer: +6281390002222\nPertanyaan: \"Customer menyebut sudah membayar (\"[Customer mengirim foto bukti transfer] [Pemeriksaan bukti transfer (otomatis, bukan keputusan akhir): tampak cocok (belum diverifikasi staf) — Rp611.800, total Rp611.800, 2026-10-29]\"). Mohon cek apakah dananya sudah masuk dan jumlahnya sesuai. (Sinyal: Menyatakan pembayaran sudah masuk tanpa konfirmasi.)\"\n\nJawab dengan *reply* pesan ini di grup, atau tulis #a1b2c3 di jawabanmu. Bisa juga lewat Agnee (menu Pertanyaan AI). Jawaban pertama yang masuk akan diteruskan ke customer."
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "628110000099@c.us",
+          "text": "*Pertanyaan dari asisten untuk tim Finance*\nCustomer: +6281390002222\nPertanyaan: \"Customer menyebut sudah membayar (\"[Customer mengirim foto bukti transfer] [Pemeriksaan bukti transfer (otomatis, bukan keputusan akhir): tampak cocok (belum diverifikasi staf) — Rp611.800, total Rp611.800, 2026-10-29]\"). Mohon cek apakah dananya sudah masuk dan jumlahnya sesuai. (Sinyal: Menyatakan pembayaran sudah masuk tanpa konfirmasi.)\"\n\nMohon dijawab lewat Agnee (menu Pertanyaan AI). Jawaban pertama yang masuk akan diteruskan ke customer."
+        },
+        {
+          "kind": "pesan_internal",
+          "to": "628110000199@c.us",
+          "text": "*Pertanyaan dari asisten untuk tim Finance*\nCustomer: +6281390002222\nPertanyaan: \"Customer menyebut sudah membayar (\"[Customer mengirim foto bukti transfer] [Pemeriksaan bukti transfer (otomatis, bukan keputusan akhir): tampak cocok (belum diverifikasi staf) — Rp611.800, total Rp611.800, 2026-10-29]\"). Mohon cek apakah dananya sudah masuk dan jumlahnya sesuai. (Sinyal: Menyatakan pembayaran sudah masuk tanpa konfirmasi.)\"\n\nMohon dijawab lewat Agnee (menu Pertanyaan AI). Jawaban pertama yang masuk akan diteruskan ke customer."
+        }
+      ]
+    },
+    {
+      "from": "system",
+      "events": [
+        {
+          "kind": "jawaban_departemen",
+          "department": "Finance",
+          "answer": "Sudah masuk, nominal sesuai. Silakan diproses.",
+          "hasil": {
+            "ok": true,
+            "relayed": true
+          }
+        },
+        {
+          "kind": "alat_tersedia",
+          "names": []
+        },
+        {
+          "kind": "alat_tersedia",
+          "names": []
+        }
+      ]
+    },
+    {
+      "from": "agnes",
+      "text": "Terima kasih kak, dananya sudah masuk dan nominalnya sesuai. Pesanannya langsung saya proses ya.",
+      "events": []
+    }
+  ],
+  "docs": [
+    {
+      "id": "1",
+      "status": "open",
+      "kind": "proforma",
+      "chatId": "6281390002222@c.us",
+      "dealposId": "est-sim",
+      "number": "PF-20261029X0SV4",
+      "total": 611800,
+      "payload": {
+        "lines": [
+          {
+            "code": "1085500003",
+            "name": "SEMEN JAKARTA Type PCC 40KG",
+            "unit": "",
+            "qty": 10,
+            "unitPrice": 45000
+          }
+        ],
+        "shipping": 161800,
+        "shippingLabel": "Ongkir (Lalamove, PICK_UP_TRUCK (Ideal for large goods with special handling & mover))",
+        "pickup": false,
+        "delivery": {
+          "serviceType": "PICK_UP_TRUCK",
+          "lalamoveTotal": 161800,
+          "destination": {
+            "lat": -6.1866,
+            "lng": 106.7442,
+            "address": "-6.1866,106.7442"
+          }
+        },
+        "shippingNote": "Ongkir (Lalamove, PICK_UP_TRUCK (Ideal for large goods with special handling & mover)): Rp 161.800",
+        "recipientName": null,
+        "recipientPhone": "6281390002222"
+      }
+    },
+    {
+      "id": "2",
+      "status": "open",
+      "kind": "invoice",
+      "chatId": "6281390002222@c.us",
+      "dealposId": "inv-sim",
+      "number": "INV-20261029X0YCU",
+      "total": 611800,
+      "proformaId": "1",
+      "payload": {
+        "proforma": "PF-20261029X0SV4",
+        "lines": [
+          {
+            "code": "1085500003",
+            "name": "SEMEN JAKARTA Type PCC 40KG",
+            "unit": "",
+            "qty": 10,
+            "unitPrice": 45000
+          }
+        ],
+        "shipping": 161800
+      }
+    }
+  ],
+  "proofs": [
+    {
+      "id": "1",
+      "chatId": "6281390002222@c.us",
+      "waMessageId": "m21",
+      "imageSha256": "8b467639bd36b92340737bf487baddde76b4e79350040851c7acfb5343b451da",
+      "verdict": "cocok",
+      "flags": [],
+      "extracted": {
+        "isTransferProof": true,
+        "status": "success",
+        "amount": 611800,
+        "date": "2026-10-29",
+        "time": "10:42",
+        "recipientName": "PT KARYA WARNA KEMENANGAN",
+        "recipientBank": "BCA",
+        "recipientAccount": "1721726989",
+        "senderName": "SARI WULANDARI",
+        "referenceNo": "MT29102026B02",
+        "looksEdited": false,
+        "notes": "bahan bangunan"
+      },
+      "expectedAmount": 611800,
+      "createdAt": "2026-10-29T02:19:53.672Z"
+    }
+  ],
+  "questions": [
+    {
+      "id": "a1b2c3d4-0000-4000-8000-000000000001",
+      "departmentId": "1ffc24e0-8fab-49b4-ab4b-aef44847ca0a",
+      "chatId": "6281390002222@c.us",
+      "customerText": "semen jakarta 40kg ada kak? mau 10 sak",
+      "question": "Stok Semen Jakarta Type PCC 40KG 10 sak",
+      "kind": "general",
+      "payload": null,
+      "status": "answered",
+      "department": "Management",
+      "answer": "Ada kak, stok aman."
+    },
+    {
+      "id": "a1b2c3d4-0000-4000-8000-000000000002",
+      "departmentId": "1ffc24e0-8fab-49b4-ab4b-aef44847ca0a",
+      "chatId": "6281390002222@c.us",
+      "customerText": "Kembangan, Jakarta Barat. Share lokasi https://www.google.com/maps?q=-6.1866,106.7442\n\n[Isi link Google Maps dari customer: alamat Jalan Puri Indah, RW 05, Kembangan Selatan, Kembangan, Jakarta Barat, Daerah Khusus Ibukota Jakarta, 11610, Indonesia, koordinat -6.186600,106.744200]",
+      "question": "Ongkir Lalamove. Kirim ke: -6.1866,106.7442. Barang: 10 sak Semen Jakarta Type PCC 40KG. Pakai kendaraan apa? Balas nama kendaraannya (boleh dengan jumlah, mis. \"2 motor\"). Pilihan: Motor (20 kg), Sedan (100 kg), Mobil MPV (200 kg), Van (600 kg), Pick-up (800 kg), Truk 175 (800 kg), Truk 330 (1 ton), Truk 550 (1 ton), Engkel box (2 ton), Lalanow (2 ton), Engkel bak (2500 kg), CDD bak (5 ton), CDD box (5 ton), Fuso bak (8 ton), Fuso box (8 ton).",
+      "kind": "lalamove_vehicle",
+      "payload": {
+        "args": {
+          "tujuan": "-6.186600,106.744200",
+          "barang": "10 sak Semen Jakarta Type PCC 40KG"
+        },
+        "optionKeys": [
+          "MOTORCYCLE",
+          "SEDAN",
+          "MPV",
+          "VAN",
+          "PICK_UP_TRUCK",
+          "TRUCK175",
+          "TRUCK330",
+          "TRUCK550",
+          "ENGKELBOX",
+          "LALANOW",
+          "ENGKELBAK",
+          "CDDBAK",
+          "CDDBOX",
+          "FUSO_BAK",
+          "FUSO_BOX"
+        ],
+        "chosen": {
+          "key": "PICK_UP_TRUCK",
+          "count": 1,
+          "label": "Pick-up"
+        },
+        "quote": {
+          "ongkir": "Rp 161.800",
+          "ongkir_angka": 161800,
+          "jarak_km": 27
+        }
+      },
+      "status": "answered",
+      "department": "Management",
+      "answer": "pick up aja"
+    },
+    {
+      "id": "a1b2c3d4-0000-4000-8000-000000000003",
+      "departmentId": "ec8e2d62-693d-46d3-9269-8b27b60a40b7",
+      "chatId": "6281390002222@c.us",
+      "customerText": "[Customer mengirim foto bukti transfer]\n[Pemeriksaan bukti transfer (otomatis, bukan keputusan akhir): tampak cocok (belum diverifikasi staf) — Rp611.800, total Rp611.800, 2026-10-29]",
+      "question": "Customer menyebut sudah membayar (\"[Customer mengirim foto bukti transfer] [Pemeriksaan bukti transfer (otomatis, bukan keputusan akhir): tampak cocok (belum diverifikasi staf) — Rp611.800, total Rp611.800, 2026-10-29]\"). Mohon cek apakah dananya sudah masuk dan jumlahnya sesuai. (Sinyal: Menyatakan pembayaran sudah masuk tanpa konfirmasi.)",
+      "kind": "general",
+      "payload": null,
+      "status": "answered",
+      "department": "Finance",
+      "answer": "Sudah masuk, nominal sesuai. Silakan diproses."
+    }
+  ]
+}

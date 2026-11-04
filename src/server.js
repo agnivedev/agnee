@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
 const Fastify = require('fastify');
+const { fuzzyFilter } = require('./fuzzy');
 const modelTiers = require('./model-tiers');
 const fastifyStatic = require('@fastify/static');
 const fastifyMultipart = require('@fastify/multipart');
@@ -1136,6 +1137,12 @@ async function buildApp(overrides = {}) {
     return {
       log: app.log,
       onMessage: handleInboundMessage,
+      findDuplicate: async (companyId, account) => {
+        if (!database.enabled || !database.connected || config.demoMode) return null;
+        const holders = await database.findWhatsappNumberHolders(account, companyId);
+        // Hanya baris yang clientnya benar-benar hidup; baris basi tidak memblokir.
+        return holders.find((h) => ['ready', 'authenticated', 'syncing'].includes(manager.getState(h.connectionId).phase)) || null;
+      },
       onStatusUpdate: async (companyId, status, phoneNumber, connectionId) => {
         if (database.enabled && database.connected) {
           await database.updateWhatsappStatus(companyId, status, phoneNumber, connectionId).catch(() => {});
@@ -2438,6 +2445,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         assigneeName: member?.displayName || null,
         status: change.status || 'open',
         priority: change.priority || previous.priority || 'normal',
+        autoAssigned: change.mode === 'human' && Boolean(change.autoAssigned),
         updatedAt: new Date().toISOString(),
       };
       const history = conversationHandoffs.get(cacheKey) || [];
@@ -2514,6 +2522,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob:",
       "media-src 'self' blob:",
+      "frame-src 'self' blob:",
       "connect-src 'self'",
       framable ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
     ].join('; ');
@@ -4211,17 +4220,6 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
 
   // ── Playbook: per-company AI brief + reference documents/media ─────────────
   const playbookStorageDir = process.env.PLAYBOOK_STORAGE_PATH || path.join(__dirname, '..', 'data', 'playbooks');
-  const ALLOWED_PLAYBOOK_MIME_PREFIXES = ['text/', 'image/', 'video/', 'audio/'];
-  const ALLOWED_PLAYBOOK_MIME_TYPES = new Set([
-    'application/pdf',
-    'application/msword',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  ]);
-
-  function isAllowedPlaybookMime(mimeType) {
-    return ALLOWED_PLAYBOOK_MIME_TYPES.has(mimeType) || ALLOWED_PLAYBOOK_MIME_PREFIXES.some((prefix) => mimeType.startsWith(prefix));
-  }
-
   app.get('/v1/admin/playbook', async (request, reply) => {
     if (!database.status().connected) return reply.code(503).send({ error: 'Tidak tersedia.' });
     const companyId = request.agneeSession.companyId;
@@ -4252,10 +4250,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
     const file = await request.file().catch(() => null);
     if (!file) return reply.code(400).send({ error: 'Tidak ada file yang diunggah.' });
-    if (!isAllowedPlaybookMime(file.mimetype)) {
-      file.file.resume();
-      return reply.code(415).send({ error: `Tipe file tidak didukung: ${file.mimetype}` });
-    }
+    // Semua jenis file diterima: file rujukan tidak pernah dikirim balik ke
+    // browser, dan yang tak bisa dibaca hanya disimpan (status 'unsupported').
     const buffer = await file.toBuffer().catch(() => null);
     if (!buffer) return reply.code(400).send({ error: 'Gagal membaca file.' });
     if (file.file.truncated) return reply.code(413).send({ error: 'File maksimal 19 MB.' });
@@ -4300,8 +4296,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
 
   app.get('/v1/chats/:chatId/routing', async (request) => {
     const companyId = request.agneeSession.companyId;
+    const routing = await getRouting(request.params.chatId, companyId);
     return {
-      routing: await getRouting(request.params.chatId, companyId),
+      routing: { ...routing, autoReturnAt: await autoReturnAt(routing, companyId) },
       handoffs: typeof database.listConversationHandoffs === 'function' && database.status().connected
         ? await database.listConversationHandoffs(request.params.chatId, 20, companyId)
         : conversationHandoffs.get(`${companyId}:${request.params.chatId}`) || [],
@@ -4321,6 +4318,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         status: { type: 'string', enum: ['open', 'pending', 'closed'] },
         sendClosingMessage: { type: 'boolean', default: false },
         closingMessage: { type: 'string', maxLength: 500 },
+        // Diambil dari composer: kembali ke AI sendiri kalau agent berhenti
+        // membalas, sama seperti pengambilalihan otomatis.
+        autoReturn: { type: 'boolean', default: false },
       } },
     },
   }, async (request, reply) => {
@@ -4365,6 +4365,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       actorUserId: session.userId,
       note: request.body.note,
       priority: request.body.priority || 'normal',
+      autoAssigned: request.body.mode === 'human' && request.body.autoReturn && assigneeUserId === session.userId,
     }, companyId);
     if (previous.mode === 'human' && request.body.mode === 'ai') {
       try {
@@ -4372,8 +4373,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       } catch (error) {
         app.log.warn({ err: error, chatId: request.params.chatId }, 'Could not refresh AI context after handover');
       }
+      answerWaitingCustomer(companyId, request.params.chatId)
+        .catch((error) => app.log.warn({ err: error, chatId: request.params.chatId },
+          'Pesan customer yang menunggu tidak bisa dijawab AI setelah diserahkan'));
     }
-    return { routing };
+    return { routing: { ...routing, autoReturnAt: await autoReturnAt(routing, companyId) } };
   });
 
   app.get('/v1/chats/:chatId/notes', async (request) => {
@@ -6842,6 +6846,9 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       actorUserId: session.userId,
       priority: patch.priority || current.priority || 'normal',
       status: patch.status || current.status || 'open',
+      // Mengubah status/prioritas tidak mematikan kembali-ke-AI; memindah
+      // pemegangnya ya, karena itu penugasan baru oleh orang.
+      autoAssigned: Boolean(current.autoAssigned) && assigneeUserId === current.assigneeUserId,
     }, companyId);
   }
 
@@ -8198,8 +8205,8 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   // lewat nomor HP). Hasilnya baru ditampung di `dealpos_customers`; belum
   // digabung ke Lead List.
 
-  async function syncDealposFor(companyId, conn) {
-    const customers = await dealposSync.fetchCustomers(conn);
+  async function syncDealposFor(companyId, conn, token = null) {
+    const customers = await dealposSync.fetchCustomers(conn, undefined, token);
     await database.upsertDealposCustomers(companyId, customers);
     await database.recordDealposSync(companyId, { error: null });
     return { customerCount: customers.length, withPhone: customers.filter((c) => c.phone).length };
@@ -8240,9 +8247,10 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     const credentials = { host, clientId: request.body.clientId.trim(), clientSecret: request.body.clientSecret.trim() };
     try {
       // Diverifikasi ke DealPOS SEBELUM disimpan, pola yang sama dengan Mayar.
-      const { total } = await dealposSync.verifyCredentials(credentials);
+      const { total, token } = await dealposSync.verifyCredentials(credentials);
       await database.upsertDealposConnection(companyId, credentials);
-      const result = await syncDealposFor(companyId, credentials);
+      // Token yang sama dipakai ulang: DealPOS membatasi laju, dua token beruntun memperparah.
+      const result = await syncDealposFor(companyId, credentials, token);
       await catatAudit(request, 'integration.connected', {
         entityType: 'integration', entityId: 'dealpos', metadata: { integration: 'dealpos' },
       });
@@ -8401,6 +8409,40 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       metadata: { label: connConfig.label || null },
     });
     return { ok: true };
+  });
+
+  // Putus lalu biarkan mati, tanpa QR baru. Tanpa `connectionId` semua nomor
+  // company ini yang sedang hidup diputus. Status 'disconnected' di database
+  // juga mencegah nomor bangkit sendiri saat server restart.
+  app.post('/v1/whatsapp/disconnect', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false,
+        properties: { connectionId: { type: 'string', format: 'uuid' } },
+      },
+    },
+  }, async (request, reply) => {
+    if (!isSupervisor(request.agneeSession)) return reply.code(403).send({ error: 'Hanya supervisor yang dapat mengelola koneksi WhatsApp.' });
+    if (config.demoMode) return reply.code(409).send({ error: 'Cannot disconnect in demo mode' });
+    const companyId = request.agneeSession.companyId;
+    const rows = await listWaConns(companyId);
+    const targets = request.body?.connectionId
+      ? rows.filter((row) => row.id === request.body.connectionId)
+      : rows;
+    if (!targets.length) return reply.code(404).send({ error: 'Nomor tidak ditemukan.' });
+    const callbacks = makeWaCallbacks();
+    const disconnected = [];
+    for (const conn of targets) {
+      const phase = manager.getState(conn.id).phase;
+      if (!manager.getClient(conn.id) && phase !== 'ready') continue;
+      await manager.disconnect(conn.id, app.log, callbacks.onStatusUpdate);
+      disconnected.push(conn.id);
+      await catatAudit(request, 'whatsapp.disconnected', {
+        entityType: 'whatsapp_connection', entityId: conn.id,
+        metadata: { label: conn.label || null },
+      });
+    }
+    return { ok: true, disconnected };
   });
 
   // ── WhatsApp Cloud API credential management ──────────────────────────────
@@ -8601,7 +8643,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       chats = chats.filter((chat, index) => !chat.archived && ['qualified', 'assigned'].includes(states[index].stage));
     }
     if (filter === 'all') chats = chats;
-    if (query) chats = chats.filter((chat) => `${chat.name} ${chat.preview}`.toLocaleLowerCase('id-ID').includes(query));
+    if (query) chats = fuzzyFilter(chats, query, (chat) => `${chat.name || ''} ${chat.preview || ''} ${String(chat.id || '').replace(/@.*$/, '')}`);
     chats.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || Number(b.timestamp || 0) - Number(a.timestamp || 0));
     const page = chats.slice(offset, offset + limit);
     if (provider !== 'cloud_api' && !config.demoMode) await fillEmptyPreviews(page);
@@ -8633,6 +8675,65 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
    * pendek supaya customer tidak menunggu orang yang sudah pergi.
    */
   const AUTO_ASSIGN_IDLE_MINUTES = 30;
+
+  /**
+   * Kapan penyapu akan mengembalikan chat ini ke AI, atau null kalau tidak
+   * akan (mode AI, atau dipegang lewat panel). Sama dengan syarat di
+   * `returnIdleAutoAssignedToAi`: 30 menit sejak yang paling akhir dari
+   * pengambilalihan dan balasan manusia terakhir. Dibaca segar, tidak dari
+   * cache routing, karena setiap balasan agent memundurkannya.
+   */
+  async function autoReturnAt(routing, companyId) {
+    if (routing?.mode !== 'human' || !routing.autoAssigned) return null;
+    const lastReply = canCall('getLastHumanReplyAt')
+      ? await database.getLastHumanReplyAt(companyId, routing.chatId).catch(() => null)
+      : null;
+    const since = Math.max(
+      routing.updatedAt ? new Date(routing.updatedAt).getTime() : 0,
+      lastReply ? new Date(lastReply).getTime() : 0,
+    );
+    return since ? new Date(since + AUTO_ASSIGN_IDLE_MINUTES * 60_000).toISOString() : null;
+  }
+
+  /**
+   * Chat baru diserahkan kembali ke AI sementara customer masih menunggu
+   * jawaban: AI menjawab pesan terakhirnya, lewat jeda balasan yang sama.
+   *
+   * Tanpa ini customer yang bertanya saat agent memegang chat tidak dijawab
+   * siapa pun sampai dia menulis lagi. Balasan yang diketik di HP tidak
+   * tercatat di Agnee, jadi untuk WhatsApp Web riwayat aslinya diperiksa dulu:
+   * kalau pesan terakhir di sana dari kita, sudah ada yang menjawab.
+   */
+  async function answerWaitingCustomer(companyId, chatId) {
+    if (!config.llmEnabled || config.demoMode || chatId.endsWith('@g.us')) return;
+    if (!canCall('getUnansweredInbound')) return;
+    const waiting = await database.getUnansweredInbound(companyId, chatId);
+    if (!waiting?.body?.trim()) return;
+    const provider = waiting.provider || 'whatsapp_web';
+    if (provider === 'whatsapp_web') {
+      const { client } = await waFor(companyId, chatId).catch(() => ({ client: null }));
+      if (!client) return;
+      const { messages = [] } = await getMessagesForUi(client, chatId, 3).catch(() => ({ messages: [] }));
+      const last = messages[messages.length - 1];
+      if (!last || last.fromMe) return;
+    }
+    const message = {
+      from: chatId,
+      body: waiting.body,
+      type: waiting.messageType || 'chat',
+      hasMedia: false,
+      id: { _serialized: waiting.waMessageId },
+      timestamp: Number(waiting.timestamp),
+      _data: { notifyName: null },
+      reply: (text) => sendOutbound(companyId, chatId, text),
+    };
+    await paceReply(companyId, message, Date.now(), { connectionId: waiting.connectionId, provider }, {
+      produce: async () => {
+        const text = await generateAutoReply(message, companyId);
+        return text ? { kind: 'ai', text } : null;
+      },
+    });
+  }
 
   /**
    * Agent mengetik di percakapan bermode AI: dia mengambil alih.
@@ -10175,7 +10276,9 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
           'Percakapan dikembalikan ke AI setelah agent-nya diam');
       }
     };
-    const timer = setInterval(() => { jalankan().catch(() => {}); }, 5 * 60_000);
+    // Tiap menit, bukan 5: composer menampilkan hitung mundurnya, dan AI yang
+    // baru kembali 4 menit setelah angka itu habis membuat angkanya bohong.
+    const timer = setInterval(() => { jalankan().catch(() => {}); }, 60_000);
     timer.unref?.();
   }
 

@@ -19,12 +19,32 @@ import { api, messageFromError } from '@/lib/api';
 import { usePageTitle } from '@/lib/i18n';
 import { useSession } from '@/lib/session';
 import { Button } from '@/components/ui/button';
-import { Input, inputClass } from '@/components/ui/input';
-import { SuggestInput } from '@/components/ui/suggest-input';
-import { fuzzyFilter } from '@/lib/fuzzy';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { QuotaBar } from '@/components/QuotaBar';
 import { AreaChart, BarList, ColumnChart } from './charts';
+
+type ConsoleView = 'dashboard' | 'tenants' | 'requests';
+
+type ClientRequest = {
+  id: string;
+  request: string;
+  reason: string | null;
+  area: string | null;
+  status: 'open' | 'planned' | 'done' | 'declined';
+  note: string | null;
+  createdAt: string;
+  companyId: string;
+  companyName: string;
+  userName: string | null;
+};
+
+const REQUEST_STATUS: Record<ClientRequest['status'], { label: string; tone: 'ok' | 'warn' | 'bad' | 'neutral' }> = {
+  open: { label: 'Baru', tone: 'warn' },
+  planned: { label: 'Direncanakan', tone: 'neutral' },
+  done: { label: 'Sudah ada', tone: 'ok' },
+  declined: { label: 'Tidak dikerjakan', tone: 'bad' },
+};
 
 type CompanyRow = {
   id: string;
@@ -105,7 +125,8 @@ type Overview = {
   currency?: Currency;
 };
 
-const PLANS = ['personal', 'company', 'lifetime'];
+const PLANS = ['personal', 'company', 'lifetime', 'starter', 'growth', 'pro', 'enterprise'];
+const CREDIT_PLAN_OPTIONS = ['starter', 'growth', 'pro', 'lifetime', 'enterprise'];
 const PLAN_STATUSES = ['trial', 'beta', 'active', 'suspended'];
 const STATUSES = ['active', 'suspended', 'closed'];
 
@@ -172,7 +193,7 @@ function toDateInput(value: string | null | undefined) {
 export function SuperhumanPage() {
   usePageTitle('Agnee — Superhuman');
   const { status, user, isPlatformAdmin } = useSession();
-  const [view, setView] = useState<'dashboard' | 'tenants'>('dashboard');
+  const [view, setView] = useState<ConsoleView>('dashboard');
   const [selected, setSelected] = useState<string | null>(null);
 
   if (status === 'loading') {
@@ -204,6 +225,8 @@ export function SuperhumanPage() {
         <CompanyDetailView companyId={selected} onBack={() => setSelected(null)} />
       ) : view === 'dashboard' ? (
         <DashboardView onOpen={setSelected} onSeeAll={() => setView('tenants')} />
+      ) : view === 'requests' ? (
+        <ClientRequestsView onOpen={setSelected} />
       ) : (
         <CompanyListView onOpen={setSelected} />
       )}
@@ -228,8 +251,8 @@ function ConsoleFrame({
 }: {
   children: React.ReactNode;
   email?: string;
-  view?: 'dashboard' | 'tenants';
-  onView?: (next: 'dashboard' | 'tenants') => void;
+  view?: ConsoleView;
+  onView?: (next: ConsoleView) => void;
 }) {
   return (
     <div className="min-h-dvh bg-background">
@@ -243,6 +266,7 @@ function ConsoleFrame({
             <span className="flex gap-1">
               <ConsoleTab active={view === 'dashboard'} onClick={() => onView('dashboard')}>Beranda</ConsoleTab>
               <ConsoleTab active={view === 'tenants'} onClick={() => onView('tenants')}>Tenant</ConsoleTab>
+              <ConsoleTab active={view === 'requests'} onClick={() => onView('requests')}>Permintaan</ConsoleTab>
             </span>
           ) : null}
         </span>
@@ -506,8 +530,8 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    // Pencarian nama/slug dilakukan fuzzy di sini; server hanya menyaring status.
-    const params = new URLSearchParams({ limit: '200' });
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
     if (status) params.set('status', status);
     if (planStatus) params.set('planStatus', planStatus);
     try {
@@ -523,23 +547,23 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
       setRows([]);
       setError(messageFromError(caught, 'Gagal memuat daftar tenant.'));
     }
-  }, [status, planStatus]);
+  }, [search, status, planStatus]);
 
-  useEffect(() => { void load(); }, [load]);
-
-  const shown = useMemo(
-    () => (rows ? fuzzyFilter(rows, search, (row) => `${row.name} ${row.slug}`) : null),
-    [rows, search],
-  );
+  // Pencarian menunggu ketikan berhenti; tanpa jeda ini setiap huruf menjadi
+  // satu query lintas seluruh tabel companies.
+  useEffect(() => {
+    const timer = setTimeout(() => void load(), 250);
+    return () => clearTimeout(timer);
+  }, [load]);
 
   const totals = useMemo(() => {
-    const list = shown || [];
+    const list = rows || [];
     return {
       aktif: list.filter((row) => row.status === 'active').length,
       trial: list.filter((row) => row.planStatus === 'trial').length,
       biaya: list.reduce((sum, row) => sum + Number(row.costUsd30d || 0), 0),
     };
-  }, [shown]);
+  }, [rows]);
 
   return (
     <>
@@ -558,7 +582,7 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
       </header>
 
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
-        <Tile label="Tenant tampil" value={`${shown?.length ?? 0} dari ${total}`} />
+        <Tile label="Tenant tampil" value={`${rows?.length ?? 0} dari ${total}`} />
         <Tile label="Berstatus aktif" value={String(totals.aktif)} />
         <Tile label="Biaya AI 30 hari" value={formatBiaya(totals.biaya)} />
       </div>
@@ -566,12 +590,11 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
       <div className="mt-5 flex flex-wrap items-end gap-3">
         <label className="grid gap-1.5 text-[13px] font-semibold">
           <span>Cari nama atau slug</span>
-          <SuggestInput
+          <Input
             value={search}
-            onChange={setSearch}
-            suggestions={(rows || []).flatMap((row) => [row.name, row.slug])}
+            onChange={(event) => setSearch(event.target.value)}
             placeholder="tradersmastermind"
-            className={cn(inputClass, 'w-64 py-2.5')}
+            className="w-64 py-2.5"
           />
         </label>
         <FilterSelect label="Status akun" value={status} onChange={setStatus} options={STATUSES} />
@@ -597,12 +620,12 @@ function CompanyListView({ onOpen }: { onOpen: (companyId: string) => void }) {
             </tr>
           </thead>
           <tbody>
-            {shown === null ? (
+            {rows === null ? (
               <tr><Td colSpan={7}><span className="text-muted">Memuat…</span></Td></tr>
-            ) : shown.length === 0 ? (
+            ) : rows.length === 0 ? (
               <tr><Td colSpan={7}><span className="text-muted">Tidak ada tenant yang cocok.</span></Td></tr>
             ) : (
-              shown.map((row) => <CompanyRowView key={row.id} row={row} onOpen={onOpen} />)
+              rows.map((row) => <CompanyRowView key={row.id} row={row} onOpen={onOpen} />)
             )}
           </tbody>
         </table>
@@ -720,6 +743,7 @@ function CompanyDetailView({ companyId, onBack }: { companyId: string; onBack: (
       ) : null}
 
       <SubscriptionForm detail={detail} onSaved={setDetail} />
+      <CreditCard companyId={company.id} />
       <MembersCard members={detail.members} />
       <ConnectionsCard connections={detail.connections} />
       <UsageCard usage={detail.usage} />
@@ -857,6 +881,168 @@ function SubscriptionForm({
   );
 }
 
+type CreditState = {
+  plan: string;
+  creditMode: boolean;
+  planBalance: number;
+  topupBalance: number;
+  total: number;
+  periodEnd: string | null;
+  lastGrant: number;
+  discountPct: number;
+  alertLevel: 'low' | 'empty' | null;
+  ledger?: { id: number; kind: string; amount: number; shortfall: number; note: string | null; purpose: string | null; createdAt: string }[];
+};
+
+const LEDGER_KIND: Record<string, string> = {
+  subscription: 'Langganan', topup: 'Top-up', usage: 'Pemakaian AI', adjust: 'Koreksi', expire: 'Hangus',
+};
+
+/**
+ * Credit tenant: saldo, dan tindakan staf SETELAH pembayaran dikonfirmasi
+ * (terapkan/perpanjang paket, top-up, koreksi, diskon). Angka paket bawaan
+ * adalah usulan yang belum disetujui pemilik (docs/credit-system.md).
+ */
+function CreditCard({ companyId }: { companyId: string }) {
+  const base = `/v1/superhuman/companies/${companyId}`;
+  const [state, setState] = useState<CreditState | null>(null);
+  const [plan, setPlan] = useState('starter');
+  const [monthlyCredit, setMonthlyCredit] = useState('');
+  const [topup, setTopup] = useState('');
+  const [adjust, setAdjust] = useState('');
+  const [adjustNote, setAdjustNote] = useState('');
+  const [discount, setDiscount] = useState('0');
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const next = await api<CreditState>(`${base}/credit`);
+      setState(next);
+      setDiscount(String(next.discountPct));
+    } catch (caught) {
+      setFailed(true);
+      setMessage(messageFromError(caught, 'Gagal memuat credit.'));
+    }
+  }, [base]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function run(path: string, method: 'POST' | 'PATCH', body: Record<string, unknown>, done: string) {
+    setMessage('');
+    setFailed(false);
+    try {
+      await api(`${base}${path}`, { method, body });
+      setMessage(done);
+      await load();
+    } catch (caught) {
+      setFailed(true);
+      setMessage(messageFromError(caught, 'Gagal.'));
+    }
+  }
+
+  return (
+    <Card
+      eyebrow="CREDIT"
+      title="Saldo dan penagihan credit"
+      description="Perpanjangan dan top-up dicatat SETELAH pembayaran dikonfirmasi; credit tidak pernah terisi otomatis. Jumlah credit bawaan tiap paket masih usulan (belum disetujui pemilik)."
+    >
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Tile label="Mode" value={state?.creditMode ? `Credit · ${state.plan}` : 'Kuota pesan lama'} />
+        <Tile label="Credit paket" value={numberFormat.format(Math.round(state?.planBalance ?? 0))} />
+        <Tile label="Credit top-up" value={numberFormat.format(Math.round(state?.topupBalance ?? 0))} />
+        <Tile label="Periode berakhir" value={formatDate(state?.periodEnd)} />
+      </div>
+      {state?.alertLevel ? (
+        <p className="mt-3 mb-0 text-[13px] font-semibold text-danger">
+          {state.alertLevel === 'empty' ? 'Credit habis: AI tenant ini berhenti.' : 'Credit hampir habis.'}
+        </p>
+      ) : null}
+
+      <div className="mt-5 grid items-end gap-4 md:grid-cols-3">
+        <SelectField label="Terapkan / perpanjang paket" value={plan} onChange={setPlan} options={CREDIT_PLAN_OPTIONS} />
+        <NumberField
+          label="Credit bulanan / awal (wajib untuk enterprise)"
+          hint="Kosongkan untuk memakai credit bawaan paket. Lifetime: credit awal, sekali saja."
+          value={monthlyCredit}
+          onChange={setMonthlyCredit}
+        />
+        <div>
+          <Button
+            type="button" size="sm"
+            onClick={() => void run('/credit/subscribe', 'POST', {
+              plan, ...(monthlyCredit ? { monthlyCredit: Number(monthlyCredit) } : {}),
+            }, 'Paket diterapkan ✓')}
+          >
+            Terapkan (sudah dibayar)
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-4 grid items-end gap-4 md:grid-cols-3">
+        <NumberField label="Top-up (Rp, sudah dibayar)" value={topup} onChange={setTopup} />
+        <div>
+          <Button
+            type="button" size="sm" disabled={!(Number(topup) > 0) || !state?.creditMode}
+            onClick={() => void run('/credit/topup', 'POST', { amountIdr: Number(topup) }, 'Top-up dicatat ✓').then(() => setTopup(''))}
+          >
+            Catat top-up
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-4 grid items-end gap-4 md:grid-cols-3">
+        <NumberField label="Koreksi credit (+/−)" type="text" value={adjust} onChange={setAdjust} />
+        <NumberField label="Alasan koreksi" type="text" value={adjustNote} onChange={setAdjustNote} />
+        <div>
+          <Button
+            type="button" size="sm" variant="outline"
+            disabled={!Number(adjust) || !adjustNote.trim() || !state?.creditMode}
+            onClick={() => void run('/credit/adjust', 'POST', { credit: Number(adjust), note: adjustNote.trim() }, 'Koreksi dicatat ✓')}
+          >
+            Koreksi
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-4 grid items-end gap-4 md:grid-cols-3">
+        <NumberField label="Diskon credit % (maks. 60)" value={discount} onChange={setDiscount} hint="Mengurangi credit yang dipotong per panggilan AI." />
+        <div>
+          <Button
+            type="button" size="sm" variant="outline"
+            onClick={() => void run('/credit-discount', 'PATCH', { discountPct: Number(discount) }, 'Diskon disimpan ✓')}
+          >
+            Simpan diskon
+          </Button>
+        </div>
+      </div>
+
+      {message ? (
+        <p role="status" className={cn('mt-3 mb-0 font-mono text-[11px] font-semibold', failed ? 'text-danger' : 'text-green-dark')}>
+          {message}
+        </p>
+      ) : null}
+
+      {state?.ledger?.length ? (
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full border-collapse text-[13px]">
+            <thead><tr><Th>Waktu</Th><Th>Jenis</Th><Th>Credit</Th><Th>Catatan</Th></tr></thead>
+            <tbody>
+              {state.ledger.slice(0, 30).map((row) => (
+                <tr key={row.id}>
+                  <Td>{formatDate(row.createdAt)}</Td>
+                  <Td>{LEDGER_KIND[row.kind] || row.kind}</Td>
+                  <Td>{row.amount > 0 ? '+' : ''}{numberFormat.format(Math.round(row.amount * 100) / 100)}</Td>
+                  <Td>{row.note || row.purpose || ''}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
 function MembersCard({ members }: { members: CompanyDetail['members'] }) {
   return (
     <Card eyebrow="AKUN" title={`Anggota (${members.length})`}>
@@ -975,6 +1161,135 @@ function UsageCard({ usage }: { usage: CompanyDetail['usage'] }) {
 }
 
 // ── Bagian tampilan kecil ───────────────────────────────────────────────────
+
+/**
+ * Permintaan yang dicatat asisten Latih AI karena belum bisa dipenuhi lewat
+ * playbook atau setelan. Bahan backlog: yang paling sering muncul pantas jadi
+ * fitur atau entri katalog setelan berikutnya.
+ */
+function ClientRequestsView({ onOpen }: { onOpen: (companyId: string) => void }) {
+  const [status, setStatus] = useState<'' | ClientRequest['status']>('open');
+  const [rows, setRows] = useState<ClientRequest[] | null>(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api<{ requests: ClientRequest[] }>(`/v1/superhuman/client-requests${status ? `?status=${status}` : ''}`);
+      setRows(data.requests);
+      setError('');
+    } catch (caught) {
+      setRows([]);
+      setError(messageFromError(caught, 'Gagal memuat permintaan.'));
+    }
+  }, [status]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function update(id: string, patch: { status?: ClientRequest['status']; note?: string }) {
+    try {
+      await api(`/v1/superhuman/client-requests/${id}`, { method: 'PATCH', body: patch });
+      setRows((current) => (current || []).map((row) => (row.id === id ? { ...row, ...patch } : row)));
+    } catch (caught) {
+      setError(messageFromError(caught, 'Gagal menyimpan.'));
+    }
+  }
+
+  return (
+    <>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="eyebrow">DARI LATIH AI</p>
+          <h1 className="m-0 text-[28px] tracking-[-.03em]">Permintaan klien</h1>
+          <p className="mt-1.5 max-w-2xl text-sm text-muted">
+            Yang diminta pemilik bisnis tapi belum bisa dipenuhi lewat playbook atau setelan. Asisten mencatatnya alih-alih berpura-pura bisa.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void load()}>Muat ulang</Button>
+      </header>
+
+      <div className="mt-5 flex flex-wrap items-end gap-3">
+        <label className="grid gap-1.5 text-[13px] font-semibold">
+          <span>Status</span>
+          <select
+            value={status}
+            onChange={(event) => setStatus(event.target.value as typeof status)}
+            className="rounded-app border border-input bg-white/60 px-3 py-2.5 text-sm outline-none focus:border-green"
+          >
+            <option value="">Semua</option>
+            {Object.entries(REQUEST_STATUS).map(([key, meta]) => <option key={key} value={key}>{meta.label}</option>)}
+          </select>
+        </label>
+        {rows ? <p className="m-0 pb-2.5 text-[12px] text-muted">{rows.length} permintaan</p> : null}
+      </div>
+
+      {error ? <p role="status" className="mt-4 text-[13px] text-danger">{error}</p> : null}
+
+      <div className="mt-4 overflow-x-auto rounded-panel border border-border bg-card">
+        <table className="w-full min-w-[860px] border-collapse text-[13px]">
+          <thead>
+            <tr className="border-b border-border text-left">
+              <Th>Tanggal</Th>
+              <Th>Tenant</Th>
+              <Th>Permintaan</Th>
+              <Th>Area</Th>
+              <Th>Status</Th>
+              <Th>Catatan tim</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows === null ? (
+              <tr><Td colSpan={6}><span className="text-muted">Memuat…</span></Td></tr>
+            ) : rows.length === 0 ? (
+              <tr><Td colSpan={6}><span className="text-muted">Belum ada permintaan.</span></Td></tr>
+            ) : rows.map((row) => (
+              <tr key={row.id} className="border-b border-border last:border-0">
+                <Td><span className="font-mono text-[12px] whitespace-nowrap">{formatDate(row.createdAt)}</span></Td>
+                <Td>
+                  <button
+                    type="button"
+                    onClick={() => onOpen(row.companyId)}
+                    className="cursor-pointer border-0 bg-transparent p-0 text-left font-semibold text-green-dark hover:underline"
+                  >
+                    {row.companyName}
+                  </button>
+                  {row.userName ? <span className="block text-[12px] text-muted">{row.userName}</span> : null}
+                </Td>
+                <Td>
+                  <span className="block max-w-md">{row.request}</span>
+                  {row.reason ? <span className="block max-w-md text-[12px] text-muted">{row.reason}</span> : null}
+                </Td>
+                <Td><span className="font-mono text-[12px]">{row.area || '—'}</span></Td>
+                <Td>
+                  <select
+                    aria-label="Status permintaan"
+                    value={row.status}
+                    onChange={(event) => void update(row.id, { status: event.target.value as ClientRequest['status'] })}
+                    className="rounded-[8px] border border-input bg-white/60 px-2 py-1.5 text-[12px] outline-none focus:border-green"
+                  >
+                    {Object.entries(REQUEST_STATUS).map(([key, meta]) => <option key={key} value={key}>{meta.label}</option>)}
+                  </select>
+                  <span className="mt-1 block"><Pill tone={REQUEST_STATUS[row.status].tone}>{REQUEST_STATUS[row.status].label}</Pill></span>
+                </Td>
+                <Td>
+                  <Input
+                    aria-label="Catatan tim"
+                    defaultValue={row.note || ''}
+                    placeholder="mis. masuk sprint Nov"
+                    onBlur={(event) => {
+                      const note = event.target.value.trim();
+                      if (note !== (row.note || '')) void update(row.id, { note });
+                    }}
+                    className="w-48 py-1.5 text-[12px]"
+                  />
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
 
 function BackLink({ onBack }: { onBack: () => void }) {
   return (

@@ -6,6 +6,8 @@
  *
  * Dua kelompok alat, masing-masing dengan gerbangnya sendiri. Keduanya butuh
  * NERVA_API_URL, NERVA_API_TOKEN, dan slug company di NERVA_COMPANY_SLUGS.
+ * Mode uji sementara NERVA_ALL_CHATS_ROLE (kosong = mati) memberi SEMUA chat di
+ * company terdaftar peran itu dan alat toko; kosongkan untuk mematikannya.
  *   - Alat toko (nerva_store_overview, …): chat ada di NERVA_ALLOWED_CHATS.
  *   - Alat jaringan retail (nerva_network_*, …): chat punya peran di
  *     NERVA_CHAT_SCOPES, mis. "62812…=store:senayan;62813…=region:jabodetabek;62811…=national".
@@ -35,6 +37,7 @@ function readConfig(env = process.env) {
     companySlugs: list(env.NERVA_COMPANY_SLUGS),
     allowedChats: list(env.NERVA_ALLOWED_CHATS),
     chatScopes: parseChatScopes(env.NERVA_CHAT_SCOPES),
+    allChatsRole: parseAllChatsRole(env.NERVA_ALL_CHATS_ROLE),
   };
 }
 
@@ -57,6 +60,17 @@ function parseChatScopes(value) {
   }).filter(Boolean);
 }
 
+/**
+ * Mode sementara NERVA_ALL_CHATS_ROLE: "national" | "region:<id>" | "store:<id>" →
+ * { level, id }, atau null (kosong/salah format = mati).
+ */
+function parseAllChatsRole(value) {
+  const v = String(value || '').trim();
+  if (!v) return null;
+  const hit = parseChatScopes(`all=${v}`)[0];
+  return hit ? { level: hit.level, id: hit.id } : null;
+}
+
 /** "6281234@c.us" cocok dengan "6281234", "081234", "+62 812-34", atau chatId persis. */
 function chatAllowed(allowedChats, chatId) {
   if (!chatId) return false;
@@ -71,7 +85,7 @@ function enabledFor(cfg, { companyConfig, chatId, chatIds }) {
   return Boolean(
     cfg.apiUrl && cfg.token
     && companyConfig?.slug && cfg.companySlugs.includes(companyConfig.slug)
-    && ids.some((id) => chatAllowed(cfg.allowedChats, id)),
+    && (cfg.allChatsRole || ids.some((id) => chatAllowed(cfg.allowedChats, id))),
   );
 }
 
@@ -80,7 +94,9 @@ function networkScopeFor(cfg, { companyConfig, chatId, chatIds }) {
   const ids = (chatIds || [chatId]).filter(Boolean);
   if (!cfg.apiUrl || !cfg.token || !companyConfig?.slug || !cfg.companySlugs.includes(companyConfig.slug)) return null;
   const hit = (cfg.chatScopes || []).find((s) => ids.some((id) => chatAllowed([s.chat], id)));
-  return hit ? { level: hit.level, id: hit.id } : null;
+  if (hit) return { level: hit.level, id: hit.id };
+  // Mode sementara: chat tak terdaftar mendapat peran umum; entri eksplisit di atas menang.
+  return cfg.allChatsRole ? { ...cfg.allChatsRole } : null;
 }
 
 const roleLabel = (role) => (role.level === 'national' ? 'nasional' : `${role.level === 'store' ? 'toko' : 'region'} ${role.id}`);
@@ -493,6 +509,6 @@ function forChat(cfg, ctx, fetchImpl = fetch, record = null) {
 
 module.exports = {
   readConfig, chatAllowed, enabledFor, toolSpecs, callNerva, GUIDE, REPORT_NAME,
-  parseChatScopes, networkScopeFor, clampScope, networkToolSpecs, networkGuide, forChat,
+  parseChatScopes, parseAllChatsRole, networkScopeFor, clampScope, networkToolSpecs, networkGuide, forChat,
   MEDIA_GUIDE, createOutbox, withAttachments, fetchNervaMedia, deliverOutbox, mediaAllowed, MAX_MEDIA_BYTES, MEDIA_PER_REPLY,
 };

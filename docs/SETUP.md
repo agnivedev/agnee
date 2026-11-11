@@ -130,6 +130,7 @@ Salin `.env.example` menjadi `.env`. Jangan commit `.env`.
 | `NERVA_COMPANY_SLUGS` | Company yang boleh memakai alat NERVA | Tidak |
 | `NERVA_ALLOWED_CHATS` | Nomor owner uji untuk alat toko NERVA | Internal |
 | `NERVA_CHAT_SCOPES` | Peran jaringan retail per nomor: `store:<id>`, `region:<id>`, `national` | Internal |
+| `NERVA_ALL_CHATS_ROLE` | SEMENTARA, bawaan kosong (mati): `national`, `region:<id>`, atau `store:<id>` untuk SEMUA chat di company `NERVA_COMPANY_SLUGS` (lihat 18a) | Internal |
 
 Gunakan secret acak berbeda minimal 32 byte. `scripts/server.sh init` membuat
 secret secara otomatis dan memberi permission `600` pada `.env`.
@@ -706,6 +707,16 @@ NERVA_CHAT_SCOPES=6281200000001=store:senayan;6281300000002=region:jabodetabek;6
 Nomor dicocokkan seperti `NERVA_ALLOWED_CHATS` (awalan `0` sama dengan `62`, chat `@lid` lewat
 peta @lid). Entri yang salah format dibuang. Chat tanpa peran tidak mendapat alat jaringan. Peran
 jaringan tidak membuka alat toko; owner yang butuh keduanya didaftarkan di kedua variabel.
+
+**Mode uji sementara `NERVA_ALL_CHATS_ROLE`.** Bila terisi (`national`, `region:<id>`, atau
+`store:<id>`), setiap chat di company yang ada di `NERVA_COMPANY_SLUGS` mendapat peran itu dan juga
+alat toko, tanpa didaftarkan di `NERVA_ALLOWED_CHATS` / `NERVA_CHAT_SCOPES`. Entri eksplisit di
+`NERVA_CHAT_SCOPES` tetap menang. Company lain tidak berubah; `NERVA_API_URL` dan `NERVA_API_TOKEN`
+tetap wajib. Format salah dianggap kosong (mati). Rekomendasi: `NERVA_ALL_CHATS_ROLE=national`.
+
+> **Peringatan:** selama mode ini hidup, setiap customer yang chat ke nomor itu bisa menanyakan
+> data jaringan retail. Pakai hanya di fase uji. Matikan dengan mengosongkan variabel lalu
+> restart app.
 
 Token NERVA membuka semua scope, jadi `clampScope()` di `src/nerva-tools.js` satu-satunya batas
 per peran. Setiap `run()` menyempitkan `level`/`id`:

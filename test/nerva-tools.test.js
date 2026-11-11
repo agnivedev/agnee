@@ -109,6 +109,30 @@ test('networkScopeFor: peran dari nomor (format apa pun, @lid lewat chatIds); co
   assert.equal(nerva.enabledFor(cfg, { ...co, chatId: '6281100000001@c.us' }), false, 'peran jaringan tidak membuka alat toko');
 });
 
+test('NERVA_ALL_CHATS_ROLE: mati = perilaku lama; hidup = chat tak terdaftar dapat peran, company lain tidak, entri eksplisit menang', () => {
+  const { cfg } = netFetch();
+  const co = { companyConfig: { slug: 'beweix-digital' } };
+  const stranger = { ...co, chatId: '6289999999999@c.us' };
+  assert.equal(nerva.readConfig({}).allChatsRole, null);
+  assert.equal(nerva.networkScopeFor(cfg, stranger), null);
+  assert.equal(nerva.enabledFor(cfg, stranger), false);
+  const on = { ...cfg, allChatsRole: nerva.parseAllChatsRole('national') };
+  assert.deepEqual(on.allChatsRole, { level: 'national', id: null });
+  assert.deepEqual(nerva.networkScopeFor(on, stranger), { level: 'national', id: null });
+  assert.equal(nerva.enabledFor(on, stranger), true);
+  const f = nerva.forChat(on, stranger);
+  assert.ok(f.tools.some((t) => t.name === 'nerva_network_overview') && f.tools.some((t) => t.name === 'nerva_store_overview'));
+  assert.equal(nerva.networkScopeFor(on, { companyConfig: { slug: 'bzone' }, chatId: '6289999999999@c.us' }), null);
+  assert.equal(nerva.enabledFor(on, { companyConfig: { slug: 'bzone' }, chatId: '6289999999999@c.us' }), false);
+  assert.equal(nerva.networkScopeFor({ ...on, token: '' }, stranger), null);
+  assert.deepEqual(nerva.networkScopeFor(on, { ...co, chatId: '6281200000002@c.us' }), { level: 'region', id: 'jabodetabek' }, 'entri eksplisit menang');
+  const region = nerva.readConfig({ NERVA_API_URL: 'http://x', NERVA_API_TOKEN: 't', NERVA_COMPANY_SLUGS: 'beweix-digital', NERVA_ALL_CHATS_ROLE: 'region:Jabodetabek' });
+  assert.deepEqual(nerva.networkScopeFor(region, stranger), { level: 'region', id: 'jabodetabek' });
+  for (const bad of ['', 'admin', 'store', 'store:', 'region:a b', 'x=national']) {
+    assert.equal(nerva.parseAllChatsRole(bad), null, `format salah diabaikan: ${bad}`);
+  }
+});
+
 test('clampScope: toko hanya tokonya, region hanya region dan tokonya, nasional semua', () => {
   const store = { level: 'store', id: 'senayan' };
   assert.deepEqual(nerva.clampScope(store, {}), { level: 'store', id: 'senayan', clamped: false });

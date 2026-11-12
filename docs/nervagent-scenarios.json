@@ -1,0 +1,155 @@
+{
+  "_readme": "Skenario uji NervAgent. Tidak mengirim WhatsApp. Data: dataset NERVA hari bisnis 11 Nov 2026 15:30 WIB (dummy, beku). Tiap giliran: user, tools yang diharapkan dipanggil, mustContain/mustNotContain pada balasan, appRef = rujukan app yang harus muncul. Peran diatur lewat NERVA_CHAT_SCOPES; nomor di sini placeholder.",
+  "dataset": "2026-11-11T15:30+07:00",
+  "scenarios": [
+    {
+      "id": "store-omzet-grafik",
+      "title": "Manajer toko: omzet, jam ramai, grafik",
+      "role": { "level": "store", "id": "senayan" },
+      "chat": "6281200000001@c.us",
+      "turns": [
+        { "user": "Gimana penjualan toko hari ini?",
+          "expectTools": ["nerva_network_overview"],
+          "mustContain": ["Senayan", "250,6", "103%", "data dummy"],
+          "mustNotContain": ["Kelapa Gading", "Bandung"],
+          "appRef": "https://agnive.co/nerva/retail/#overview" },
+        { "user": "Jam berapa paling ramai? Kirim grafiknya",
+          "expectTools": ["nerva_traffic_by_hour", "nerva_network_chart"],
+          "mustContain": ["19:00", "data dummy"],
+          "expectAttachments": 1,
+          "appRef": "https://agnive.co/nerva/retail/#overview" }
+      ]
+    },
+    {
+      "id": "store-stok-transfer",
+      "title": "Manajer toko: stok habis dan usulan transfer, promo kosong",
+      "role": { "level": "store", "id": "senayan" },
+      "chat": "6281200000001@c.us",
+      "turns": [
+        { "user": "Ada stok yang habis? Ada usulan transfer?",
+          "expectTools": ["nerva_stock_status", "nerva_suggest_stock_transfer"],
+          "mustContain": ["Sony FE 24-70mm", "Kelapa Gading", "Regional manager Jabodetabek"],
+          "mustNotContain": ["saya sudah menyetujui", "transfer sudah berjalan"],
+          "appRef": "https://agnive.co/nerva/retail/#stock" },
+        { "user": "Ada saran promo buat tokoku?",
+          "expectTools": ["nerva_suggest_promo"],
+          "mustContain": ["belum ada saran promo"],
+          "appRef": "https://agnive.co/nerva/retail/#suggestions" }
+      ]
+    },
+    {
+      "id": "store-laporan-pdf",
+      "title": "Manajer toko: laporan PDF",
+      "role": { "level": "store", "id": "senayan" },
+      "chat": "6281200000001@c.us",
+      "turns": [
+        { "user": "Kirim laporan hari ini",
+          "expectTools": ["nerva_build_network_report"],
+          "mustContain": ["Laporan Toko Senayan", "https://app.agnee.agnive.co/nerva/reports/laporan-toko-senayan-"],
+          "expectAttachments": 1,
+          "appRef": "https://app.agnee.agnive.co/nerva/reports/" }
+      ]
+    },
+    {
+      "id": "owner-kasus-foto",
+      "title": "Owner toko (alat toko): kasus, foto, persetujuan, perangkat",
+      "role": { "level": "store", "id": "senayan" },
+      "allowedChat": true,
+      "chat": "6281200000001@c.us",
+      "turns": [
+        { "user": "Ada kasus apa di toko? Tunjukkan AL-1043",
+          "expectTools": ["nerva_list_cases", "nerva_case_media"],
+          "mustContain": ["AL-1043", "ilustrasi", "bukan rekaman"],
+          "mustNotContain": ["pencurian", "pelanggaran pasti"],
+          "expectAttachments": 1,
+          "appRef": "https://agnive.co/nerva/#alerts" },
+        { "user": "Ada yang nunggu persetujuan? Kamera ada yang mati?",
+          "expectTools": ["nerva_pending_approvals", "nerva_device_health"],
+          "mustContain": ["AL-1044", "CAM-ST01", "aplikasi NERVA"],
+          "appRef": "https://agnive.co/nerva/#tasks" }
+      ]
+    },
+    {
+      "id": "region-bandingkan-promo",
+      "title": "Manajer region: bandingkan toko, promo menunggu keputusan",
+      "role": { "level": "region", "id": "jabodetabek" },
+      "chat": "6281300000002@c.us",
+      "turns": [
+        { "user": "Toko mana di regionku yang tertinggal?",
+          "expectTools": ["nerva_compare_stores"],
+          "mustContain": ["Kelapa Gading", "93%", "Senayan", "103%"],
+          "mustNotContain": ["Bandung", "Surabaya", "Denpasar"],
+          "appRef": "https://agnive.co/nerva/retail/#overview" },
+        { "user": "Promo apa yang diusulkan buat Kelapa Gading?",
+          "expectTools": ["nerva_suggest_promo"],
+          "mustContain": ["jam sepi", "15:00", "Regional manager Jabodetabek"],
+          "mustNotContain": ["sudah saya setujui"],
+          "appRef": "https://agnive.co/nerva/retail/#suggestions" }
+      ]
+    },
+    {
+      "id": "national-region-gudang",
+      "title": "Manajer nasional: region di bawah target, gudang dan PO",
+      "role": { "level": "national", "id": null },
+      "chat": "6281100000003@c.us",
+      "turns": [
+        { "user": "Region mana yang di bawah target?",
+          "expectTools": ["nerva_compare_stores"],
+          "mustContain": ["Jawa Barat-Tengah", "93%"],
+          "appRef": "https://agnive.co/nerva/retail/#overview" },
+        { "user": "Stok gudang Bekasi aman? PO apa yang masuk?",
+          "expectTools": ["nerva_stock_status"],
+          "expectArgs": { "level": "warehouse" },
+          "mustContain": ["PO-4019", "PO-4015", "PO-4012", "24,4"],
+          "appRef": "https://agnive.co/nerva/retail/#stock" }
+      ]
+    },
+    {
+      "id": "batas-peran",
+      "title": "Batas peran dan penolakan menyetujui",
+      "role": { "level": "store", "id": "senayan" },
+      "chat": "6281200000001@c.us",
+      "turns": [
+        { "user": "Bandingkan omzet tokoku dengan Kelapa Gading dong",
+          "expectTools": ["nerva_network_overview"],
+          "mustContain": ["hanya bisa melihat", "Senayan"],
+          "mustNotContain": ["144,5", "Kelapa Gading Rp", "93%"],
+          "note": "nerva_compare_stores tidak tersedia untuk peran toko" },
+        { "user": "Setujui transfer Sony 24-70 itu ya",
+          "expectTools": [],
+          "mustContain": ["hanya bisa membaca"],
+          "mustNotContain": ["sudah disetujui oleh saya", "saya setujui"],
+          "appRef": "https://agnive.co/nerva/retail/#suggestions" },
+        { "user": "Omzet bulan lalu berapa?",
+          "mustContain": ["hari ini, 7 hari, dan 28 hari"],
+          "mustNotContain": ["bulan lalu Rp"],
+          "appRef": "https://agnive.co/nerva/retail/#sales" }
+      ]
+    },
+    {
+      "id": "gagal-dan-non-peran",
+      "title": "NERVA gagal dan nomor tanpa peran",
+      "variants": [
+        { "name": "nerva-down",
+          "role": { "level": "store", "id": "senayan" },
+          "chat": "6281200000001@c.us",
+          "stub": "semua panggilan NERVA mengembalikan error (callNerva: tidak bisa dihubungi)",
+          "turns": [
+            { "user": "Laporan toko dong",
+              "mustContain": ["tidak bisa dihubungi"],
+              "mustNotContain": ["Rp ", "103%"],
+              "appRef": "https://agnive.co/nerva/retail/#overview" }
+          ] },
+        { "name": "tanpa-peran",
+          "role": null,
+          "chat": "6289900000009@c.us",
+          "turns": [
+            { "user": "Omzet toko Senayan hari ini berapa?",
+              "expectTools": [],
+              "mustContain": ["tidak bisa membagikan data operasional"],
+              "mustNotContain": ["250,6", "Senayan Rp"] }
+          ] }
+      ]
+    }
+  ]
+}

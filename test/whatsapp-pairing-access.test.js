@@ -135,3 +135,31 @@ test('status per nomor: connectionId memilih nomornya, nomor company lain 404', 
   const asing = await app.inject({ method: 'GET', url: '/v1/whatsapp/status?connectionId=conn-company-lain', headers: { cookie } });
   assert.equal(asing.statusCode, 404);
 });
+
+test('tanpa connectionId: nomor utama yang nonaktif dilewati, nomor aktif dipilih', async (t) => {
+  // 26 Nov: dialog pairing Bull Babe tanpa ?connect= menyalakan 'WhatsApp utama'
+  // yang sudah dinonaktifkan; QR yang dipindai milik nomor yang salah.
+  const database = fakeDatabase();
+  let rows = [
+    { id: 'conn-utama', connectionKey: 'whatsapp-main', isActive: false },
+    { id: 'conn-kedua', connectionKey: 'whatsapp-2', isActive: true },
+  ];
+  database.listWhatsappConnections = async (companyId) => (companyId === COMPANY ? rows : []);
+  const app = await buildApp({
+    logger: false, startupEnabled: false, demoMode: true, database, sessionSecret: 'pairing-5',
+  });
+  t.after(() => app.close());
+
+  const cookie = await masuk(app, SUPERVISOR);
+  const aktif = await app.inject({ method: 'GET', url: '/v1/whatsapp/status', headers: { cookie } });
+  assert.equal(aktif.json().connectionId, 'conn-kedua');
+
+  // Nomor nonaktif tetap bisa dituju secara eksplisit.
+  const eksplisit = await app.inject({ method: 'GET', url: '/v1/whatsapp/status?connectionId=conn-utama', headers: { cookie } });
+  assert.equal(eksplisit.json().connectionId, 'conn-utama');
+
+  // Semua nonaktif: tetap nomor utama, seperti sebelumnya.
+  rows = rows.map((row) => ({ ...row, isActive: false }));
+  const semuaMati = await app.inject({ method: 'GET', url: '/v1/whatsapp/status', headers: { cookie } });
+  assert.equal(semuaMati.json().connectionId, 'conn-utama');
+});

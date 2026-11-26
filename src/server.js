@@ -833,9 +833,15 @@ async function buildApp(overrides = {}) {
     return [await getConnConfig(companyId)];
   }
 
+  // Nomor utama = 'whatsapp-main' di antara nomor AKTIF. Nomor nonaktif tidak
+  // boleh jadi bawaan: 26 Nov dialog pairing Bull Babe tanpa ?connect= terus
+  // menyalakan 'WhatsApp utama' yang sudah dinonaktifkan, sehingga QR yang
+  // dipindai milik nomor yang salah. Bila semua nonaktif, perilaku lama.
   async function primaryWaConn(companyId) {
     const rows = await listWaConns(companyId);
-    return rows.find((row) => row.connectionKey === 'whatsapp-main') || rows[0];
+    const active = rows.filter((row) => row.isActive !== false);
+    const pool = active.length ? active : rows;
+    return pool.find((row) => row.connectionKey === 'whatsapp-main') || pool[0];
   }
 
   /**

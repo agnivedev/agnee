@@ -25,6 +25,8 @@ ENV PUPPETEER_SKIP_DOWNLOAD=true
 WORKDIR /build
 
 COPY package.json package-lock.json ./
+COPY scripts/patch-whatsapp-web.cjs ./scripts/
+COPY patches ./patches
 RUN npm ci
 
 COPY tsconfig.json vite.config.ts ./
@@ -46,6 +48,10 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY package.json package-lock.json ./
+# postinstall memasang patch pairing /login/ ke whatsapp-web.js; lihat
+# scripts/patch-whatsapp-web.cjs.
+COPY scripts/patch-whatsapp-web.cjs ./scripts/
+COPY patches ./patches
 RUN npm ci --omit=dev
 
 COPY --chown=node:node src ./src

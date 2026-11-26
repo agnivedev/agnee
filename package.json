@@ -6,6 +6,7 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
+    "postinstall": "node scripts/patch-whatsapp-web.cjs",
     "mcp": "node src/mcp-stdio.mjs",
     "mcp:http": "node src/mcp-http.mjs",
     "test:mcp": "node scripts/mcp-smoke.mjs",

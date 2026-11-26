@@ -335,9 +335,26 @@ export function ConnectionDialog({
           </button>
         ) : null}
 
-        <p className="mt-4 mb-0 font-mono text-[11px] text-muted">
-          {view.kind === 'qr' && !usePhone ? view.note : view.kind === 'qr' ? '' : view.kind === 'connected' ? view.account : view.kind === 'error' ? t('wa.refresh') : ''}
-        </p>
+        {view.kind === 'error' && canPair ? (
+          // Dulu teks biasa: di tampilan error tidak ada jalan mengulang selain
+          // memuat ulang halaman, dan itu pun tidak memulai ulang client.
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={async () => {
+              setRefreshing(true);
+              await requestQr();
+              setRefreshing(false);
+            }}
+            className="mt-4 mb-0 cursor-pointer rounded-lg border-0 bg-green/10 px-4 py-2 font-mono text-[11px] text-muted transition hover:bg-green/18 disabled:cursor-wait disabled:opacity-60"
+          >
+            {t('wa.refresh')}
+          </button>
+        ) : (
+          <p className="mt-4 mb-0 font-mono text-[11px] text-muted">
+            {view.kind === 'qr' && !usePhone ? view.note : view.kind === 'qr' ? '' : view.kind === 'connected' ? view.account : view.kind === 'error' ? t('wa.refresh') : ''}
+          </p>
+        )}
 
         {view.kind === 'connected' && canPair ? (
           <button

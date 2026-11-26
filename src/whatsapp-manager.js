@@ -593,6 +593,11 @@ class WhatsappManager {
       // is root-owned and we run as uid 1000, so that mkdir throws EACCES before
       // the page helpers get injected and the client never reaches 'ready'.
       webVersionCache: { type: 'none' },
+      // Bawaan library 30 dtk. Profil baru (pairing pertama) tanpa cache butuh
+      // lebih lama memuat WhatsApp Web di container ber-CPU terbatas: 26 Nov
+      // pairing Bull Babe gagal tiap ~32 dtk 'Waiting failed: 30000ms exceeded'
+      // padahal jaringan dan memori longgar.
+      authTimeoutMs: 120_000,
       puppeteer: {
         headless: true,
         executablePath: resolveBrowserExecutable(),

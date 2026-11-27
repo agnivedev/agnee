@@ -7966,6 +7966,14 @@ class Database {
             AND o.author = 'human'
             AND o.created_at > i.terakhir
         )
+        -- Balasan staf dari HP tidak lewat outbound_replies; tercatat di phone_replies.
+        -- Tanpa ini chat yang diambil alih karena balasan HP dihitung belum dibalas
+        -- dan memicu peringatan SLA palsu.
+        AND NOT EXISTS (
+          SELECT 1 FROM phone_replies p
+          WHERE p.company_id = r.company_id AND p.chat_id = r.chat_id
+            AND p.created_at > i.terakhir
+        )
     `, [String(maxUmurHari)]);
     return result.rows;
   }

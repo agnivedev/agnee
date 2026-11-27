@@ -8,7 +8,7 @@ Sumber (direvisi 27 Nov 2026 dari repo `~/Code/bullbabe` HEAD 3f63e94 dan setela
 
 Isi: satu file `umum.md`, 7 bagian (persona, compliance, discovery, closing/Plan B, qna, handoff, objection). Judul bagian disesuaikan dengan pemecah `src/playbook-import.js`.
 
-Dimuat ke prod 27 Nov 2026 (loader, 7 dokumen; simulasi ulang 0 baris). Belum diuji lewat /v1/coach/simulate: saldo OpenRouter habis (285/285,20) saat itu. AI company `ai_enabled=false`.
+Dimuat ke prod 27 Nov 2026 (loader, 7 dokumen; simulasi ulang 0 baris). Status 28 Nov: AI company menyala sejak 27 Nov (`ai_enabled=true`, gemini-2.5-flash); uji model asli lewat /v1/coach/simulate belum dilakukan (balasan Rosa baru teruji lewat simulasi tulisan dan satu chat nyata, Y-H4$). Saldo OpenRouter sekitar $4,37.
 
 Gaya dan funnel ditiru dari balasan manual tim di nomor 6287780728233 (26–27 Nov, 13 chat): sapaan "Halo Kak {nama}, ini Rosa / Bull Babe Capital", minta email login broker + nomor akun trading (jangan password), "Kami cek yah kak", Connected -> dorong trading -> rebate -> WD; HFM isi IB ID 393892 saat buat akun trading.
 
@@ -26,3 +26,5 @@ Perlu diputuskan Hanny:
 - Nomor yang dipromosikan ke member: Support +63 975 964 9865 (default kode) sedangkan Rosa di Agnee +63 955 822 4733.
 
 27 Nov sore: alat cek_member LIVE (Agnee 0ddd6d3, plugin WP bullbabe#52). umum.md disesuaikan: larangan "tidak bisa melihat data member" dan bagian status WD/Connected kini memakai cek_member untuk nomor dikenali; chat @lid tanpa nomor tetap minta member menyebut status. Ditambah bagian balasan atas pesan sambutan otomatis.
+
+Celah yang diketahui (28 Nov): playbook belum memuat fitur "Ganti akun" di app dan jalur ganti MT4 ke MT5 (Add account number, Tetapkan Akun, atau akun baru lewat link IB). App TIDAK punya tombol Disconnect; bot sempat mengarang tombol itu ke satu member (lihat `~/Code/bullbabe/reports/ganti-akun-20261127/HANDOVER.md`). Sumber isinya: `~/Code/bullbabe/landing/agnee-playbook/app-akun-broker.md` (usang menurut handover itu, perlu diperbarui dulu).

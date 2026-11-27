@@ -4258,17 +4258,38 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
   }
 
+  /**
+   * Balasan dari HP tidak membawa identitas pengirim, padahal conversation_routing
+   * mewajibkan penanggung jawab untuk mode manusia (CHECK conversation_routing_check:
+   * handling_mode = 'ai' OR assignee_user_id IS NOT NULL). Dulu penugasan disimpan
+   * tanpa penanggung jawab: ditolak database, chat tetap di mode AI, dan AI menjawab
+   * customer yang sedang dibalas staf (104 error dalam 12 jam di Bull Babe, 27 Nov 2026).
+   * Dipakai anggota aktif yang paling berwenang (owner, supervisor, admin lebih dulu);
+   * penyapu mengembalikan chat ke AI setelah staf diam.
+   */
+  async function phoneReplyAssignee(companyId) {
+    const members = (await getTeamMembers(companyId).catch(() => [])).filter((m) => m?.id && m.status === 'active');
+    return members.find((m) => PRIVILEGED_DB_ROLES.includes(m.role)) || members[0] || null;
+  }
+
   async function claimChatForPhoneReply(companyId, chatId) {
     if (!database.enabled || !database.connected) return;
     const routing = await getRouting(chatId, companyId).catch(() => null);
     if (!routing || routing.mode === 'human') return;
+    const assignee = await phoneReplyAssignee(companyId);
+    if (!assignee) {
+      app.log.warn({ chatId }, 'Balasan dari HP tidak bisa mengambil alih chat: tidak ada anggota aktif untuk jadi penanggung jawab');
+      return;
+    }
     await saveRouting({
       chatId,
       mode: 'human',
-      assigneeUserId: null,
+      assigneeUserId: assignee.id,
       actorUserId: null,
       note: 'Diambil alih otomatis karena staf membalas dari HP.',
       autoAssigned: true,
+      // Staf yang membalas dari HP sudah tahu; penanggung jawab bawaan tidak perlu notifikasi tugas.
+      silent: true,
     }, companyId);
   }
 
@@ -4379,7 +4400,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Ditaruh di sini, bukan di rutenya, supaya semua jalur penugasan ikut —
     // panel chat, daftar tugas, dan penugasan otomatis.
     const assignee = routing.assigneeUserId || null;
-    if (assignee && assignee !== previous.assigneeUserId
+    if (assignee && assignee !== previous.assigneeUserId && !change.silent
       && typeof database.createTaskNotification === 'function' && database.status().connected) {
       const notified = await database.createTaskNotification({
         chatId: change.chatId,

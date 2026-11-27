@@ -67,6 +67,8 @@ async function setup(t, { reply = 'Baik kak.', members = [SUP], history = RIWAYA
     async listAutomatedBodies() { return new Set([AI_TEKS]); },
     async getConversationRouting() { return current; },
     async saveConversationRouting(change) {
+      // Meniru CHECK conversation_routing_check di PostgreSQL: handling_mode = 'ai' OR assignee_user_id IS NOT NULL.
+      if (change.mode === 'human' && !change.assigneeUserId) throw new Error('violates check constraint "conversation_routing_check"');
       state.routing.push(change);
       current = { chatId: change.chatId, mode: change.mode, assigneeUserId: change.assigneeUserId || null, autoAssigned: Boolean(change.autoAssigned), status: 'open', priority: 'normal', updatedAt: new Date().toISOString() };
       return current;
@@ -175,4 +177,24 @@ test('balasan HP di chat yang sudah dipegang manusia tidak mengubah routing', as
   await server.handleOwnMessage(CO, { to: CHAT, id: { _serialized: `true_${CHAT}_P1` }, body: 'halo', type: 'chat', timestamp: NOW });
   await server.handleOwnMessage(CO, { to: CHAT, id: { _serialized: `true_${CHAT}_P2` }, body: 'halo lagi', type: 'chat', timestamp: NOW });
   assert.equal(state.routing.length, 1, 'diambil alih sekali saja');
+});
+
+test('balasan HP: chat diambil alih atas nama anggota aktif (CHECK database: manusia wajib punya penanggung jawab), senyap', async (t) => {
+  const { server, state } = await setup(t, { members: [
+    { id: 'ag-1', userId: 'ag-1', email: 'a@t.test', displayName: 'Agent', role: 'agent', status: 'active' },
+    SUP,
+  ] });
+  await server.handleOwnMessage(CO, { to: CHAT, id: { _serialized: `true_${CHAT}_PH1` }, body: 'Sebentar ya kak', type: 'chat', timestamp: NOW });
+  assert.equal(state.routing.length, 1, 'routing tersimpan (tidak ditolak CHECK)');
+  assert.equal(state.routing[0].mode, 'human');
+  assert.equal(state.routing[0].assigneeUserId, 'sup-1', 'supervisor/owner/admin didahulukan atas agent biasa');
+  assert.equal(state.routing[0].autoAssigned, true);
+  assert.equal(state.routing[0].silent, true, 'staf yang membalas dari HP sudah tahu: tanpa notifikasi tugas');
+});
+
+test('balasan HP: tanpa anggota aktif yang bisa dipakai, chat tidak diambil alih dan tidak ada error', async (t) => {
+  const { server, state } = await setup(t, { members: [{ id: 'x', userId: 'x', email: 'x@t.test', displayName: 'X', role: 'supervisor', status: 'suspended' }] });
+  await server.handleOwnMessage(CO, { to: CHAT, id: { _serialized: `true_${CHAT}_PH2` }, body: 'halo', type: 'chat', timestamp: NOW });
+  assert.equal(state.phone.length, 1, 'balasan HP tetap tercatat');
+  assert.equal(state.routing.length, 0, 'tidak menyimpan routing yang pasti ditolak database');
 });

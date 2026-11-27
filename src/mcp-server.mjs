@@ -182,7 +182,7 @@ export function buildMcpServer() {
 
   server.registerTool('whatsapp_status', {
     title: 'WhatsApp status',
-    description: 'Check whether the Agnee WhatsApp adapter is connected and ready.',
+    description: 'Check whether the Agnee WhatsApp numbers are connected and ready. Top-level fields describe the primary number; "connections" lists every number with its own phase.',
     annotations: { readOnlyHint: true },
   }, async () => result(await agneeApi('/v1/whatsapp/status')));
 

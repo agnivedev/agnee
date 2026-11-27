@@ -1,0 +1,247 @@
+'use strict';
+
+/**
+ * Funnel member (Bull Babe dan pengirim event member lain) di Agnee.
+ *
+ * Dua bagian:
+ *  1. Tahap member per chat (tabel member_funnel), diisi dari webhook lead
+ *     (signup) dan webhook event (processing, connected, rebate, wd). Tahap
+ *     hanya maju. Tahap ini juga menggeser tahap pipeline (warm/hot/closing)
+ *     kecuali orang sudah memilih tahap pipeline sendiri, dan dibaca AI sebagai
+ *     catatan internal.
+ *  2. Alat cek_member: membaca status akun, rebate, dan WD dari server member
+ *     (GET bertanda tangan HMAC) untuk nomor chat ini saja. Model tidak bisa
+ *     memilih nomor lain: alat tidak punya argumen.
+ *
+ * Konfigurasi alat lewat env (pasangan rute lead lama):
+ *   MEMBER_LOOKUP_URL      https://…/wp-json/bb/v1/agnee/member
+ *   MEMBER_LOOKUP_SECRET   bawaan = LEAD_WEBHOOK_SECRET
+ *   MEMBER_LOOKUP_COMPANY  slug/id company; bawaan = LEAD_WEBHOOK_COMPANY
+ */
+
+const crypto = require('node:crypto');
+
+const STAGES = ['signup', 'processing', 'connected', 'rebate', 'wd'];
+const rank = (stage) => STAGES.indexOf(stage);
+
+const STAGE_LABEL = {
+  signup: 'Sign up (belum ada akun broker yang terhubung)',
+  processing: 'Processing (akun broker sedang dicek / belum terhubung)',
+  connected: 'Connected (akun broker sudah terhubung)',
+  rebate: 'Rebate (rebate dari trading sudah masuk)',
+  wd: 'WD (sudah pernah mengajukan penarikan)',
+};
+
+// Tipe event tanpa tahap eksplisit. 'generic' dan login tidak menggeser tahap.
+const STAGE_BY_TYPE = {
+  registered: 'signup',
+  account_linked: 'connected',
+  account_rejected: 'processing',
+  withdrawal_processing: 'wd',
+  withdrawal_done: 'wd',
+  withdrawal_failed: 'wd',
+};
+
+const PIPELINE_BY_STAGE = { signup: 'warm', processing: 'hot', connected: 'closing', rebate: 'closing', wd: 'closing' };
+
+function stageForEvent(type, explicit) {
+  if (STAGES.includes(explicit)) return explicit;
+  return STAGE_BY_TYPE[type] || null;
+}
+
+function pipelineFor(stage) {
+  return PIPELINE_BY_STAGE[stage] || null;
+}
+
+const EVENT_LABEL = {
+  registered: 'pendaftaran diterima',
+  account_linked: 'akun broker terhubung',
+  account_rejected: 'akun broker ditolak (belum bisa dihubungkan)',
+  withdrawal_processing: 'WD sedang diproses',
+  withdrawal_done: 'WD sudah dibayar',
+  withdrawal_failed: 'WD gagal, saldo dikembalikan',
+  stage: 'status akun diperbarui',
+  generic: 'pemberitahuan akun',
+  lead: 'daftar lewat website',
+};
+
+/** Catatan internal untuk prompt. Kosong bila chat ini belum punya tahap member. */
+function contextSection(row, { now = new Date() } = {}) {
+  if (!row?.stage || !STAGE_LABEL[row.stage]) return '';
+  const when = (at) => {
+    const t = at ? new Date(at) : null;
+    if (!t || Number.isNaN(t.getTime())) return '';
+    const days = Math.floor((now - t) / 86_400_000);
+    return days <= 0 ? 'hari ini' : `${days} hari lalu`;
+  };
+  const lines = [
+    '## STATUS MEMBER (catatan internal dari sistem member, jangan dikutip mentah ke customer)',
+    `Tahap member: ${STAGE_LABEL[row.stage]}${when(row.stageAt) ? `, sejak ${when(row.stageAt)}` : ''}.`,
+  ];
+  if (row.lastEvent && EVENT_LABEL[row.lastEvent]) {
+    lines.push(`Kabar terakhir dari sistem: ${EVENT_LABEL[row.lastEvent]}${when(row.lastEventAt) ? ` (${when(row.lastEventAt)})` : ''}. Pesan otomatisnya sudah terkirim di chat ini; jangan diulang.`);
+  }
+  lines.push('Pakai ini untuk memahami posisi customer. Untuk angka (saldo, rebate, status WD) dan status akun terbaru, panggil cek_member bila alatnya ada; jangan menebak.');
+  return lines.join('\n');
+}
+
+/* ── Alat cek_member ─────────────────────────────────────────────────── */
+
+const LOOKUP_TIMEOUT_MS = 6000;
+const LOOKUP_CACHE_MS = 60_000;
+
+function readConfig(env = process.env) {
+  return {
+    url: String(env.MEMBER_LOOKUP_URL || '').trim(),
+    secret: String(env.MEMBER_LOOKUP_SECRET || env.LEAD_WEBHOOK_SECRET || '').trim(),
+    company: String(env.MEMBER_LOOKUP_COMPANY || env.LEAD_WEBHOOK_COMPANY || '').trim(),
+  };
+}
+
+/** Alat hanya untuk company yang disebut di konfigurasi (slug atau id). */
+function enabledFor(cfg, { companyId, slug } = {}) {
+  if (!cfg?.url || !cfg.secret || !cfg.company) return false;
+  if (!/^https:\/\//i.test(cfg.url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(cfg.url)) return false;
+  return cfg.company === companyId || (Boolean(slug) && cfg.company === slug);
+}
+
+/** "62812…@c.us" → "62812…". Alamat @lid harus dipetakan ke nomor dulu oleh pemanggil. */
+function phoneOf(value) {
+  const id = String(value || '');
+  if (!id || id.endsWith('@g.us') || id.endsWith('@lid')) return '';
+  const digits = id.split('@')[0].replace(/\D/g, '');
+  return digits.length >= 8 && digits.length <= 15 ? digits : '';
+}
+
+const num = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) / 100 : null);
+const text = (v, max = 60) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
+
+/**
+ * Bentuk jawaban server member menjadi data ringkas untuk model. Hanya field
+ * yang dikenal yang lolos; nomor akun sudah disamarkan oleh server dan
+ * disamarkan lagi di sini untuk berjaga-jaga.
+ */
+function shapeResult(body) {
+  if (!body || typeof body !== 'object' || body.ok !== true) return { status: 'gagal', pesan: 'Data member belum bisa dibaca. Jangan menebak; tawarkan cek manual oleh tim.' };
+  if (!body.found) {
+    return body.reason === 'multiple'
+      ? { status: 'tidak_pasti', pesan: 'Nomor ini dipakai lebih dari satu member. Jangan sebut data akun; minta customer menghubungi Support di app.' }
+      : { status: 'tidak_ditemukan', pesan: 'Nomor WhatsApp chat ini belum terdaftar sebagai member. Bisa jadi customer daftar dengan nomor lain atau belum daftar.' };
+  }
+  const m = body.member || {};
+  // Server sudah menyamarkan (4 digit terakhir, atau 2 huruf + domain untuk email broker). Selain itu disamarkan di sini.
+  const mask = (s) => {
+    const d = text(String(s ?? ''), 60);
+    if (!d) return '';
+    if (/^[^@\s]{0,2}•+@[^@\s]+$/.test(d)) return d;
+    if (d.includes('@')) return `•••${d.slice(d.lastIndexOf('@'))}`;
+    return `•••${d.slice(-4)}`;
+  };
+  const accounts = (Array.isArray(m.accounts) ? m.accounts : []).slice(0, 10).map((a) => ({
+    broker: text(a?.broker, 40),
+    // Status dalam kalimat aman untuk customer (playbook melarang "gagal"/"ditolak"); kode mentah tidak sampai ke model.
+    status: ACCOUNT_STATUS[a?.status] || 'status belum jelas, perlu dicek tim',
+    akun: mask(a?.account),
+    terhubung_sejak: text(a?.connected_at, 10) || null,
+    catatan: text(a?.note, 160) || null,
+  }));
+  const r = m.rebate || {};
+  const w = m.wd || {};
+  const last = w.last && typeof w.last === 'object' ? w.last : null;
+  return {
+    status: 'ok',
+    nama_depan: text(m.first_name, 40) || null,
+    bergabung: text(m.joined, 10) || null,
+    akun_broker: accounts,
+    rebate: {
+      total_usd: num(r.total_usd),
+      saldo_bisa_ditarik_usd: num(r.available_usd),
+      periode_berjalan: text(r.period, 7) || null,
+      periode_berjalan_usd: num(r.period_usd),
+    },
+    wd: {
+      terakhir: last ? {
+        status: ['queued', 'processing', 'done', 'failed', 'cancelled'].includes(last.status) ? last.status : 'processing',
+        usd: num(last.amount_usd),
+        idr: Number.isInteger(last.amount_idr) ? last.amount_idr : null,
+        diajukan: text(last.created_at, 10) || null,
+        diperbarui: text(last.updated_at, 10) || null,
+      } : null,
+      jadwal: text(w.schedule, 120) || null,
+    },
+    halaman_member: text(m.app_url, 200) || null,
+  };
+}
+
+const ACCOUNT_STATUS = {
+  pending: 'Processing (sedang dicek)',
+  connected: 'Connected (sudah terhubung)',
+  rejected: 'belum bisa terhubung otomatis, perlu langkah tambahan',
+  left: 'sudah tidak di bawah IB, rebate baru berhenti',
+};
+
+/** GET bertanda tangan: HMAC-SHA256 atas `${timestamp}.${query}`, sama dengan tarik lead. */
+async function lookup(cfg, phone, { fetchImpl = fetch, now = Date.now() } = {}) {
+  const query = `whatsapp=${encodeURIComponent(phone)}`;
+  const ts = String(now);
+  const signature = 'sha256=' + crypto.createHmac('sha256', cfg.secret).update(`${ts}.${query}`).digest('hex');
+  const url = `${cfg.url}${cfg.url.includes('?') ? '&' : '?'}${query}`;
+  const res = await fetchImpl(url, {
+    method: 'GET',
+    headers: { accept: 'application/json', 'x-agnive-timestamp': ts, 'x-agnive-signature': signature },
+    signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+  });
+  if (!res.ok) return { ok: false, httpStatus: res.status };
+  return res.json();
+}
+
+const cache = new Map(); // `${companyId}|${phone}` -> { at, result }
+
+/** Sekali per menit per nomor; kegagalan tidak di-cache. */
+async function check(cfg, { companyId, phone }, opts = {}) {
+  if (!phone) return { status: 'gagal', pesan: 'Nomor chat ini tidak terbaca, jadi data member tidak bisa dicek. Minta customer menyebut email member atau buka Support di app.' };
+  const key = `${companyId}|${phone}`;
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.at < LOOKUP_CACHE_MS) return hit.result;
+  let result;
+  try {
+    result = shapeResult(await lookup(cfg, phone, opts));
+  } catch {
+    result = { status: 'gagal', pesan: 'Server member tidak menjawab. Jangan menebak; bilang akan dicek dan tawarkan bantuan tim.' };
+  }
+  if (result.status !== 'gagal') {
+    cache.set(key, { at: now, result });
+    if (cache.size > 2000) cache.delete(cache.keys().next().value);
+  }
+  return result;
+}
+
+function toolSpec({ run }) {
+  return {
+    name: 'cek_member',
+    description: 'Baca data member untuk nomor WhatsApp chat ini: status tiap akun broker (pending/connected/left/rejected), rebate (total, saldo yang bisa ditarik), dan WD terakhir. Tanpa argumen; hanya nomor chat ini yang bisa dicek.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    run,
+  };
+}
+
+const GUIDE = [
+  '## CEK DATA MEMBER (alat cek_member)',
+  '- Kamu SEKARANG BISA membaca data member untuk nomor WhatsApp chat ini lewat cek_member. Aturan lama di playbook bahwa kamu tidak bisa melihat status akun, saldo, atau WD tidak berlaku lagi untuk nomor chat ini: cek dulu, jangan menyuruh member membuka app untuk melihat statusnya.',
+  '- Pertanyaan soal status akun broker, sudah terhubung atau belum, rebate, saldo, atau WD: panggil cek_member dulu, lalu jawab dari hasilnya.',
+  '- Angka dolar dan rupiah ditulis persis dari hasil alat. Jangan menghitung atau membulatkan sendiri.',
+  '- WD berstatus queued/processing: sebut jadwal pembayaran dari hasil (wd.jadwal) dan bahwa WD-nya sedang antre/diproses. done = sudah dibayar; failed = saldo dikembalikan, bisa diajukan lagi.',
+  '- Status akun di hasil alat sudah dalam kalimat yang aman; pakai kalimat itu. Jangan menulis kata rejected, gagal, atau ditolak.',
+  '- Akun yang belum terhubung: jelaskan catatan dari hasil dengan bahasa sederhana dan tawarkan bantu langkahnya di chat ini.',
+  '- Jangan menyuruh customer mengecek sendiri hal yang baru saja kamu cek. Halaman member hanya untuk langkah yang memang harus dia lakukan di app.',
+  '- Nomor akun selalu disamarkan seperti di hasil alat. Jangan menanyakan password.',
+  '- status tidak_ditemukan: tanyakan apakah daftar dengan nomor WhatsApp lain. Kamu TIDAK bisa mengecek nomor lain: minta dia chat dari nomor yang terdaftar, atau tim yang mengecek. Jangan mengarang status.',
+  '- status gagal atau tidak_pasti: jangan menebak; bilang akan dicek tim atau arahkan ke Support di app.',
+].join('\n');
+
+module.exports = {
+  STAGES, rank, stageForEvent, pipelineFor, contextSection,
+  readConfig, enabledFor, phoneOf, shapeResult, lookup, check, toolSpec, GUIDE,
+  _cache: cache,
+};

@@ -79,6 +79,7 @@ const departmentAsk = require('./department-ask.js');
 const departmentBrief = require('./department-brief.js');
 const toolJournal = require('./tool-journal.js');
 const buildStage = require('./build-stage.js');
+const memberFunnel = require('./member-funnel.js');
 const nervaTools = require('./nerva-tools.js');
 const nervaProactive = require('./nerva-proactive.js');
 const uncertainty = require('./uncertainty-guard.js');
@@ -2544,6 +2545,27 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       ? [addressCheck.toolSpec({ run: (args = {}) => addressCheck.check(args.alamat) })]
       : [];
     const calcTools = !ops && !ks ? [materialCalc.toolSpec()] : [];
+    // Funnel member (Bull Babe): tahap dari webhook event jadi catatan internal, dan
+    // cek_member membaca data akun/rebate/WD untuk nomor chat ini saja. Chat @lid
+    // dipetakan ke nomor HP dulu; tanpa nomor, alat menjawab "tidak terbaca".
+    let memberSection = '';
+    let memberTools = [];
+    if (!ops && !ks && chatId && dbLive) {
+      let memberPhone = memberFunnel.phoneOf(chatId);
+      if (!memberPhone && String(chatId).endsWith('@lid') && canCall('phoneForLid')) {
+        memberPhone = memberFunnel.phoneOf(`${String(await database.phoneForLid(companyId, chatId).catch(() => '') || '').replace(/\D/g, '')}@c.us`);
+      }
+      if (canCall('getMemberStage')) {
+        const ids = [...new Set([chatId, memberPhone ? `${memberPhone}@c.us` : null].filter(Boolean))];
+        let row = null;
+        for (const id of ids) { row = await database.getMemberStage(companyId, id).catch(() => null); if (row) break; }
+        memberSection = memberFunnel.contextSection(row);
+      }
+      const memberCfg = memberFunnel.readConfig();
+      if (memberFunnel.enabledFor(memberCfg, { companyId, slug: companyConfig?.slug })) {
+        memberTools = [memberFunnel.toolSpec({ run: () => memberFunnel.check(memberCfg, { companyId, phone: memberPhone }) })];
+      }
+    }
     // Departemen hanya dipakai pada chat nyata (ada chatId): simulator Coach
     // tidak boleh membangunkan anggota departemen sungguhan.
     let departmentTools = [];
@@ -2622,6 +2644,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       orderTools.length ? dealposOrders.GUIDE : '',
       addressTools.length ? addressCheck.GUIDE : '',
       calcTools.length ? materialCalc.GUIDE : '',
+      memberSection,
+      memberTools.length ? memberFunnel.GUIDE : '',
       promoRules.section(promos),
       // Mode agent: blok peran + panduan tambahan company. 'standard' kosong,
       // jadi nomor lama persis seperti sebelum ada mode.
@@ -2655,7 +2679,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       playbookContext,
       paymentContext,
       companyConfig,
-      tools: [...hubTools, ...nervaToolList, ...priceTools, ...deliveryTools, ...summaryTools, ...orderTools, ...locationTools, ...addressTools, ...calcTools, ...departmentTools]
+      tools: [...hubTools, ...nervaToolList, ...priceTools, ...deliveryTools, ...summaryTools, ...orderTools, ...locationTools, ...addressTools, ...calcTools, ...memberTools, ...departmentTools]
         .map((tool) => ({
           ...tool,
           // Hasil alat dicatat: angka di dalamnya sah disebut ke customer (penjaga harga).
@@ -4960,6 +4984,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       await database.saveWebsiteLeadProfile({ ...lead, chatId }, companyId)
         .catch((error) => app.log.warn({ err: error }, 'Lead webhook: could not save lead profile'));
     }
+    // Funnel member: lead baru = Sign up (tahap tidak pernah mundur bila sudah lebih jauh).
+    await recordMemberFunnel(companyId, chatId, { type: 'lead', stage: 'signup' });
 
     const finish = (result) => {
       leadWelcomes.set(seenKey, result);
@@ -5062,7 +5088,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
   // database: dedupe id, jeda per chat, dan kuota per jam hidup di memori,
   // sama seperti sambutan lead. Respons hanya status, tanpa data member, dan
   // log tidak pernah memuat isi pesan atau nomor lengkap.
-  const MEMBER_EVENT_TYPES = ['registered', 'account_linked', 'account_rejected', 'withdrawal_processing', 'withdrawal_done', 'withdrawal_failed', 'login_new_device', 'generic'];
+  const MEMBER_EVENT_TYPES = ['registered', 'account_linked', 'account_rejected', 'withdrawal_processing', 'withdrawal_done', 'withdrawal_failed', 'login_new_device', 'generic', 'stage'];
   const MEMBER_EVENT_DEDUPE_MS = 24 * 60 * 60_000;
   const MEMBER_EVENT_GAP_MS = 60_000;
   const MEMBER_EVENT_LOGIN_GAP_MS = 10 * 60_000;
@@ -5121,9 +5147,16 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Potong, jangan tolak: WP menghitung batas 1000 dalam titik kode Unicode, text.length menghitung unit UTF-16,
     // jadi teks dwibahasa yang sah bisa melewati 1000 unit. Memotong menjaga pesan tetap terkirim.
     const text = [...(e.text || '').trim()].slice(0, 1000).join('');
+    // Tahap funnel member (opsional). silent: hanya mencatat tahap, tanpa WhatsApp; tipe 'stage' selalu senyap.
+    if (e.stage !== undefined && e.stage !== null && !memberFunnel.STAGES.includes(e.stage)) return null;
+    if (e.silent !== undefined && typeof e.silent !== 'boolean') return null;
+    const silent = e.silent === true || e.type === 'stage';
+    if (silent && !memberFunnel.stageForEvent(e.type, e.stage)) return null;
     return {
       id: e.id,
       type: e.type,
+      stage: memberFunnel.stageForEvent(e.type, e.stage),
+      silent,
       whatsapp: e.whatsapp.trim(),
       name: (str(e.name, 100) || '').trim(),
       language: e.language === 'en' ? 'en' : 'id',
@@ -5202,6 +5235,32 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     return { status: 200, body: { ok: true, sent: true } };
   }
 
+  /**
+   * Catat tahap funnel member dan geser tahap pipeline. Tidak pernah melempar:
+   * kegagalan menyimpan tahap tidak boleh membuat pengirim mengulang pesan.
+   * Mengembalikan baris member_funnel, atau null bila database tidak siap.
+   */
+  async function recordMemberFunnel(companyId, chatId, event) {
+    if (!companyId || !database.enabled || !database.connected || typeof database.recordMemberStage !== 'function') return null;
+    try {
+      const row = await database.recordMemberStage(companyId, chatId, { stage: event.stage || null, event: event.type });
+      const pipeline = row?.advanced ? memberFunnel.pipelineFor(row.stage) : null;
+      if (pipeline && typeof database.advancePipelineFromMember === 'function') {
+        const moved = await database.advancePipelineFromMember(companyId, chatId, pipeline);
+        if (moved) {
+          // Sama dengan pemindahan manual: cache lead dan layar inbox ikut diperbarui.
+          const lead = { ...(await getLeadState(chatId, companyId).catch(() => ({}))), ...moved };
+          leadStates.set(`${companyId}:${chatId}`, lead);
+          broadcastEvent(companyId, 'lead', lead);
+        }
+      }
+      return row;
+    } catch (error) {
+      app.log.warn({ type: event.type, chat: maskChatId(chatId), reason: String(error?.message || '').slice(0, 160) }, 'Member event: stage not recorded');
+      return null;
+    }
+  }
+
   async function handleMemberEvent(request, reply) {
     const ctx = await resolveLeadHook(request, 'event');
     if (ctx.error) return reply.code(ctx.error).send({ error: ctx.error === 404 ? 'Not found' : 'Database unavailable' });
@@ -5217,7 +5276,18 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     memberEventIds.set(idKey, Date.now());
     let outcome;
     try {
-      outcome = await deliverMemberEvent(ctx, event, chatId);
+      if (event.silent) {
+        const companyId = await ctx.getCompanyId();
+        if (!companyId) outcome = { status: 503, body: { error: 'Receiving company not configured' } };
+        else {
+          const saved = await recordMemberFunnel(companyId, chatId, event);
+          outcome = saved ? { status: 200, body: { ok: true, sent: false, reason: 'stage_recorded' } } : { status: 503, body: { error: 'Database unavailable' } };
+        }
+      } else {
+        outcome = await deliverMemberEvent(ctx, event, chatId);
+        // Tahap dicatat setelah pesan ditangani (terkirim, dibuang, atau gagal kirim): kejadiannya tetap terjadi di sistem member.
+        if (outcome.status === 200) await recordMemberFunnel(await ctx.getCompanyId(), chatId, event);
+      }
     } catch (error) {
       memberEventIds.delete(idKey);
       throw error;

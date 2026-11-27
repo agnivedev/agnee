@@ -473,7 +473,7 @@ class Database {
       WHERE company_id = $1 AND chat_id = $2
         AND pipeline_stage IS DISTINCT FROM $3
         AND NOT (
-          COALESCE(pipeline_stage_updated_by, 'ai') NOT IN ('ai', 'website-lead', 'lead-verify')
+          COALESCE(pipeline_stage_updated_by, 'ai') NOT IN ('ai', 'website-lead', 'lead-verify', 'member-event')
           AND pipeline_stage_updated_at >= to_timestamp($5::double precision)
         )
       RETURNING chat_id AS "chatId", pipeline_stage AS "pipelineStage",
@@ -1896,6 +1896,65 @@ class Database {
   async getBuildStage(companyId, chatId) {
     if (!this.enabled || !chatId) return null;
     const r = await this.pool.query('SELECT stage, reason, source, updated_at AS "updatedAt" FROM chat_build_stage WHERE company_id = $1 AND chat_id = $2', [companyId, chatId]);
+    return r.rows[0] || null;
+  }
+
+  /**
+   * Tahap funnel member (member_funnel). Tahap hanya maju; event terakhir selalu
+   * dicatat. advanced=true bila tahapnya baru saja berubah (atau baris baru).
+   */
+  async recordMemberStage(companyId, chatId, { stage = null, event = null } = {}) {
+    if (!this.enabled || !chatId || (!stage && !event)) return null;
+    const order = ['signup', 'processing', 'connected', 'rebate', 'wd'];
+    const r = await this.pool.query(`
+      WITH prev AS (SELECT stage FROM member_funnel WHERE company_id = $1 AND chat_id = $2)
+      INSERT INTO member_funnel AS m (company_id, chat_id, stage, stage_at, last_event, last_event_at, updated_at)
+      VALUES ($1, $2, COALESCE($3, 'signup'), NOW(), $4, CASE WHEN $4::text IS NULL THEN NULL ELSE NOW() END, NOW())
+      ON CONFLICT (company_id, chat_id) DO UPDATE SET
+        stage = CASE WHEN $3::text IS NOT NULL AND array_position($5::text[], $3::text) > array_position($5::text[], m.stage) THEN $3 ELSE m.stage END,
+        stage_at = CASE WHEN $3::text IS NOT NULL AND array_position($5::text[], $3::text) > array_position($5::text[], m.stage) THEN NOW() ELSE m.stage_at END,
+        last_event = COALESCE($4, m.last_event),
+        last_event_at = CASE WHEN $4::text IS NULL THEN m.last_event_at ELSE NOW() END,
+        updated_at = NOW()
+      RETURNING m.stage, m.stage_at AS "stageAt", m.last_event AS "lastEvent", m.last_event_at AS "lastEventAt",
+        ((SELECT stage FROM prev) IS DISTINCT FROM m.stage) AS advanced
+    `, [companyId, chatId, stage, event, order]);
+    return r.rows[0] || null;
+  }
+
+  async getMemberStage(companyId, chatId) {
+    if (!this.enabled || !chatId) return null;
+    const r = await this.pool.query(
+      'SELECT stage, stage_at AS "stageAt", last_event AS "lastEvent", last_event_at AS "lastEventAt" FROM member_funnel WHERE company_id = $1 AND chat_id = $2',
+      [companyId, chatId],
+    );
+    return r.rows[0] || null;
+  }
+
+  /**
+   * Tahap pipeline dari funnel member: hanya maju (cold < warm < hot < closing),
+   * tidak menyentuh lost/on_hold, dan tidak menimpa tahap yang dipilih orang.
+   * Baris lead_states dibuat bila belum ada (member yang chat dulu sebelum lead).
+   */
+  async advancePipelineFromMember(companyId, chatId, pipelineStage) {
+    if (!this.enabled || !chatId || !pipelineStage) return null;
+    const r = await this.pool.query(`
+      INSERT INTO lead_states AS l (company_id, chat_id, stage, title, detail, pipeline_stage, pipeline_stage_updated_at, pipeline_stage_updated_by)
+      VALUES ($1, $2, 'inbox', 'Belum dikualifikasi', 'Belum dianalisis oleh AI.', $3, NOW(), 'member-event')
+      ON CONFLICT (company_id, chat_id) DO UPDATE SET
+        pipeline_stage = EXCLUDED.pipeline_stage,
+        pipeline_stage_updated_at = NOW(),
+        pipeline_stage_updated_by = 'member-event',
+        pipeline_stage_suggested = NULL,
+        pipeline_stage_suggested_reason = NULL,
+        pipeline_stage_suggested_at = NULL,
+        updated_at = NOW()
+      WHERE COALESCE(l.pipeline_stage, 'cold') IN ('cold', 'warm', 'hot', 'closing')
+        AND array_position(ARRAY['cold','warm','hot','closing']::text[], EXCLUDED.pipeline_stage)
+          > array_position(ARRAY['cold','warm','hot','closing']::text[], COALESCE(l.pipeline_stage, 'cold'))
+        AND COALESCE(l.pipeline_stage_updated_by, 'ai') IN ('ai', 'website-lead', 'lead-verify', 'member-event')
+      RETURNING l.chat_id AS "chatId", l.pipeline_stage AS "pipelineStage"
+    `, [companyId, chatId, pipelineStage]);
     return r.rows[0] || null;
   }
 

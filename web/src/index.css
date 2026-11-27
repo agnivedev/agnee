@@ -105,3 +105,32 @@
   letter-spacing: 0.06em;
   color: var(--color-green-dark);
 }
+
+/* Satu baris chip yang bisa digeser (tab nomor WhatsApp di Inbox). Tanpa
+   scrollbar; tepi yang masih menyimpan chip memudar supaya terbaca "ada lagi
+   di sana". data-more-start / data-more-end dipasang komponen saat menggulir. */
+@utility chip-scroller {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+  --fade-start: 0px;
+  --fade-end: 0px;
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent 100%
+  );
+  &[data-more-start] {
+    --fade-start: 28px;
+  }
+  &[data-more-end] {
+    --fade-end: 28px;
+  }
+}

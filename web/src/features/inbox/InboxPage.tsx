@@ -16,6 +16,7 @@ import { ConnectionDialog } from './ConnectionDialog';
 import { ContextPanel } from './ContextPanel';
 import { ConversationPane } from './ConversationPane';
 import { MediaViewer } from './MediaViewer';
+import { NumberTabs } from './NumberTabs';
 import { Rail, type RailAction } from './Rail';
 import { DialogShell, UtilityDialog, type UtilityState } from './UtilityDialog';
 import { messagePreview } from './format';
@@ -352,34 +353,7 @@ export function InboxPage() {
         </label>
 
         {inbox.numbers.length > 1 ? (
-          <div
-            role="tablist"
-            aria-label={t('inbox.numbers')}
-            className="mb-2.5 flex min-w-0 flex-wrap gap-1.5"
-          >
-            {[{ id: null, label: t('inbox.allNumbers'), phase: 'ready' }, ...inbox.numbers].map((number) => (
-              <button
-                key={number.id ?? 'all'}
-                type="button"
-                role="tab"
-                title={number.label}
-                aria-selected={inbox.numberId === number.id}
-                onClick={() => inbox.setNumberId(number.id)}
-                className={cn(
-                  'flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-[9px] border border-border px-[11px] py-[6px] text-xs',
-                  inbox.numberId === number.id ? 'bg-ink text-white' : 'bg-transparent text-muted hover:text-ink',
-                )}
-              >
-                {number.id ? (
-                  <span
-                    aria-hidden="true"
-                    className={cn('size-1.5 shrink-0 rounded-full', number.phase === 'ready' ? 'bg-green' : 'bg-muted/50')}
-                  />
-                ) : null}
-                <span className="min-w-0 truncate">{number.label}</span>
-              </button>
-            ))}
-          </div>
+          <NumberTabs numbers={inbox.numbers} value={inbox.numberId} onChange={inbox.setNumberId} />
         ) : (
           <div />
         )}

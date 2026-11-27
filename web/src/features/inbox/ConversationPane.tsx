@@ -28,7 +28,7 @@ export function ConversationPane({
   pinnedPreview,
 }: {
   inbox: InboxApi;
-  onOpenConnection: () => void;
+  onOpenConnection: (connectionId?: string | null) => void;
   onOpenMenu: () => void;
   onOpenPinned: () => void;
   onToggleContext: () => void;
@@ -249,7 +249,7 @@ export function ConversationPane({
         {isSupervisor ? (
           <button
             type="button"
-            onClick={onOpenConnection}
+            onClick={() => onOpenConnection(perNumber ? (numbers.find((item) => item.phase !== 'ready' && item.phase !== 'demo') || numbers[0])?.connectionId : null)}
             aria-label={t('conversation.connection')}
             title={connectionTitle}
             className="ml-auto flex shrink-0 cursor-pointer items-center gap-[7px] rounded-full border border-border bg-white/60 px-2.5 py-2 text-[11px] sm:px-[11px]"

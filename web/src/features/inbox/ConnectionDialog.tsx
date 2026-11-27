@@ -6,7 +6,7 @@ import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import type { WhatsappStatus } from './types';
+import type { WhatsappConnectionState, WhatsappStatus } from './types';
 
 type View =
   | { kind: 'connected'; account: string }
@@ -31,6 +31,8 @@ export function ConnectionDialog({
   connectionId,
   whatsapp,
   qrFromEvent,
+  numbers,
+  onSelectNumber,
   onClose,
   onReady,
 }: {
@@ -38,6 +40,9 @@ export function ConnectionDialog({
   connectionId: string | null;
   whatsapp: WhatsappStatus | null;
   qrFromEvent: string | null;
+  /** Semua nomor company; pemilih tampil bila lebih dari satu. */
+  numbers?: WhatsappConnectionState[];
+  onSelectNumber?: (connectionId: string) => void;
   onClose: () => void;
   onReady: () => void;
 }) {
@@ -252,6 +257,31 @@ export function ConnectionDialog({
           {title}
         </h2>
         <p className="mt-2 text-sm text-muted">{copy}</p>
+
+        {numbers && numbers.length > 1 && onSelectNumber ? (
+          <div role="tablist" aria-label={t('wa.numbers')} className="mt-4 flex flex-wrap justify-center gap-2">
+            {numbers.map((item) => {
+              const on = item.phase === 'ready' || item.phase === 'demo';
+              const current = connectionId ? item.connectionId === connectionId : Boolean(item.isPrimary);
+              return (
+                <button
+                  key={item.connectionId}
+                  type="button"
+                  role="tab"
+                  aria-selected={current}
+                  onClick={() => (current ? undefined : onSelectNumber(item.connectionId))}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition',
+                    current ? 'border-green bg-green/10 font-semibold' : 'border-border bg-white/60 hover:bg-green/5',
+                  )}
+                >
+                  <span className={cn('size-[7px] rounded-full', on ? 'bg-green' : 'bg-[#d59b34]')} />
+                  {item.label || item.account || item.connectionId.slice(0, 6)}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
 
         {view.kind === 'qr' && usePhone ? (
           <div className="mt-5 grid gap-3">

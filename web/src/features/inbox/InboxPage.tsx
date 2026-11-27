@@ -179,6 +179,20 @@ export function InboxPage() {
     },
   });
 
+  // Buka dialog untuk nomor tertentu (null = nomor utama). Dipakai header dan
+  // pemilih nomor di dalam dialog; keadaan nomornya diambil dulu supaya dialog
+  // tidak meminta QR untuk nomor yang sebenarnya tersambung.
+  function openConnection(id: string | null) {
+    setQrFromEvent(null);
+    setConnectionId(id);
+    setDialogWhatsapp(null);
+    setConnectionOpen(true);
+    if (!id) return;
+    api<WhatsappStatus>(`/v1/whatsapp/status?connectionId=${encodeURIComponent(id)}`)
+      .then(setDialogWhatsapp)
+      .catch((error) => setDialogWhatsapp({ phase: 'error', lastError: messageFromError(error, '') }));
+  }
+
   // Settings links here with ?connect=<id> so a supervisor can pair a specific
   // number. The parameter is cleared so a refresh does not reopen the dialog.
   useEffect(() => {
@@ -418,10 +432,7 @@ export function InboxPage() {
           pinnedCount={pinned.length}
           pinnedPreview={pinned[0] ? messagePreview(pinned[0], t) : ''}
           onBack={() => setMobileView('list')}
-          onOpenConnection={() => {
-            setConnectionId(null);
-            setConnectionOpen(true);
-          }}
+          onOpenConnection={(id) => openConnection(id ?? null)}
           onOpenMenu={openConversationMenu}
           onToggleContext={() => setContextOpen((open) => !open)}
           onOpenMedia={setMedia}
@@ -454,6 +465,9 @@ export function InboxPage() {
       <OnboardingDialog whatsappReady={inbox.whatsapp?.phase === 'ready' || inbox.whatsapp?.phase === 'demo'} />
       <MediaViewer target={media} onClose={() => setMedia(null)} />
       <ConnectionDialog
+        key={connectionId || 'primary'}
+        numbers={inbox.whatsapp?.connections?.filter((item) => item.isActive !== false)}
+        onSelectNumber={openConnection}
         open={connectionOpen}
         connectionId={connectionId}
         whatsapp={connectionId ? dialogWhatsapp : inbox.whatsapp}

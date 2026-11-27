@@ -291,7 +291,7 @@ export function InboxPage() {
 
       <section
         className={cn(
-          'grid min-h-0 min-w-0 grid-rows-[auto_auto_auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden border-r border-border bg-white/38 px-4 pt-[22px] pb-3.5',
+          'grid min-h-0 min-w-0 grid-rows-[auto_auto_auto_auto_auto_auto_auto_minmax(0,1fr)_auto] overflow-hidden border-r border-border bg-white/38 px-4 pt-[22px] pb-3.5',
           mobileView === 'conversation' && 'hidden md:grid',
         )}
       >
@@ -313,6 +313,10 @@ export function InboxPage() {
           <div />
         )}
 
+        {/* Every row below is always rendered (an empty <div /> when hidden) so each
+            child keeps its grid track and the chat list stays in the 1fr row.
+            A missing placeholder pushes the list into an implicit row, and the
+            filter chips then land on top of the first conversations. */}
         {/* The ID/EN pill is hidden on phones inside the app (LanguageSwitch), so no clearance is needed here. */}
         <header className="flex items-center justify-between">
           <div>
@@ -351,31 +355,34 @@ export function InboxPage() {
           <div
             role="tablist"
             aria-label={t('inbox.numbers')}
-            className="mb-2.5 flex gap-1.5 overflow-x-auto pb-1"
+            className="mb-2.5 flex min-w-0 flex-wrap gap-1.5"
           >
             {[{ id: null, label: t('inbox.allNumbers'), phase: 'ready' }, ...inbox.numbers].map((number) => (
               <button
                 key={number.id ?? 'all'}
                 type="button"
                 role="tab"
+                title={number.label}
                 aria-selected={inbox.numberId === number.id}
                 onClick={() => inbox.setNumberId(number.id)}
                 className={cn(
-                  'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[9px] border border-border px-[11px] py-[6px] text-xs',
+                  'flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-[9px] border border-border px-[11px] py-[6px] text-xs',
                   inbox.numberId === number.id ? 'bg-ink text-white' : 'bg-transparent text-muted hover:text-ink',
                 )}
               >
                 {number.id ? (
                   <span
                     aria-hidden="true"
-                    className={cn('size-1.5 rounded-full', number.phase === 'ready' ? 'bg-green' : 'bg-muted/50')}
+                    className={cn('size-1.5 shrink-0 rounded-full', number.phase === 'ready' ? 'bg-green' : 'bg-muted/50')}
                   />
                 ) : null}
-                {number.label}
+                <span className="min-w-0 truncate">{number.label}</span>
               </button>
             ))}
           </div>
-        ) : null}
+        ) : (
+          <div />
+        )}
 
         <div className="mb-2.5 flex border-b border-border" aria-label={t('inbox.tabs')}>
           {(['inbox', 'archived'] as InboxTab[]).map((tab) => (

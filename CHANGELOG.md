@@ -10,6 +10,16 @@
   (terpisah dari secret baca) terisi dan `cek_member` aktif. Butuh endpoint `bb/v1/agnee/connect` di
   plugin WordPress Bull Babe (belum deploy); rancangan di `docs/DESAIN-BULL-BABE-TAHAP3-CONNECT.md`.
 
+- **Balasan otomatis WA Business/robot tidak dijawab AI (28 Nov, semua company).** QA Bull Babe
+  lewat simulator: "Terima kasih telah menghubungi kami... jam operasional 09.00-17.00" dibalas
+  "Siap Kak." dan "Ini adalah pesan otomatis" dibalas perkenalan. Kini `autoReplyReason` di
+  `src/non-customer-guard.js` mengenali pola Indonesia/Inggris (pesan otomatis, automated message,
+  di luar jam operasional, terima kasih telah menghubungi ... kami, kami akan segera membalas) dan
+  `isAutomatedSender` melewatinya tanpa memanggil model; alasannya dicatat di log. Hanya berlaku bila
+  pesan tidak berisi "?", kata orang pertama, atau kata tanya/permintaan, jadi "terima kasih sudah
+  menghubungi saya, kapan rebate masuk?" tetap dijawab. `/v1/coach/simulate` sejalur
+  (`skipped: 'auto_reply'`). Tes: `non-customer-guard`, `non-customer-inbound`, `auto-reply-simulate`.
+
 - **Ongkir: kendaraan Lalamove ditentukan Management (migrasi 100).** Setelan baru di Settings >
   Integrasi > Lalamove: "Kendaraan ditentukan oleh" Management atau AI (bawaan AI, tidak ada
   perubahan untuk company yang ada). Mode Management:

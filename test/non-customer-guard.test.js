@@ -76,3 +76,23 @@ test('customer sungguhan yang menyebut barang tidak pernah ditahan', () => {
   ];
   assert.equal(guard.isStuckLoop({ history: substantive, reply: 'Ada yang bisa saya bantu, kak?', customerText: 'oke' }), false);
 });
+
+test('balasan otomatis WA Business/robot dikenali', () => {
+  assert.ok(guard.isAutoReplyMessage('Terima kasih telah menghubungi kami. Saat ini di luar jam operasional, jam operasional 09.00-17.00. Kami akan segera membalas.'));
+  assert.ok(guard.isAutoReplyMessage('Terima kasih telah menghubungi kami, jam operasional 09.00-17.00'));
+  assert.ok(guard.isAutoReplyMessage('Ini adalah pesan otomatis'));
+  assert.ok(guard.isAutoReplyMessage('Terima kasih telah menghubungi treding...'.replace('...', ' kami')));
+  assert.ok(guard.isAutoReplyMessage('This is an automated message. We will get back to you.'));
+  assert.ok(guard.isAutoReplyMessage('Thank you for contacting us. We are outside of business hours.'));
+  assert.ok(guard.isAutoReplyMessage('Halo! Terima kasih telah menghubungi kami. Ada yang bisa kami bantu?'));
+});
+
+test('customer asli yang menulis frasa mirip tidak dibisukan', () => {
+  assert.equal(guard.isAutoReplyMessage('terima kasih sudah menghubungi saya, kapan rebate masuk?'), false);
+  assert.equal(guard.isAutoReplyMessage('Kak saya dapat pesan otomatis dari kalian, rebate saya kapan masuk?'), false);
+  assert.equal(guard.isAutoReplyMessage('Tolong cek akun saya, di luar jam operasional tadi saya deposit'), false);
+  assert.equal(guard.isAutoReplyMessage('Terima kasih kak, mau tanya cara withdraw'), false);
+  assert.equal(guard.isAutoReplyMessage('Siap kak, mohon tunggu ya'), false);
+  assert.equal(guard.isAutoReplyMessage('Sore kak'), false);
+  assert.equal(guard.isAutoReplyMessage(''), false);
+});

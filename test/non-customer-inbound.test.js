@@ -104,3 +104,17 @@ test('tawaran kosong kedua masih dikirim', async (t) => {
   assert.equal(state.sent.length, 1);
   assert.equal(state.routing.length, 0);
 });
+
+test('balasan otomatis WA Business tidak dijawab dan model tidak dipanggil', async (t) => {
+  const { state, send } = await harness(t, { reply: 'Siap Kak.' });
+  await send('Terima kasih telah menghubungi kami, jam operasional 09.00-17.00');
+  await send('Ini adalah pesan otomatis');
+  assert.deepEqual(state.sent, []);
+  assert.equal(state.prompts.length, 0);
+});
+
+test('customer yang menulis frasa mirip tetap dijawab', async (t) => {
+  const { state, send } = await harness(t, { reply: 'Rebate masuk tiap Senin, kak.' });
+  await send('terima kasih sudah menghubungi saya, kapan rebate masuk?');
+  assert.equal(state.sent.length, 1);
+});

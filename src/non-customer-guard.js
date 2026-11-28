@@ -40,6 +40,57 @@ function isAutomatedNotice(text) {
   return WEAK_NOTICE.filter((re) => re.test(t)).length >= 2;
 }
 
+
+// Balasan otomatis WA Business / robot ("Terima kasih telah menghubungi kami,
+// jam operasional 09.00-17.00", "Ini adalah pesan otomatis"). QA Bull Babe
+// 28 Nov: model membalas "Siap Kak." ke pesan seperti ini. Pola ditegakkan di
+// kode, dan hanya berlaku bila pesan TIDAK berisi pertanyaan/permintaan orang.
+const AUTO_REPLY_STRONG = [
+  /\b(?:ini\s+(?:adalah\s+)?)?(?:sebuah\s+)?pesan\s+(?:ini\s+)?(?:dikirim\s+)?(?:secara\s+)?otomatis\b/i,
+  /\bbalasan\s+otomatis\b/i,
+  /\bautomated\s+(?:message|reply|response)\b/i,
+  /\bthis\s+is\s+an?\s+auto(?:matic|mated)?[-\s]?(?:message|reply|response)\b/i,
+  /\bauto[-\s]?reply\b/i,
+  /\bdi\s+luar\s+jam\s+(?:operasional|kerja|layanan|buka)\b/i,
+  /\b(?:outside|out\s+of)\s+(?:of\s+)?(?:our\s+)?(?:business|office|working|operating)\s+hours\b/i,
+];
+const AUTO_REPLY_GREETING = [
+  /\bterima\s*kasih\s+(?:telah|sudah|atas)\s+(?:menghubungi|pesan(?:nya)?|mengirim\s+pesan)\b[^]*\bkami\b/i,
+  /\bthank\s+you\s+for\s+(?:contacting|messaging|reaching\s+out\s+to)\s+(?:us|[^.\n]{0,40})/i,
+  /\bkami\s+akan\s+(?:segera\s+)?(?:membalas|merespons?|menghubungi\s+(?:anda|kembali)|menjawab)\b/i,
+  /\bwe\s+will\s+(?:get\s+back|reply|respond)\b/i,
+  /\bjam\s+(?:operasional|kerja|layanan)\s+(?:kami|:)?/i,
+  /\bmohon\s+(?:menunggu|tunggu)\b/i,
+];
+// Tanda orang sungguhan yang bertanya atau meminta sesuatu.
+const HUMAN_ASK = /\b(?:tolong|saya|aku|gue|gw|kapan|berapa|gimana|bagaimana|apakah|kenapa|kok|mau|ingin|minta|please|can\s+you|could\s+you|i\s+(?:want|need|would))\b/i;
+const BOILERPLATE_QUESTION = /\b(?:ada\s+yang\s+(?:bisa|dapat)\s+kami\s+bantu|how\s+can\s+we\s+help(?:\s+you)?)\s*\??/gi;
+
+/**
+ * Pesan ini balasan otomatis (bukan tulisan orang). Mengembalikan alasan
+ * (string) atau null. Cocok bila: ada pola kuat, atau sapaan "terima kasih
+ * telah menghubungi ... kami" plus pola pendukung lain; DAN tak ada tanda
+ * pertanyaan/permintaan. Pelanggan seperti "terima kasih sudah menghubungi
+ * saya, kapan rebate masuk?" tetap dibalas.
+ */
+function autoReplyReason(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 700) return null;
+  const rest = t.replace(BOILERPLATE_QUESTION, ' ');
+  if (rest.includes('?') || HUMAN_ASK.test(rest)) return null;
+  const strong = AUTO_REPLY_STRONG.find((re) => re.test(t));
+  if (strong) return `pola kuat balasan otomatis (${strong.source.slice(0, 40)})`;
+  const greeting = AUTO_REPLY_GREETING.filter((re) => re.test(t));
+  const hasThanks = AUTO_REPLY_GREETING[0].test(t) || AUTO_REPLY_GREETING[1].test(t);
+  if (hasThanks && greeting.length >= 1 && /\b(?:kami|us|our)\b/i.test(t)) return 'sapaan terima kasih menghubungi kami';
+  if (greeting.length >= 2) return 'beberapa pola balasan otomatis';
+  return null;
+}
+
+function isAutoReplyMessage(text) {
+  return autoReplyReason(text) !== null;
+}
+
 /**
  * Teks yang menyusul sebuah template WhatsApp dan masih berbau bot: memuat sedikitnya
  * satu pola pemberitahuan. WhatsApp juga mengirim `notification_template` (isi kosong) untuk customer
@@ -122,6 +173,8 @@ function isStuckLoop({ history = [], reply = '', customerText = '', limit = 3 } 
 }
 
 module.exports = {
+  autoReplyReason,
+  isAutoReplyMessage,
   looksLikeBotFollowup,
   isAutomatedNotice,
   isBusinessTemplateType,

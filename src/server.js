@@ -3179,6 +3179,12 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     if (String(message.from || '').endsWith('@g.us')) return false;
     if (nonCustomerGuard.isBusinessTemplateType(message.type)) return true;
     if (nonCustomerGuard.isAutomatedNotice(message.body)) return true;
+    const autoReason = nonCustomerGuard.autoReplyReason(message.body);
+    if (autoReason) {
+      app.log.info({ companyId, chatId: message.from, reason: autoReason },
+        'Balasan otomatis WA Business/robot dilewati, AI tidak membalas');
+      return true;
+    }
     // Template silent WhatsApp juga menyertai customer baru: hanya teks berbau bot yang ikut dibuang.
     if (canCall('hasRecentInboundOfType') && nonCustomerGuard.looksLikeBotFollowup(message.body)) {
       return database.hasRecentInboundOfType(companyId, message.from, ['notification_template'], 600)
@@ -7964,6 +7970,15 @@ Aturan:
     }
     const attachmentText = attachmentMarkers.join('\n');
     const customerMessage = [typedMessage, attachmentText].filter(Boolean).join('\n');
+    // Sejalur dengan isAutomatedSender: balasan otomatis WA Business tidak dijawab.
+    const skipReason = mode === 'ai' ? nonCustomerGuard.autoReplyReason(typedMessage) : null;
+    if (skipReason) {
+      return {
+        mode, reply: null, aiReply: null, model: null, skipped: 'auto_reply', skipReason,
+        uncertainty: null, departmentQuestions: [], escalation: null, usage: null, product: null,
+        rules: { passed: true, warnings: [] }, judge: null, newGaps: [], runId: null, attachmentText: attachmentText || null,
+      };
+    }
     const customerRead = await mapsLink.readCustomerText({ type: 'chat', body: customerMessage }).catch(() => customerMessage);
 
     // Same context the live WhatsApp path uses, so results match production.

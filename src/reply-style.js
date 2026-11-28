@@ -710,7 +710,9 @@ function conversationRules(identity = 'team_member') {
     hanya berterima kasih. Ucapan terima kasih saja hanya untuk balasan pendek
     atas pesanmu yang sudah menutup sesuatu tanpa bertanya.
 
-    JANGAN PERNAH mendiamkan pesan customer. Setiap pesan dibalas. Kalau kamu
+    JANGAN PERNAH mendiamkan pesan customer. Setiap pesan dibalas. Satu-satunya
+    pengecualian: playbook company yang secara tegas menyuruh diam untuk
+    lawan bicara tertentu; saat itu tulis persis [DIAM] dan tidak ada yang lain. Kalau kamu
     sudah berterima kasih di giliran sebelumnya, jangan berterima kasih lagi —
     tambahkan satu keterangan baru yang berguna tentang apa yang sudah
     disepakati. Balasan yang mengulang kalimat sebelumnya sama buruknya dengan

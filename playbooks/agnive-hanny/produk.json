@@ -1,0 +1,11 @@
+{
+  "company": "agnive-hanny",
+  "umum": "umum.md",
+  "produk": [
+    {
+      "name": "Template Pinjol",
+      "file": "pinjol.md",
+      "description": "Membalas penagih pinjol yang menagih atau mengancam (sebar data, hubungi keluarga atau karyawan): tenang, akan membayar tapi minta diatur, peringatan hukum bertahap (POJK 22/2023, UU ITE), minta identitas dan izin OJK. Hanya untuk penagih."
+    }
+  ]
+}

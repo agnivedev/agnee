@@ -37,6 +37,7 @@ const {
   classifyShortReply, countRecentAckRounds, ensureClosingIsRecognizable, stripLinks, conversationRules, mediaMarker, limitLinks,
 } = require('./reply-style.js');
 const staffContext = require('./staff-context.js');
+const { isSilentReply } = require('./silent-reply.js');
 const chatRecall = require('./chat-recall.js');
 const { FollowUpScheduler, withManualGap } = require('./follow-up.js');
 const followUpStages = require('./follow-up-stage.js');
@@ -1560,7 +1561,10 @@ async function buildApp(overrides = {}) {
 
     const stored = chatId ? await database.getChatProduct(chatId, companyId).catch(() => null) : null;
     if (stored?.source === 'manual' && byId.has(stored.productId)) return byId.get(stored.productId);
-    if (products.length === 1) return products[0];
+    // Satu produk saja biasanya berarti "pakai itu". Kalau company punya playbook
+    // umum, produk itu hanya untuk topiknya (agnive-hanny: Template Pinjol hanya
+    // untuk penagih, selain itu umum = diam), jadi tetap dinilai per pesan.
+    if (products.length === 1 && !(await companyHasGeneralPlaybook(companyId))) return products[0];
 
     const named = products.filter((product) => mentionsProduct(text, product));
     if (named.length === 1) {
@@ -1573,6 +1577,8 @@ async function buildApp(overrides = {}) {
 
     const companyAi = await getCompanyAi(companyId);
     if (!companyAi.enabled || !String(text || '').trim()) return null;
+    const noTopicKey = `${companyId}:${chatId}:${String(text).trim().toLowerCase().slice(0, 200)}`;
+    if (chatId && productNoTopicCache.has(noTopicKey)) return null;
     const result = await llmService.generateReply(
       `${summary ? `Ringkasan percakapan sejauh ini:\n${summary}\n\n` : ''}Pesan terbaru customer:\n${text}`,
       {
@@ -1589,7 +1595,18 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     if (picked && chatId) {
       await database.setChatProduct({ chatId, productId: picked.id, source: 'auto' }, null, companyId).catch(() => null);
     }
+    if (!picked && chatId) {
+      productNoTopicCache.add(noTopicKey);
+      if (productNoTopicCache.size > 2000) productNoTopicCache.clear();
+    }
     return picked || null;
+  }
+
+  // Pesan yang sudah dinilai "bukan topik produk mana pun" (mis. pesan pribadi) tidak dinilai ulang.
+  const productNoTopicCache = new Set();
+  async function companyHasGeneralPlaybook(companyId) {
+    const docs = await database.listPlaybookDocs(companyId, null).catch(() => []);
+    return docs.some((doc) => Number(doc.contentLength) > 0);
   }
 
   /**
@@ -3170,8 +3187,14 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       return null;
     }
     const seen = {};
-    const text = await composeAutoReply(message, companyId, meta, seen);
+    const composed = await composeAutoReply(message, companyId, meta, seen);
+    // Model kadang meniru penanda riwayat "[Staf tim, bukan kamu]"; jangan ikut terkirim.
+    const text = composed ? staffContext.stripStaffLabel(composed) : composed;
     if (!text) return text;
+    if (isSilentReply(text)) {
+      app.log.info({ companyId, chatId: message.from }, 'Playbook menyuruh diam ([DIAM]), tidak ada balasan terkirim');
+      return null;
+    }
     // Riwayat WhatsApp kosong (Cloud API, halaman macet): pakai catatan Agnee.
     let history = seen.history || [];
     if (!history.length && canCall('listRecentChatTexts')) {

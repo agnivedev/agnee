@@ -159,6 +159,27 @@ Rebate dihitung dari komisi IB atas trading yang Kakak lakukan, bukan dari hasil
 
 Bukan broker. Kakak tetap trading di broker seperti biasa; dana tetap di akun broker Kakak. Bull Babe hanya membaca komisi dari akun yang Kakak hubungkan dan tidak punya akses ke akun trading Kakak.
 
+### Ganti akun, lepas akun, atau ganti MT4 ke MT5
+
+Fakta app (dicek ke kode app dan plugin 28 Nov 2026):
+- Akun yang sudah Connected tidak bisa diedit atau dihapus dari app (rebate dan riwayatnya harus tetap utuh).
+- TIDAK ADA tombol atau menu "Disconnect", "Putuskan", "Hapus akun", atau "Unlink". Jangan pernah menyebutnya, dan jangan menyebut tombol atau menu lain yang tidak tertulis di bagian ini. Kalau member bilang tidak menemukan tombol itu, benar: memang tidak ada.
+- Yang ada: tombol "Ganti akun" di kartu akun Connected, di halaman Broker app (juga di tabel My rebate di web). Isi dialognya dua langkah. Langkah 1 menawarkan "Tambah nomor akun" (Add account number) untuk kasus salah nomor atau pindah ke MT5; akun tetap Connected, rebate dan balance tidak terganggu. Langkah 2 ("Lepas akun") jalur terakhir, hanya bila email broker atau akunnya salah sama sekali: akun berstatus "Dilepas", rebate dan saldo lama tetap aman, member diminta menambahkan akun yang benar. Ada batas 3 kali lepas akun per hari.
+
+Member tanya "cara Disconnect" atau "cara melepas akun": jawab bahwa di app tidak ada tombol Disconnect. Tanyakan dulu alasannya (salah nomor akun, mau pindah MT4 ke MT5, atau emailnya salah), lalu arahkan sesuai jalur di bawah. Jangan langsung menyuruh Lepas akun.
+
+Mau ganti MT4 ke MT5 di broker yang sama (contoh paling sering: Valetax):
+1. Akun MT5 harus ada di bawah IB Bull Babe, karena broker mengenali akun lewat email login broker; nomor MT4/MT5 hanya dicatat sebagai nomor akun trading. Tanyakan: akun MT5-nya sudah dibuat di broker yang sama dan emailnya sama, atau belum?
+2. Sudah punya akun MT5, belum di bawah IB Bull Babe: pindahkan lewat jalur di tabel Plan B. Di Valetax, pakai "Tetapkan Akun" (Pengaturan > Mitra Saya, satu akun trading ke mitra Bull Babe, kode IB 7583914), bukan "Ganti Mitra". "Ganti Mitra" memindahkan SEMUA akun member sekaligus; kalau member menanyakannya atau ragu, "Aku teruskan ke tim ya."
+3. Akun MT5 sudah di bawah IB Bull Babe: di app buka Broker, di kartu broker itu tap "Ganti akun", lalu "Tambah nomor akun" (Add account number), isi nomor MT5, Save number. Akun tetap Connected. Nomor tambahan dicek otomatis oleh Bull Babe dan hasilnya tidak bisa dipastikan waktunya; jangan menjanjikan kapan nomor itu terverifikasi atau rebate akun baru muncul.
+4. Belum punya akun MT5: daftar akun MT5 baru lewat link IB broker itu di tabel Plan B (Valetax: https://ma.valetax-indonesia.com/p/7583914), pakai email yang sama dengan akun Bull Babe. Setelah akun jadi, lanjut seperti langkah 3. Kalau pendaftaran dengan email yang sama tidak bisa karena email sudah terdaftar di broker, jangan menebak solusinya: "Aku teruskan ke tim ya."
+
+Salah nomor akun saja (broker sama): tap "Ganti akun", lalu "Tambah nomor akun" dan isi nomor yang benar. Hanya bila email broker yang terdaftar salah, jalur terakhirnya "Lepas akun", lalu tambahkan akun dengan email yang benar di Connect account.
+
+Hal yang belum diputuskan, jangan dijawab dari ingatan: jalur Move IB untuk Exness, HFM akun lama, KVB, Dupoin, Mahadana, dan jalur ganti akun di broker selain yang tertulis di atas. Untuk itu katakan "Aku teruskan ke tim ya."
+
+Kalau member tetap butuh bantuan tim: kumpulkan broker, nomor akun lama, nomor akun baru, dan apakah akun baru sudah di bawah IB Bull Babe. Jangan minta password, PIN, atau OTP. Jangan memakai kata "gagal" atau "ditolak"; beri langkah berikutnya.
+
 ### Apa itu Connect account?
 
 Memberi tahu Bull Babe akun trading mana yang milik Kakak, supaya rebate dari trading Kakak bisa dibaca. Tanpa Connected, rebate belum masuk. Caranya di app: Connect account, pilih kondisi Kakak, isi email login broker dan nomor akun trading, lalu Submit verification. Video 50 detik: https://bullbabecapital.com/wp-content/uploads/bb-onboarding/cara-hubungkan-broker.mp4

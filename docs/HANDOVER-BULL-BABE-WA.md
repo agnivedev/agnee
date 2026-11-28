@@ -33,7 +33,7 @@ Hanny memutuskan slot Rosa tetap aktif walau belum tersambung (27 Nov). Dicek 28
 - Jangan pakai `authTimeoutMs` sebagai solusi (2e18c54 mengubahnya ke 120 dtk; bukan akar masalah).
 
 ## Playbook Rosa (LIVE)
-- File `playbooks/bull-babe-capital/` (`umum.md`, `README.md`, `produk.json`). Sudah dimuat ke prod, BELUM di-commit (commit hanya bila Hanny minta). README berisi sumber fakta, keputusan terbuka, dan catatan revisi.
+- File `playbooks/bull-babe-capital/` (`umum.md`, `README.md`, `produk.json`). Sudah dimuat ke prod dan sudah di main (f8d631c); perubahan berikutnya di-commit hanya bila Hanny minta. README berisi sumber fakta, keputusan terbuka, dan catatan revisi.
 - Cara muat tanpa deploy: salin `umum.md` dan `produk.json` ke `/tmp/bbc-pb/` di server (folder datar, tanpa subfolder), lalu `cd /opt/agnee && docker compose run --rm --no-deps -T -v /opt/agnee/scripts:/app/scripts:ro -v /opt/agnee/src:/app/src:ro -v /tmp/bbc-pb:/app/pb:ro app node scripts/load-playbooks.js pb` (simulasi), ulangi dengan `--apply`, lalu simulasi lagi (harus 0 baris). Judul bagian harus cocok `HEADING_RULES` di `src/playbook-import.js`.
 - Gaya: sapaan "Kak/Kakak" (bukan "kamu"), kalimat risiko "Trading berisiko. Rebate bukan jaminan profit atau pengganti loss." cukup sekali per percakapan, tanpa janji profit, tanpa kata "gagal"/"ditolak", jangan klaim Connected sebelum data bilang begitu.
 - Uji model asli lewat `/v1/coach/simulate` BELUM dilakukan (butuh sesi supervisor dan `ai_enabled=true`, kini terpenuhi).
@@ -53,4 +53,3 @@ Hanny memutuskan slot Rosa tetap aktif walau belum tersambung (27 Nov). Dicek 28
 - `member_funnel` berisi 2 baris (keduanya `processing`) per 28 Nov.
 - Memicu AI menjawab chat yang menunggu: POST `/v1/chats/:id/routing` human lalu ai dengan sesi supervisor (API key ditolak 403). Mengirim lewat `/v1/messages/send` mengunci chat ke manusia sekitar 30 menit.
 - Tes PHP bullbabe yang masih gagal di main (bukan harness): `test-signup-instant-welcome` (baris robot milik user lain), `test-registration-settings` (teks menyebut nama broker), `test-broker-fields` ("verifikasi tim"), `test-member-email-coverage` (wizard prototype). Perbaikan harness `test-notify-events` sudah di-merge (PR #53).
-- Dokumen ini belum di-commit.

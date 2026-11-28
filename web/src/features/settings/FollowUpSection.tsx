@@ -4,6 +4,10 @@ import { useI18n } from '@/lib/i18n';
 import { useConfirm } from '@/components/ui/confirm';
 import { FieldGrid, SettingCard, TextField } from './parts';
 import { useDirtySection, useFormState } from './dirty';
+import { FollowUpPlanEditor } from './FollowUpPlanEditor';
+import { cn } from '@/lib/utils';
+
+type SubTab = 'schedule' | 'rules';
 
 /** Sama dengan TOGGLEABLE_STAGES di src/follow-up-stage.js. */
 const STAGES = ['inquiry', 'summary', 'proforma', 'payment'] as const;
@@ -46,6 +50,7 @@ export function FollowUpSection() {
   /** Nilai yang tersimpan di server, supaya transisi mati-ke-menyala terdeteksi. */
   const wasEnabled = Boolean(form.baseline?.enabled);
   const [stats, setStats] = useState<Settings['stats']>();
+  const [subTab, setSubTab] = useState<SubTab>('schedule');
 
   useEffect(() => {
     void api<Settings>('/v1/follow-up/settings')
@@ -125,6 +130,29 @@ export function FollowUpSection() {
       </label>
       <p className="mt-0 mb-4 text-[11px] text-muted">{t('fu.enableHint')}</p>
 
+      {/* Sub-tab supaya kartu ini tidak memanjang ke bawah: jadwal dan aturan
+          jarang diubah bersamaan. */}
+      <div role="tablist" aria-label={t('fu.subtabsLabel')} className="mb-4 flex gap-4 border-b border-border">
+        {(['schedule', 'rules'] as SubTab[]).map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={subTab === id}
+            onClick={() => setSubTab(id)}
+            className={cn(
+              '-mb-px cursor-pointer border-b-2 bg-transparent px-0.5 pb-2 text-[13px] font-semibold transition-colors',
+              subTab === id ? 'border-green text-ink' : 'border-transparent text-muted hover:text-ink',
+            )}
+          >
+            {t(id === 'schedule' ? 'fu.tabSchedule' : 'fu.tabRules')}
+          </button>
+        ))}
+      </div>
+
+      {subTab === 'schedule' ? <FollowUpPlanEditor /> : null}
+
+      <div hidden={subTab !== 'rules'}>
       <fieldset className="m-0 mb-4 border-0 p-0">
         <legend className="mb-1 p-0 text-[13px] font-semibold">{t('fu.stagesTitle')}</legend>
         <p className="mt-0 mb-2 text-[11px] text-muted">{t('fu.stagesHint')}</p>
@@ -193,6 +221,7 @@ export function FollowUpSection() {
           onChange={(event) => form.set({ restartAfterDays: Number(event.target.value) })}
         />
       </FieldGrid>
+      </div>
 
       {stats ? (
         <p className="mt-4 mb-0 font-mono text-[11px] text-muted">

@@ -2,6 +2,7 @@
 
 const { COMMITMENT_MARKERS } = require('./reply-style.js');
 const stages = require('./follow-up-stage.js');
+const schedulePlan = require('./follow-up-plan.js');
 
 // Jam kirim di follow_up_settings adalah jam lokal company — zona waktunya
 // `companies.timezone`, kolom yang sama yang dipakai SLA. Dulu zona ini dipaku
@@ -44,9 +45,20 @@ const MANUAL_MIN_GAP_MINUTES = 15;
  * Setelan company dengan jarak minimum versi manual: yang berlaku adalah yang
  * lebih kecil antara setelan company dan MANUAL_MIN_GAP_MINUTES.
  */
+/**
+ * Baris dengan jadwal supervisor (kalau ada) sudah diterapkan: `schedule`
+ * dinormalisasi dan `dayCaps` diturunkan darinya, supaya plafon absolut,
+ * pemeriksaan ulang di bawah kunci, dan prompt memakai angka yang sama.
+ */
+function withSchedule(state) {
+  const days = schedulePlan.trimDays(schedulePlan.normalizeDays(state.schedule));
+  if (!days.length) return { ...state, schedule: null };
+  return { ...state, schedule: days, dayCaps: schedulePlan.dayCapsOf(days) };
+}
+
 function withManualGap(state) {
   return {
-    ...state,
+    ...withSchedule(state),
     minGapMinutes: Math.min(state.minGapMinutes ?? MANUAL_MIN_GAP_MINUTES, MANUAL_MIN_GAP_MINUTES),
     // Jadwal per tahap juga tidak menahan tombol manual (itu gunanya tombol
     // manual). Jumlah pesan per tahap, penahanan, dan alasan berhenti tetap
@@ -76,6 +88,8 @@ const SNOOZE_MINUTES = {
 function decide(state, now = new Date()) {
   const { sequenceStartedAt, sentPerDay = [], dayCaps, minGapMinutes, lastSentAt,
     sendFromHour, sendToHour, timezone, plan = null, ignoreSchedule = false } = state;
+
+  if (Array.isArray(state.schedule) && state.schedule.length) return decideBySchedule(state, now);
 
   const dayIndex = Math.floor((now - new Date(sequenceStartedAt)) / DAY_MS);
   if (dayIndex < 0) return { send: false, skip: 'clock_skew' };
@@ -115,6 +129,36 @@ function decide(state, now = new Date()) {
 }
 
 /**
+ * Keputusan untuk company yang punya jadwal sendiri. Hari dan jam dari jadwal;
+ * tahap funnel hanya menyumbang berhenti/tahan/tunda, bukan jadwalnya, karena
+ * supervisor sudah memilih kapan pesan keluar.
+ */
+function decideBySchedule(state, now) {
+  const { schedule, sentPerDay = [], minGapMinutes, lastSentAt, sendFromHour, sendToHour,
+    timezone, plan = null, ignoreSchedule = false } = state;
+  if (plan?.stop) return { send: false, stop: plan.stop };
+  const where = schedulePlan.locateSlot(schedule, { ...state, sentPerDay }, now);
+  if (where.exhausted) return { send: false, stop: 'exhausted' };
+  if (plan?.hold) return { send: false, skip: 'waiting_department' };
+  if (plan?.disabled) return { send: false, skip: 'stage_disabled' };
+  if (plan?.deferUntil && now < new Date(plan.deferUntil)) {
+    return { send: false, skip: 'deferred', retryAt: new Date(plan.deferUntil) };
+  }
+  if (where.dayFull) return { send: false, skip: 'day_cap_reached' };
+  if (where.notYet) return { send: false, skip: 'not_yet' };
+  if (lastSentAt && now - new Date(lastSentAt) < minGapMinutes * 60_000) {
+    return { send: false, skip: 'gap_not_elapsed' };
+  }
+  if (!ignoreSchedule && !withinSendWindow(sendFromHour, sendToHour, now, timezone)) {
+    return { send: false, skip: 'outside_send_window' };
+  }
+  return {
+    send: true, dayIndex: where.dayIndex, attemptInDay: where.attemptInDay ?? ((sentPerDay[where.dayIndex] || 0) + 1),
+    slot: where.slot,
+  };
+}
+
+/**
  * Menyusun prompt untuk satu follow-up.
  *
  * Dua batasan yang paling menentukan hasilnya: jangan mengulang follow-up
@@ -150,7 +194,7 @@ function callPromisePending(recentOutbound = []) {
 
 function buildFollowUpPrompt({ dayIndex, attemptInDay, dayCaps, previousSends, playbookMd,
   recentOutbound = [], checkoutSent = false, callPending = false, plan = null, step = null, totalSteps = null,
-  retryNote = '' }) {
+  retryNote = '', slot = null }) {
   const isLast = plan?.offsetsHours && step
     ? step === totalSteps
     : dayIndex === dayCaps.length - 1 && attemptInDay === dayCaps[dayIndex];
@@ -188,6 +232,10 @@ kecuali dia menanyakannya.\n`
   // Janji call mengalahkan tahap funnel: orang yang menunggu telepon tidak
   // ditagih rincian atau pembayaran.
   const stageBlock = brief && !callPending ? `\n${brief}\n` : '';
+  // Tujuan dari jadwal supervisor. Janji call tetap menang: orang yang
+  // menunggu telepon tidak dikirimi promo hanya karena jadwalnya bilang promo.
+  const slotText = callPending ? '' : schedulePlan.slotInstruction(slot);
+  const slotBlock = slotText ? `\n${slotText}\n` : '';
   const position = plan?.offsetsHours && step
     ? `Ini follow-up ke-${step} dari paling banyak ${totalSteps} untuk posisi ini (hari ke-${dayIndex + 1}).`
     : `Ini follow-up ke-${previousSends.length + 1} secara keseluruhan, hari ke-${dayIndex + 1} dari ${dayCaps.length}, percobaan ke-${attemptInDay} di hari ini.`;
@@ -196,7 +244,7 @@ kecuali dia menanyakannya.\n`
 
 Yang terakhir KAMI sampaikan ke orang ini:
 ${lastSaid}
-${pendingAction}${stageBlock}
+${pendingAction}${stageBlock}${slotBlock}
 ${position}${isLast ? '\nINI FOLLOW-UP TERAKHIR — tutup dengan hormat, jangan menekan, beri tahu dia boleh chat kapan saja.' : ''}
 
 Follow-up yang SUDAH pernah dikirim ke orang ini:
@@ -333,6 +381,7 @@ class FollowUpScheduler {
    * @returns {{verdict: object, plan: object|null}}
    */
   async evaluate(row, now = new Date()) {
+    row = withSchedule(row);
     const pre = decide(row, now);
     // "Habis" karena lewat hari terakhir plafon masih perlu melihat tahapnya:
     // pengingat yang ditunda customer boleh jatuh sesudahnya.
@@ -358,6 +407,7 @@ class FollowUpScheduler {
    *           {ok: false, reason: string, stopped?: boolean}}
    */
   async draft(row, now = new Date()) {
+    row = withSchedule(row);
     const { verdict, plan } = await this.evaluate(row, now);
 
     if (verdict.stop) {
@@ -386,6 +436,18 @@ class FollowUpScheduler {
       return { ok: false, reason: 'exhausted', stopped: true };
     }
 
+    // Slot tulis-sendiri: teks supervisor dikirim apa adanya. Tidak lewat
+    // model, jadi tidak memotong kuota AI dan tidak bisa mengarang.
+    if (verdict.slot?.mode === 'manual') {
+      const names = await this.database.getContactNamesFor?.(row.companyId, [row.chatId]).catch(() => ({})) ?? {};
+      const text = schedulePlan.fillTemplate(verdict.slot.text, { nama: names?.[row.chatId], produk: row.productName });
+      if (!text) return { ok: false, reason: 'nothing_worth_sending' };
+      return {
+        ok: true, text, dayIndex: verdict.dayIndex, attemptInDay: verdict.attemptInDay,
+        minGapMinutes: row.minGapMinutes, dayCap: row.dayCaps[verdict.dayIndex], stage: plan?.stage || null,
+      };
+    }
+
     const [previousSends, doc, recentOutbound, company] = await Promise.all([
       this.database.listFollowUpSends(row.chatId, row.companyId),
       // Aturan follow-up milik produk yang sedang dibahas, kalau ada; kalau
@@ -410,6 +472,7 @@ class FollowUpScheduler {
       step: verdict.step,
       totalSteps: verdict.totalSteps,
       retryNote,
+      slot: verdict.slot || null,
     });
 
     // Teks model diperiksa sebelum keluar: angka/nomor dokumen yang tidak ada
@@ -514,5 +577,5 @@ class FollowUpScheduler {
 
 module.exports = {
   FollowUpScheduler, decide, buildFollowUpPrompt, checkoutAlreadySent, callPromisePending,
-  withinSendWindow, withManualGap, BUSINESS_TZ, MANUAL_MIN_GAP_MINUTES, SNOOZE_MINUTES,
+  withinSendWindow, withManualGap, withSchedule, BUSINESS_TZ, MANUAL_MIN_GAP_MINUTES, SNOOZE_MINUTES,
 };

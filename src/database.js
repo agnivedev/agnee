@@ -3682,6 +3682,40 @@ class Database {
 
   // ── Follow-up: settings, per-chat state, send log ─────────────────────────
 
+  /** Jadwal tindak lanjut company: umum (productId null) dan per produk. */
+  async listFollowUpPlans(companyId) {
+    if (!this.enabled) return [];
+    const result = await this.pool.query(`
+      SELECT product_id AS "productId", days, updated_at AS "updatedAt"
+      FROM follow_up_plans WHERE company_id = $1
+      ORDER BY product_id NULLS FIRST
+    `, [companyId]);
+    return result.rows;
+  }
+
+  /**
+   * Jadwal kosong menghapus barisnya: chat produk itu kembali ke jadwal umum,
+   * atau ke plafon harian lama kalau jadwal umum pun tidak ada.
+   */
+  async saveFollowUpPlan({ productId = null, days }, updatedBy, companyId) {
+    if (!this.enabled) return null;
+    if (!days.length) {
+      await this.pool.query(
+        'DELETE FROM follow_up_plans WHERE company_id = $1 AND product_id IS NOT DISTINCT FROM $2::uuid',
+        [companyId, productId],
+      );
+      return { productId, days: [], updatedAt: null };
+    }
+    const result = await this.pool.query(`
+      INSERT INTO follow_up_plans (company_id, product_id, days, updated_by)
+      VALUES ($1, $2, $3::jsonb, $4)
+      ON CONFLICT (company_id, product_id) DO UPDATE
+        SET days = EXCLUDED.days, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+      RETURNING product_id AS "productId", days, updated_at AS "updatedAt"
+    `, [companyId, productId, JSON.stringify(days), updatedBy || null]);
+    return result.rows[0];
+  }
+
   async getFollowUpSettings(companyId) {
     if (!this.enabled) return null;
     const result = await this.pool.query(`
@@ -3830,10 +3864,21 @@ class Database {
              f.day_caps AS "dayCaps", f.min_gap_minutes AS "minGapMinutes",
              f.send_from_hour AS "sendFromHour", f.send_to_hour AS "sendToHour",
              f.stage_toggles AS "stages",
+             fplan.days AS "schedule", fpp.name AS "productName",
              c.slug AS "companySlug", c.timezone AS "timezone"
       FROM follow_up_state s
       JOIN follow_up_settings f ON f.company_id = s.company_id AND f.enabled
       JOIN companies c ON c.id = s.company_id
+      LEFT JOIN chat_products fcp ON fcp.company_id = s.company_id AND fcp.chat_id = s.chat_id
+      LEFT JOIN playbook_products fpp ON fpp.id = fcp.product_id AND fpp.active
+      LEFT JOIN LATERAL (
+        SELECT p.days FROM follow_up_plans p
+        WHERE p.company_id = s.company_id
+          AND (p.product_id = fpp.id OR p.product_id IS NULL)
+          AND jsonb_array_length(p.days) > 0
+        ORDER BY p.product_id NULLS LAST
+        LIMIT 1
+      ) fplan ON TRUE
       WHERE s.stopped_at IS NULL
         AND COALESCE(c.plan_status, 'beta') <> 'suspended' AND c.status = 'active'
         AND (s.last_sent_at IS NULL
@@ -3863,10 +3908,21 @@ class Database {
              f.enabled, f.day_caps AS "dayCaps", f.min_gap_minutes AS "minGapMinutes",
              f.send_from_hour AS "sendFromHour", f.send_to_hour AS "sendToHour",
              f.restart_after_days AS "restartAfterDays", f.stage_toggles AS "stages",
+             fplan.days AS "schedule", fpp.name AS "productName",
              c.timezone AS "timezone"
       FROM follow_up_state s
       LEFT JOIN follow_up_settings f ON f.company_id = s.company_id
       JOIN companies c ON c.id = s.company_id
+      LEFT JOIN chat_products fcp ON fcp.company_id = s.company_id AND fcp.chat_id = s.chat_id
+      LEFT JOIN playbook_products fpp ON fpp.id = fcp.product_id AND fpp.active
+      LEFT JOIN LATERAL (
+        SELECT p.days FROM follow_up_plans p
+        WHERE p.company_id = s.company_id
+          AND (p.product_id = fpp.id OR p.product_id IS NULL)
+          AND jsonb_array_length(p.days) > 0
+        ORDER BY p.product_id NULLS LAST
+        LIMIT 1
+      ) fplan ON TRUE
       WHERE s.company_id = $1 AND s.chat_id = $2
     `, [companyId, chatId]);
     return result.rows[0] || null;

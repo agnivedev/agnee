@@ -41,6 +41,7 @@ const { isSilentReply } = require('./silent-reply.js');
 const chatRecall = require('./chat-recall.js');
 const { FollowUpScheduler, withManualGap } = require('./follow-up.js');
 const followUpStages = require('./follow-up-stage.js');
+const followUpPlan = require('./follow-up-plan.js');
 const {
   CostAlertMonitor, createMailer, createWhatsappChannel, positiveNumber, thresholdFor, toRupiah,
   DEFAULT_USD_IDR_RATE, DEFAULT_THRESHOLDS_IDR,
@@ -10107,6 +10108,112 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     return saved;
   });
 
+  // ── Jadwal tindak lanjut per produk (follow-up-plan.js) ───────────────────
+
+  const FOLLOW_UP_SLOT_SCHEMA = {
+    type: 'object', additionalProperties: false,
+    properties: {
+      hour: { type: 'integer', minimum: 0, maximum: 23 },
+      minute: { type: 'integer', minimum: 0, maximum: 59 },
+      mode: { type: 'string', enum: ['ai', 'manual'] },
+      goal: { type: 'string', enum: Object.keys(followUpPlan.GOALS) },
+      text: { type: 'string', maxLength: 600 },
+    },
+  };
+  const FOLLOW_UP_DAYS_SCHEMA = {
+    type: 'array', maxItems: followUpPlan.MAX_DAYS,
+    items: {
+      type: 'object', additionalProperties: false, required: ['slots'],
+      properties: { slots: { type: 'array', maxItems: followUpPlan.MAX_SLOTS, items: FOLLOW_UP_SLOT_SCHEMA } },
+    },
+  };
+
+  /** Produk milik company ini, atau null untuk jadwal umum. Undefined = bukan miliknya. */
+  async function followUpPlanProduct(companyId, productId) {
+    if (!productId) return null;
+    const products = await database.listPlaybookProducts(companyId);
+    return products.find((p) => p.id === productId);
+  }
+
+  app.get('/v1/follow-up/plans', async (request, reply) => {
+    if (!requireCoachSupervisor(request, reply)) return;
+    if (!requireCoachDb(reply)) return;
+    const companyId = request.agneeSession.companyId;
+    const [plans, products] = await Promise.all([
+      database.listFollowUpPlans(companyId),
+      database.listPlaybookProducts(companyId, { onlyActive: true }),
+    ]);
+    return {
+      plans,
+      products: products.map((p) => ({ id: p.id, name: p.name })),
+      goals: Object.keys(followUpPlan.GOALS),
+      limits: { maxDays: followUpPlan.MAX_DAYS, maxSlots: followUpPlan.MAX_SLOTS },
+    };
+  });
+
+  app.put('/v1/follow-up/plans', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['days'],
+        properties: {
+          productId: { type: ['string', 'null'], format: 'uuid' },
+          days: FOLLOW_UP_DAYS_SCHEMA,
+        },
+      },
+    },
+  }, async (request, reply) => {
+    if (!requireCoachSupervisor(request, reply)) return;
+    if (!requireCoachDb(reply)) return;
+    const companyId = request.agneeSession.companyId;
+    const productId = request.body.productId || null;
+    if (await followUpPlanProduct(companyId, productId) === undefined) {
+      return reply.code(404).send({ error: 'Produk tidak ditemukan.' });
+    }
+    const days = followUpPlan.trimDays(followUpPlan.normalizeDays(request.body.days));
+    return database.saveFollowUpPlan({ productId, days }, request.agneeSession.userId, companyId);
+  });
+
+  /**
+   * Draf jadwal dari playbook. Tidak disimpan: supervisor membacanya dulu.
+   * Seperti Coach, ini alat supervisor, jadi tidak memotong kuota pesan AI.
+   */
+  app.post('/v1/follow-up/plans/ai-fill', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['dayCount', 'perDay'],
+        properties: {
+          productId: { type: ['string', 'null'], format: 'uuid' },
+          dayCount: { type: 'integer', minimum: 1, maximum: followUpPlan.MAX_DAYS },
+          perDay: { type: 'integer', minimum: 1, maximum: followUpPlan.MAX_SLOTS },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    if (!requireCoachSupervisor(request, reply)) return;
+    if (!requireCoachDb(reply)) return;
+    const companyId = request.agneeSession.companyId;
+    const productId = request.body.productId || null;
+    const product = await followUpPlanProduct(companyId, productId);
+    if (product === undefined) return reply.code(404).send({ error: 'Produk tidak ditemukan.' });
+    const companyAi = await getCompanyAi(companyId);
+    if (!companyAi.enabled) return reply.code(409).send({ error: 'AI company ini sedang mati.' });
+    // Playbook produk lebih dulu, lalu yang umum sebagai pelengkap.
+    const docs = [
+      ...(productId ? await database.listPlaybookDocs(companyId, productId) : []),
+      ...await database.listPlaybookDocs(companyId, null),
+    ];
+    const { dayCount, perDay } = request.body;
+    const result = await llmService.generateReply(
+      followUpPlan.buildAiFillPrompt({ dayCount, perDay, productName: product?.name, docs }),
+      { systemPrompt: followUpPlan.AI_FILL_SYSTEM_PROMPT, companyId, purpose: 'follow_up_plan', modelChain: companyAi.modelChain },
+    ).catch((error) => {
+      request.log.warn({ err: error, companyId }, 'Isi jadwal tindak lanjut pakai AI gagal');
+      return null;
+    });
+    if (!result?.text) return reply.code(502).send({ error: 'AI belum bisa menyusun jadwal. Coba lagi sebentar.' });
+    return { days: followUpPlan.parseAiFill(result.text, { dayCount, perDay }) };
+  });
+
   // ── Manual follow-up: draft, show the supervisor, then send ───────────────
   //
   // Two steps on purpose. The supervisor must read the exact text before it
@@ -10300,7 +10407,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
         { companyId, chatId },
         {
           text: request.body.text, dayIndex: verdict.dayIndex, attemptInDay: verdict.attemptInDay,
-          minGapMinutes: withManualGap(row).minGapMinutes, dayCap: row.dayCaps[verdict.dayIndex],
+          minGapMinutes: withManualGap(row).minGapMinutes, dayCap: withManualGap(row).dayCaps[verdict.dayIndex],
           stage: plan?.stage || null,
         },
       );

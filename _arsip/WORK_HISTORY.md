@@ -59,7 +59,7 @@ Agnee. Detail perubahan teknis per versi tetap dicatat di [`../CHANGELOG.md`](..
 ## 6. Deployment dan konsolidasi repository
 
 - Target server adalah Radmond/Agnive, menggantikan referensi Hostinger lama.
-- Runbook lokal dan server tersedia di [`SETUP.md`](SETUP.md).
+- Runbook lokal dan server tersedia di [`SETUP.md`](../docs/SETUP.md).
 - Pada 30 Agustus 2026, pekerjaan dari `Code/geeneeus-beweix` dikonsolidasikan ke
   repository canonical `Code/agnive/agnee`.
 - Git history dan kode terbaru di repository canonical dipertahankan. Dokumen,
@@ -94,10 +94,10 @@ Ringkasan jalur besar. Rinciannya ada di [`../CHANGELOG.md`](../CHANGELOG.md).
 - 7 Oktober: playbook per produk dan setelan identitas AI per company (Beweix
   memakai dua produk), Broadcast, jeda balasan dengan indikator mengetik,
   company AL Gold FX, insiden Postgres produksi hilang sekitar 4,5 jam (lihat
-  [`SETUP.md`](SETUP.md), Troubleshooting), dan disk VPS penuh dua kali.
+  [`SETUP.md`](../docs/SETUP.md), Troubleshooting), dan disk VPS penuh dua kali.
 - 8 Oktober: foto customer masuk riwayat AI, balasan model yang terputus tidak
   lagi terkirim, dan Knowledge Source: paket template percakapan dengan
-  simulasi sebagai gerbang aktivasi ([`knowledge-source.md`](knowledge-source.md)).
+  simulasi sebagai gerbang aktivasi ([`knowledge-source.md`](../docs/knowledge-source.md)).
   Keputusan: tingkat penawaran ditentukan AI (bukan mesin status di kode),
   katalog paket kelak di Expertz dengan backend Node.
 - 7 Oktober (audit lanjutan, P1): status WhatsApp multi-nomor ke baris yang
@@ -109,7 +109,7 @@ Ringkasan jalur besar. Rinciannya ada di [`../CHANGELOG.md`](../CHANGELOG.md).
 - 8 Oktober (alert biaya): alert biaya AI per perusahaan lewat email dan
   WhatsApp, konsol dalam Rupiah (migrasi 050). Menjalankan ulang job deploy saat
   deploy lain berjalan membuat app produksi hilang sekitar 2 menit; disk VPS
-  bolak-balik penuh. Pelajarannya di [`SETUP.md`](SETUP.md), Troubleshooting.
+  bolak-balik penuh. Pelajarannya di [`SETUP.md`](../docs/SETUP.md), Troubleshooting.
   Sorenya layar webnya jadi: tab Template di Latih AI (pasang, isi, simulasi,
   aktifkan).
 - 8 Oktober (sore): nama model, vendor, dan harga AI disembunyikan dari
@@ -220,7 +220,7 @@ Ringkasan jalur besar. Rinciannya ada di [`../CHANGELOG.md`](../CHANGELOG.md).
 
 - [`../README.md`](../README.md) — cara mulai dan navigasi dokumentasi.
 - [`../PROJECT.md`](../PROJECT.md) — arsitektur serta ruang lingkup produk.
-- [`SETUP.md`](SETUP.md) — setup lokal, server, OAuth, MCP, dan troubleshooting.
+- [`SETUP.md`](../docs/SETUP.md) — setup lokal, server, OAuth, MCP, dan troubleshooting.
 - [`../knowledge/README.md`](../knowledge/README.md) — FAQ, funnel, dan reply policy.
 - [`../CHANGELOG.md`](../CHANGELOG.md) — perubahan teknis per versi.
-- [`knowledge-source.md`](knowledge-source.md) — Knowledge Source: paket template percakapan.
+- [`knowledge-source.md`](../docs/knowledge-source.md) — Knowledge Source: paket template percakapan.

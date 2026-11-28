@@ -1,5 +1,8 @@
 # Agnee MVP
 
+Mulai sesi kerja: [CLAUDE.md](./CLAUDE.md) → [HANDOVER.md](./HANDOVER.md) →
+[OUTSTANDING.md](./OUTSTANDING.md).
+
 Dokumentasi lengkap tersedia di:
 
 - [PROJECT.md](./PROJECT.md) — tujuan produk, arsitektur, alur data, AI, deployment,
@@ -9,8 +12,8 @@ Dokumentasi lengkap tersedia di:
   MCP, OAuth, Nginx, testing, dan troubleshooting.
 - [docs/knowledge-source.md](./docs/knowledge-source.md) — Knowledge Source (KS):
   paket template percakapan, format, simulasi, dan pembagian tugas dengan Expertz.
-- [docs/WORK_HISTORY.md](./docs/WORK_HISTORY.md) — ringkasan perjalanan desain,
-  implementasi, integrasi, dan migrasi proyek.
+- [_arsip/WORK_HISTORY.md](./_arsip/WORK_HISTORY.md) — riwayat proyek sampai
+  11 Okt 2026 (arsip; status terkini di HANDOVER.md).
 - [knowledge/README.md](./knowledge/README.md) — indeks FAQ, funneling sales, dan
   kebijakan jawaban yang siap dipakai sebagai knowledge chatbot.
 
@@ -110,13 +113,18 @@ dua kali.
 
 ## MCP
 
-The MCP deliberately exposes only four tools:
+The MCP started with four WhatsApp tools; per 28 Nov 2026 `src/mcp-server.mjs`
+registers these (daftar pasti selalu di file itu):
 
 ```text
 whatsapp_status
 list_conversations
 read_conversation
 send_whatsapp_message
+report_summary, agent_performance        (supervisor)
+search_catalog, list_locations           (hanya baca)
+hub_search_listings, hub_get_listing     (Agnive Hub, publik)
+hub_list_threads, hub_read_thread, hub_draft_reply   (staf Agnive; hanya draf)
 ```
 
 Run the remote Streamable HTTP endpoint:
@@ -171,7 +179,10 @@ Reverse-proxy `app.agnee.agnive.co` to port `4100` and
 `mcp.agnee.agnive.co` to port `4200`. Keep both container ports closed to the
 public internet; TLS and hostname routing belong at the reverse proxy.
 
-Deploy to the current Radmond server (defaults are already set in the script):
+Jalur deploy produksi yang dipakai sekarang adalah push ke `main` di GitHub
+(workflow "Test & Deploy to Production"); lihat PROJECT.md bagian Deployment
+server. Skrip Radmond di bawah adalah jalur lama (rsync langsung dari folder
+lokal, termasuk perubahan yang belum di-commit), jangan dipakai tanpa izin pemilik:
 
 ```bash
 ./scripts/deploy-radmond.sh

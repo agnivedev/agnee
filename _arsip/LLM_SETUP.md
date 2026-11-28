@@ -152,7 +152,7 @@ satu perusahaan melewati ambang paketnya: Rp 50.000 untuk Personal, Rp 1.650.000
 untuk Company dan Lifetime (setara sekitar US$3 dan US$100). Layanan tidak
 dihentikan. Kuota AI tenant tetap hanya dipotong jalur yang menghadap customer
 (balasan, mention, draf Hub, follow-up); Coach, playbook, dan ringkasan tidak.
-Cara mengatur kanal alert ada di [`docs/SETUP.md`](docs/SETUP.md),
+Cara mengatur kanal alert ada di [`docs/SETUP.md`](../docs/SETUP.md),
 Troubleshooting, "Alert biaya AI tidak sampai".
 
 ## Testing Script

@@ -65,12 +65,16 @@ Hubungan komponennya:
 
 ### MCP
 
-MCP gateway menyediakan empat tools:
+MCP gateway awalnya menyediakan empat tools WhatsApp:
 
 - `whatsapp_status`
 - `list_conversations`
 - `read_conversation`
 - `send_whatsapp_message`
+
+Per 28 Nov 2026 bertambah `report_summary`, `agent_performance`, `search_catalog`,
+`list_locations`, dan alat Agnive Hub (`hub_*`, `hub_draft_reply` hanya membuat draf).
+Daftar pasti ada di `src/mcp-server.mjs`.
 
 Contoh: ChatGPT memilih tool `read_conversation`; MCP menerjemahkannya menjadi
 request API ke backend; backend membaca data WhatsApp; hasil kembali ke ChatGPT.
@@ -80,7 +84,10 @@ LLM berada di sisi ChatGPT, bukan di dalam MCP gateway.
 
 Status per 8 Oktober 2026. Daftar di bawah blok ini adalah fitur inti MVP awal
 dan masih berlaku; blok ini mencatat yang ditambahkan sesudahnya. Detail per
-perubahan ada di [`CHANGELOG.md`](CHANGELOG.md).
+perubahan ada di [`CHANGELOG.md`](CHANGELOG.md). Fitur sesudah 8 Okt (departemen,
+katalog dan DealPOS, Lalamove, lokasi, penjaga harga, integrasi member Bull Babe,
+follow-up v2, dll.) dirangkum di [`HANDOVER.md`](HANDOVER.md); migrasi di `main`
+per 28 Nov 2026 sudah sampai `111`.
 
 - PostgreSQL multi-tenant (migrasi `db/migrations/001` sampai `049`), login
   per user dengan peran, dan isolasi data antar company. Produksi menolak
@@ -323,7 +330,9 @@ Actions "Test & Deploy to Production" (test lalu SSH ke server, `git pull`,
 (misalnya Insight) lalu batal sebelum build kalau sisa disk di bawah 2 GB.
 Jangan push ke remote `deploy` (legacy). Di server,
 `COMPOSE_FILE=compose.yml:/root/agnee-net-override.yml` menaruh stack di jaringan
-eksternal `agnee_net3`. Commit yang sedang jalan di server dibaca dari
+eksternal `agnee_net4` (sejak insiden Postgres 27 Nov 2026; sebelumnya `agnee_net3`).
+Server yang sama juga menjalankan stack lain (Insight, agnive-clipper, nerva), jadi
+cek `df -h /` sebelum deploy. Commit yang sedang jalan di server dibaca dari
 `docker exec agnee-app-1 cat /app/.git-sha`; lihat `docs/SETUP.md` bagian Deploy
 macet untuk penyebab yang sudah terjadi.
 

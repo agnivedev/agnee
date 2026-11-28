@@ -63,3 +63,22 @@ test('pipeline dari member: maju saja, hormati pilihan orang, lost/on_hold tidak
   const auto = await db.autoPipelineStage(chat2, 'hot', 'uji', 0, c);
   assert.equal(auto?.pipelineStage, 'hot');
 }));
+
+test('sambutan per langkah: klaim atomik, tidak mundur, penjelasan hanya di pesan pertama, klaim bisa dilepas', { skip }, (t) => withCompany(t, async (db, c) => {
+  const chat = '6283333333333@c.us';
+  const STEPS = ['otp', 'password', 'broker', 'connect', 'processing', 'connected'];
+  assert.deepEqual(await db.claimMemberWelcome(c, chat, 'password', STEPS), { claimed: true, first: true });
+  // langkah yang sama dan yang lebih awal ditolak
+  assert.equal((await db.claimMemberWelcome(c, chat, 'password', STEPS)).claimed, false);
+  assert.equal((await db.claimMemberWelcome(c, chat, 'otp', STEPS)).claimed, false);
+  // langkah lebih lanjut lolos, bukan yang pertama lagi
+  assert.deepEqual(await db.claimMemberWelcome(c, chat, 'connect', STEPS), { claimed: true, first: false });
+  // serentak: hanya satu yang menang
+  const both = await Promise.all([db.claimMemberWelcome(c, chat, 'connected', STEPS), db.claimMemberWelcome(c, chat, 'connected', STEPS)]);
+  assert.equal(both.filter((x) => x.claimed).length, 1);
+  // dilepas: bisa diklaim lagi
+  await db.releaseMemberWelcome(c, chat, 'connected');
+  assert.equal((await db.claimMemberWelcome(c, chat, 'connected', STEPS)).claimed, true);
+  // member lain tidak terpengaruh
+  assert.deepEqual(await db.claimMemberWelcome(c, '6284444444444@c.us', 'otp', STEPS), { claimed: true, first: true });
+}));

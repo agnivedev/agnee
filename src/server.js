@@ -4815,6 +4815,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       language: l.language === 'en' ? 'en' : 'id',
       // Teks siap kirim dari pengirim (payload sudah bertanda tangan HMAC); kosong = template company / teks bawaan.
       welcomeText: (str(l.welcomeText, 1000) || '').trim(),
+      // Langkah funnel (mis. 'password' untuk akun yang baru jadi): Agnee menulis sambutan Rosa sendiri dan welcomeText diabaikan.
+      step: memberFunnel.STEPS.includes(l.step) ? l.step : null,
     };
   }
 
@@ -5028,9 +5030,18 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       return reply.code(429).send({ error: 'Too many leads this hour' });
     }
 
+    let stepClaimed = false;
     try {
-      await sendLeadMessage(companyId, chatId, leadWelcomeText(lead, ctx));
+      let text = leadWelcomeText(lead, ctx);
+      if (lead.step) {
+        const claim = await claimWelcomeStep(ctx, companyId, chatId, lead.step);
+        if (!claim.claimed) return finish({ ok: true, welcomed: false, reason: 'already_welcomed' });
+        stepClaimed = true;
+        text = memberFunnel.welcomeText({ step: lead.step, name: lead.name, language: lead.language, intro: claim.first });
+      }
+      await sendLeadMessage(companyId, chatId, text);
     } catch (error) {
+      if (stepClaimed) await releaseWelcomeStep(ctx, companyId, chatId, lead.step);
       // Lead sudah tercatat. Pesan gagal (nomor belum tersambung, di luar jendela 24 jam Cloud API) tidak boleh membuat pengirim mencoba terus.
       app.log.warn({ err: error, chatId }, 'Lead webhook: welcome message not sent');
       return finish({ ok: true, welcomed: false, reason: 'send_failed' });
@@ -5171,12 +5182,17 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Tahap funnel member (opsional). silent: hanya mencatat tahap, tanpa WhatsApp; tipe 'stage' selalu senyap.
     if (e.stage !== undefined && e.stage !== null && !memberFunnel.STAGES.includes(e.stage)) return null;
     if (e.silent !== undefined && typeof e.silent !== 'boolean') return null;
-    const silent = e.silent === true || e.type === 'stage';
-    if (silent && !memberFunnel.stageForEvent(e.type, e.stage)) return null;
+    // Langkah funnel (opsional): Agnee sendiri yang menulis sambutan Rosa untuk langkah itu (text dari pengirim diabaikan).
+    if (e.step !== undefined && e.step !== null && !memberFunnel.STEPS.includes(e.step)) return null;
+    const step = memberFunnel.STEPS.includes(e.step) ? e.step : null;
+    const silent = !step && (e.silent === true || e.type === 'stage');
+    const stage = memberFunnel.stageForEvent(e.type, e.stage) || (step ? memberFunnel.STAGE_BY_STEP[step] : null);
+    if (silent && !stage) return null;
     return {
       id: e.id,
       type: e.type,
-      stage: memberFunnel.stageForEvent(e.type, e.stage),
+      step,
+      stage,
       silent,
       whatsapp: e.whatsapp.trim(),
       name: (str(e.name, 100) || '').trim(),
@@ -5256,6 +5272,53 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     return { status: 200, body: { ok: true, sent: true } };
   }
 
+  const memberWelcomeClaims = new Set(); // cadangan bila database tak punya tabel (mode demo): `${scope}|${chatId}|${step}`
+
+  /** Pesan klaim sambutan satu langkah: { claimed, first }. Melempar bila database gagal. */
+  async function claimWelcomeStep(ctx, companyId, chatId, step) {
+    if (database.enabled && database.connected && typeof database.claimMemberWelcome === 'function') {
+      return database.claimMemberWelcome(companyId, chatId, step, memberFunnel.STEPS);
+    }
+    const key = (st) => `${ctx.scope}|${chatId}|${st}`;
+    const later = memberFunnel.STEPS.slice(memberFunnel.stepRank(step)).some((st) => memberWelcomeClaims.has(key(st)));
+    const first = !memberFunnel.STEPS.some((st) => memberWelcomeClaims.has(key(st)));
+    if (!later) memberWelcomeClaims.add(key(step));
+    return { claimed: !later, first };
+  }
+
+  async function releaseWelcomeStep(ctx, companyId, chatId, step) {
+    if (database.enabled && database.connected && typeof database.releaseMemberWelcome === 'function') {
+      await database.releaseMemberWelcome(companyId, chatId, step).catch(() => {});
+    } else memberWelcomeClaims.delete(`${ctx.scope}|${chatId}|${step}`);
+  }
+
+  /**
+   * Sambutan Rosa per langkah funnel: satu pesan per member per langkah, tidak mundur ke langkah yang lebih awal
+   * dari yang sudah disambut. Kuota, jeda, daftar berhenti, dan pengirim (nomor yang siap) memakai jalur deliverMemberEvent.
+   */
+  async function deliverMemberWelcome(ctx, event, chatId) {
+    const companyId = await ctx.getCompanyId();
+    if (!companyId) return { status: 503, body: { error: 'Receiving company not configured' } };
+    const skipped = (reason) => ({ status: 200, body: { ok: true, sent: false, reason } });
+    // Pendaftar dari form sudah menerima sambutan lead (teks dari plugin) dalam 24 jam: jangan dobel di langkah pertama.
+    if (event.step === 'otp' && leadByChat.has(`${ctx.scope}|${chatId}`)) return skipped('lead_welcomed');
+    let claim;
+    try {
+      claim = await claimWelcomeStep(ctx, companyId, chatId, event.step);
+    } catch (error) {
+      app.log.warn({ chat: maskChatId(chatId), reason: String(error?.message || '').slice(0, 160) }, 'Member welcome: claim unavailable');
+      return { status: 503, body: { error: 'Database unavailable' } };
+    }
+    if (!claim.claimed) return skipped('already_welcomed');
+    const text = memberFunnel.welcomeText({ step: event.step, name: event.name, language: event.language, intro: claim.first });
+    const outcome = await deliverMemberEvent(ctx, { ...event, type: `welcome_${event.step}`, text }, chatId);
+    if (outcome.status !== 200 || !outcome.body?.sent) {
+      // Tidak terkirim: lepas klaim supaya pengiriman berikutnya (id event baru) masih bisa menyambut langkah ini.
+      await releaseWelcomeStep(ctx, companyId, chatId, event.step);
+    }
+    return outcome;
+  }
+
   /**
    * Catat tahap funnel member dan geser tahap pipeline. Tidak pernah melempar:
    * kegagalan menyimpan tahap tidak boleh membuat pengirim mengulang pesan.
@@ -5303,6 +5366,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         else {
           const saved = await recordMemberFunnel(companyId, chatId, event);
           outcome = saved ? { status: 200, body: { ok: true, sent: false, reason: 'stage_recorded' } } : { status: 503, body: { error: 'Database unavailable' } };
+        }
+      } else if (event.step) {
+        outcome = await deliverMemberWelcome(ctx, event, chatId);
+        if (outcome.status === 200) {
+          await recordMemberFunnel(await ctx.getCompanyId(), chatId, outcome.body?.sent ? { ...event, type: `welcome_${event.step}` } : event);
         }
       } else {
         outcome = await deliverMemberEvent(ctx, event, chatId);

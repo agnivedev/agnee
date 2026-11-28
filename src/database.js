@@ -1922,6 +1922,36 @@ class Database {
     return r.rows[0] || null;
   }
 
+  /**
+   * Pesan klaim sambutan satu langkah. claimed=false bila langkah ini (atau langkah yang lebih lanjut)
+   * sudah disambut; first=true bila ini sambutan pertama ke member itu (pakai penjelasan Bull Babe).
+   * Satu pernyataan atomik: dua kiriman serentak tidak sama-sama lolos.
+   */
+  async claimMemberWelcome(companyId, chatId, step, steps) {
+    if (!this.enabled || !chatId) return { claimed: true, first: true };
+    const r = await this.pool.query(`
+      WITH prior AS (
+        SELECT step FROM member_welcomes WHERE company_id = $1 AND chat_id = $2
+      ), ins AS (
+        INSERT INTO member_welcomes (company_id, chat_id, step)
+        SELECT $1, $2, $3
+        WHERE NOT EXISTS (
+          SELECT 1 FROM prior WHERE array_position($4::text[], prior.step) >= array_position($4::text[], $3::text)
+        )
+        ON CONFLICT DO NOTHING
+        RETURNING 1
+      )
+      SELECT (SELECT COUNT(*) FROM ins)::int AS claimed, (SELECT COUNT(*) FROM prior)::int AS prior
+    `, [companyId, chatId, step, steps]);
+    const row = r.rows[0] || { claimed: 0, prior: 0 };
+    return { claimed: row.claimed > 0, first: row.prior === 0 };
+  }
+
+  async releaseMemberWelcome(companyId, chatId, step) {
+    if (!this.enabled || !chatId) return;
+    await this.pool.query('DELETE FROM member_welcomes WHERE company_id = $1 AND chat_id = $2 AND step = $3', [companyId, chatId, step]);
+  }
+
   async getMemberStage(companyId, chatId) {
     if (!this.enabled || !chatId) return null;
     const r = await this.pool.query(

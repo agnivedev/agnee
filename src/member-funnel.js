@@ -61,9 +61,71 @@ const EVENT_LABEL = {
   withdrawal_done: 'WD sudah dibayar',
   withdrawal_failed: 'WD gagal, saldo dikembalikan',
   stage: 'status akun diperbarui',
+  welcome_otp: 'sambutan Rosa: masukkan Verification code',
+  welcome_password: 'sambutan Rosa: atur password lalu Login',
+  welcome_broker: 'sambutan Rosa: pilih broker',
+  welcome_connect: 'sambutan Rosa: Connect account',
+  welcome_processing: 'sambutan Rosa: akun sedang dicek',
+  welcome_connected: 'sambutan Rosa: selamat Connected',
   generic: 'pemberitahuan akun',
   lead: 'daftar lewat website',
 };
+
+/* ── Sambutan per langkah ────────────────────────────────────────────── */
+
+// Urutan langkah yang dialami member baru. Tiap langkah punya satu sambutan dari Rosa dan hanya satu kali per member.
+const STEPS = ['otp', 'password', 'broker', 'connect', 'processing', 'connected'];
+const stepRank = (step) => STEPS.indexOf(step);
+// Tahap funnel yang dicatat untuk tiap langkah (tahap hanya maju).
+const STAGE_BY_STEP = { otp: 'signup', password: 'signup', broker: 'signup', connect: 'signup', processing: 'processing', connected: 'connected' };
+
+const APP = 'app.bullbabecapital.com';
+const INTRO = {
+  id: 'Bull Babe Capital kasih 90% komisi IB balik ke Kakak sebagai rebate tiap Kakak trading lewat akun broker yang terhubung. Kami bukan broker dan tidak pegang dana Kakak.',
+  en: 'Bull Babe Capital gives 90% of the IB commission back to you as rebate whenever you trade through a connected broker account. We are not a broker and never hold your funds.',
+};
+// Satu langkah berikutnya per tahap. Tanpa janji profit, tanpa kata gagal/ditolak, tanpa tautan IB (Rosa mengirimnya bila diminta).
+const STEP_TEXT = {
+  otp: {
+    id: 'Langkah berikutnya: masukkan Verification code 6 angka yang kami kirim ke email Kakak. Belum masuk? Cek folder spam dulu, lalu tekan Resend code.',
+    en: 'Next step: enter the 6-digit Verification code we emailed you. Nothing yet? Check your spam folder first, then tap Resend code.',
+  },
+  password: {
+    id: `Langkah berikutnya: buka email dari kami lalu tekan "Atur password", kemudian Login di ${APP}.`,
+    en: `Next step: open our email and tap "Set password", then Login at ${APP}.`,
+  },
+  broker: {
+    id: 'Langkah berikutnya: pilih broker di app. Kalau Kakak sudah punya akun broker, balas chat ini dan aku bantu arahkan; kalau belum punya, aku kirim link daftarnya.',
+    en: 'Next step: pick your broker in the app. If you already have a broker account, reply here and I will guide you; if not, I will send you the sign-up link.',
+  },
+  connect: {
+    id: 'Langkah berikutnya: Connect account di app. Isi email login broker dan nomor akun trading Kakak. Password broker tidak perlu dan jangan dikirim ke siapa pun.',
+    en: 'Next step: Connect account in the app. Enter your broker login email and trading account number. We never need your broker password, so never share it.',
+  },
+  processing: {
+    id: 'Akun broker Kakak sudah kami terima dan sedang kami cek. Kami kabari begitu statusnya Connected. Kakak tidak perlu melakukan apa pun dulu.',
+    en: 'We have received your broker account and are checking it. We will let you know once it is Connected. Nothing you need to do for now.',
+  },
+  connected: {
+    id: 'Selamat, akun broker Kakak sudah Connected! Rebate muncul setelah posisi pertama ditutup, dan bisa dicek di Dashboard.',
+    en: 'Congratulations, your broker account is Connected! Rebate shows up after your first position is closed, and you can check it on the Dashboard.',
+  },
+};
+
+function firstName(name) {
+  return String(name || '').trim().split(/\s+/)[0].slice(0, 40);
+}
+
+/** Teks sambutan untuk satu langkah. `intro` = sertakan penjelasan singkat Bull Babe (hanya pesan pertama ke member). */
+function welcomeText({ step, name = '', language = 'id', intro = true } = {}) {
+  if (!STEP_TEXT[step]) return '';
+  const en = language === 'en';
+  const lang = en ? 'en' : 'id';
+  const first = firstName(name);
+  const hi = en ? `Hi${first ? ` ${first}` : ''}, I'm Rosa from Bull Babe Capital.` : `Halo${first ? ` Kak ${first}` : ' Kak'}, aku Rosa dari Bull Babe Capital.`;
+  // Sapaan memakai "Kak"; teks langkah sudah memakai "Kakak".
+  return [hi, intro ? INTRO[lang] : '', STEP_TEXT[step][lang]].filter(Boolean).join(' ');
+}
 
 /** Catatan internal untuk prompt. Kosong bila chat ini belum punya tahap member. */
 function contextSection(row, { now = new Date() } = {}) {
@@ -241,7 +303,7 @@ const GUIDE = [
 ].join('\n');
 
 module.exports = {
-  STAGES, rank, stageForEvent, pipelineFor, contextSection,
+  STAGES, STEPS, stepRank, STAGE_BY_STEP, welcomeText, rank, stageForEvent, pipelineFor, contextSection,
   readConfig, enabledFor, phoneOf, shapeResult, lookup, check, toolSpec, GUIDE,
   _cache: cache,
 };

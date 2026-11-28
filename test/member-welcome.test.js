@@ -1,0 +1,217 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { buildApp } = require('../src/server');
+
+/*
+ * (Tes sambutan per langkah memakai kerangka yang sama dengan member-event-webhook.test.js.)
+ * WordPress member → Agnee: satu event member (account terhubung, penarikan,
+ * login perangkat baru) menjadi satu WhatsApp ke member itu. Bertanda tangan
+ * dengan secret lead, dedupe per id, jeda per chat per type, kuota per jam,
+ * dan respons tanpa data pribadi.
+ */
+
+const LEGACY_SECRET = 'event-legacy-secret';
+const owner = { id: 'owner-1', companyId: 'c-acme', email: 'own@acme.test', displayName: 'Owner', role: 'owner' };
+const CHAT = '628123456789@c.us';
+
+const sign = (body, secret, timestamp = Date.now()) => {
+  const raw = typeof body === 'string' ? body : JSON.stringify(body);
+  const signature = 'sha256=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${raw}`).digest('hex');
+  return { payload: raw, headers: { 'content-type': 'application/json', 'x-agnive-timestamp': String(timestamp), 'x-agnive-signature': signature } };
+};
+const eventBody = (over = {}, source = 'bullbabe-member') => ({
+  version: 1, source,
+  event: { id: 'acct-42-linked', type: 'account_linked', whatsapp: '08123456789', name: 'Budi Santoso', language: 'id', text: 'Halo Budi, account Valetax kamu sudah terhubung.', ...over },
+});
+
+/**
+ * Fake DB gaya lead-webhook-company.test.js, ditambah company 'bb' untuk rute
+ * lama (env LEAD_WEBHOOK_SECRET + LEAD_WEBHOOK_COMPANY seperti lead-webhook.test.js).
+ */
+async function app(t, { legacySecret = LEGACY_SECRET, optOuts = [], demoMode = true, logs = null, waConns = null } = {}) {
+  const hooks = {
+    'c-acme': { companyId: 'c-acme', companyName: 'Acme Trading', slug: 'acme', leadSecret: 'secret-lead-acme', verifySecret: 'secret-verify-acme', pullSecret: 'secret-pull-acme', enabled: true, welcomeId: '', welcomeEn: '', confirmId: '', confirmEn: '' },
+    'c-beta': { companyId: 'c-beta', companyName: 'Beta', slug: 'beta', leadSecret: 'secret-lead-beta', verifySecret: null, enabled: true, welcomeId: '', welcomeEn: '', confirmId: '', confirmEn: '' },
+    'c-gamma': { companyId: 'c-gamma', companyName: 'Gamma', slug: 'gamma', leadSecret: null, verifySecret: 'secret-verify-gamma', enabled: true, welcomeId: '', welcomeEn: '', confirmId: '', confirmEn: '' },
+  };
+  const database = {
+    enabled: true, connected: true,
+    async connect() {}, async close() {},
+    status() { return { driver: 'postgresql', connected: true }; },
+    async resolveCompanyId(ref) { return { bb: 'company-bb', acme: 'c-acme', 'c-acme': 'c-acme', beta: 'c-beta', gamma: 'c-gamma' }[ref] || null; },
+    async getLeadWebhook(id) { return hooks[id] || null; },
+    async authenticateUser(email, password) { return password === 'pass-12345' && email === owner.email ? owner : null; },
+    async getActiveSessionUser(userId) { return userId === owner.id ? owner : null; },
+    async setPresence() {},
+    async getCompanyConfig() { return null; },
+    async recordAuditLog() { return { id: 1 }; },
+    async listBroadcastOptOuts() { return typeof optOuts === 'function' ? optOuts() : optOuts; },
+  };
+  if (waConns) {
+    // Bentuk produksi: chat belum menempel ke nomor mana pun, nomor company ada tapi belum siap.
+    database.getWhatsappChatNumber = async () => null;
+    database.listWhatsappConnections = async () => waConns;
+  }
+  process.env.LEAD_WEBHOOK_SECRET = legacySecret;
+  process.env.LEAD_WEBHOOK_COMPANY = 'bb';
+  const logger = logs ? { level: 'debug', stream: { write: (line) => logs.push(line) } } : false;
+  const instance = await buildApp({ logger, startupEnabled: false, demoMode, database, sessionSecret: 'mev-session' });
+  delete process.env.LEAD_WEBHOOK_SECRET;
+  delete process.env.LEAD_WEBHOOK_COMPANY;
+  t.after(() => instance.close());
+  const cookie = (await instance.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: owner.email, password: 'pass-12345' } })).headers['set-cookie'].split(';')[0];
+  const sentTo = async (chatId) => {
+    const res = await instance.inject({ method: 'GET', url: `/v1/chats/${encodeURIComponent(chatId)}/messages`, headers: { cookie } });
+    return (res.json().messages || []).filter((m) => m.fromMe);
+  };
+  return { server: instance, hooks, sentTo };
+}
+
+
+const legacy = (server, body, secret = LEGACY_SECRET) => server.inject({ method: 'POST', url: '/webhook/event', ...sign(body, secret) });
+const fakeClock = (t) => { t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); return (ms) => t.mock.timers.tick(ms); };
+const stepBody = (step, over = {}) => eventBody({ id: `st-${step}-1`, type: 'stage', step, text: 'TEKS PENGIRIM DIABAIKAN', ...over });
+
+const mf = require('../src/member-funnel.js');
+
+test('sambutan: tiap langkah satu langkah berikutnya, sapaan Kak, tanpa kata terlarang', () => {
+  const must = {
+    otp: [/Verification code/, /spam/, /Resend code/],
+    password: [/Atur password/, /Login/],
+    broker: [/pilih broker/i, /sudah punya akun broker/, /link daftarnya/],
+    connect: [/Connect account/, /email login broker/, /nomor akun/, /Password broker tidak perlu/],
+    processing: [/sedang kami cek/, /Connected/],
+    connected: [/Selamat/, /Connected/, /setelah posisi pertama ditutup/],
+  };
+  for (const step of mf.STEPS) {
+    const text = mf.welcomeText({ step, name: 'Budi Santoso' });
+    assert.match(text, /^Halo Kak Budi, aku Rosa dari Bull Babe Capital\./, step);
+    assert.match(text, /90% komisi IB/, step);
+    assert.doesNotMatch(text, /\bkamu\b|gagal|ditolak|profit|untung/i, step);
+    for (const re of must[step]) assert.match(text, re, `${step} ${re}`);
+  }
+  assert.doesNotMatch(mf.welcomeText({ step: 'otp', intro: false }), /90%/);
+  assert.match(mf.welcomeText({ step: 'otp', language: 'en' }), /^Hi, I'm Rosa/);
+  assert.equal(mf.welcomeText({ step: 'aneh' }), '');
+});
+
+test('sambutan: langkah memetakan ke tahap funnel yang benar', () => {
+  assert.deepEqual(mf.STEPS.map((s) => mf.STAGE_BY_STEP[s]), ['signup', 'signup', 'signup', 'signup', 'processing', 'connected']);
+});
+
+test('event dengan step: Agnee menulis teks Rosa sendiri (text pengirim diabaikan) dan mengirim ke member', async (t) => {
+  const { server, sentTo } = await app(t);
+  const res = await legacy(server, stepBody('otp'));
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), { ok: true, sent: true });
+  const sent = await sentTo(CHAT);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].body, /^Halo Kak Budi, aku Rosa/);
+  assert.match(sent[0].body, /Resend code/);
+  assert.doesNotMatch(sent[0].body, /DIABAIKAN/);
+});
+
+test('enam langkah berurutan: enam pesan berbeda, penjelasan Bull Babe hanya di yang pertama', async (t) => {
+  const { server, sentTo } = await app(t);
+  for (const step of mf.STEPS) assert.equal((await legacy(server, stepBody(step))).json().sent, true, step);
+  const sent = await sentTo(CHAT);
+  assert.equal(sent.length, 6);
+  assert.match(sent[0].body, /90% komisi IB/);
+  for (const m of sent.slice(1)) assert.doesNotMatch(m.body, /90% komisi IB/);
+  assert.equal(new Set(sent.map((m) => m.body)).size, 6);
+});
+
+test('satu pesan per member per langkah: id baru untuk langkah yang sama tidak mengirim lagi', async (t) => {
+  const tick = fakeClock(t);
+  const { server, sentTo } = await app(t);
+  assert.equal((await legacy(server, stepBody('password'))).json().sent, true);
+  tick(2 * 60_000);
+  const again = await legacy(server, stepBody('password', { id: 'st-password-2' }));
+  assert.deepEqual(again.json(), { ok: true, sent: false, reason: 'already_welcomed' });
+  assert.equal((await sentTo(CHAT)).length, 1);
+});
+
+test('tidak mundur: langkah lebih awal datang terlambat setelah langkah lebih lanjut, tidak dikirim', async (t) => {
+  const { server, sentTo } = await app(t);
+  assert.equal((await legacy(server, stepBody('connect'))).json().sent, true);
+  const late = await legacy(server, stepBody('otp'));
+  assert.equal(late.json().reason, 'already_welcomed');
+  assert.equal((await sentTo(CHAT)).length, 1);
+});
+
+test('id event sama dibuang sebagai duplikat (kiriman ulang WordPress)', async (t) => {
+  const { server, sentTo } = await app(t);
+  assert.equal((await legacy(server, stepBody('broker'))).json().sent, true);
+  assert.equal((await legacy(server, stepBody('broker'))).json().reason, 'duplicate');
+  assert.equal((await sentTo(CHAT)).length, 1);
+});
+
+test('langkah otp tidak menggandakan sambutan lead yang baru terkirim', async (t) => {
+  const { server, sentTo } = await app(t);
+  const lead = { version: 1, source: 'bullbabe-landing', lead: { submissionId: 's1', name: 'Budi Santoso', whatsapp: '08123456789', language: 'id', broker: '', accountStatus: 'new' } };
+  const l = await server.inject({ method: 'POST', url: '/webhook/lead', ...sign(lead, LEGACY_SECRET) });
+  assert.equal(l.statusCode, 200);
+  const before = (await sentTo(CHAT)).length;
+  const res = await legacy(server, stepBody('otp'));
+  assert.equal(res.json().reason, 'lead_welcomed');
+  assert.equal((await sentTo(CHAT)).length, before);
+  // Langkah berikutnya tetap dikirim.
+  assert.equal((await legacy(server, stepBody('password'))).json().sent, true);
+});
+
+test('daftar berhenti dihormati dan klaim dilepas bila tidak terkirim', async (t) => {
+  const optOuts = [{ chatId: CHAT }];
+  const state = { list: optOuts };
+  const { server, sentTo } = await app(t, { optOuts: () => state.list });
+  assert.equal((await legacy(server, stepBody('otp'))).json().reason, 'opted_out');
+  state.list = [];
+  const res = await legacy(server, stepBody('otp', { id: 'st-otp-2' }));
+  assert.equal(res.json().sent, true);
+  assert.equal((await sentTo(CHAT)).length, 1);
+});
+
+test('batas laju per chat lintas langkah (6 per jam) menahan banjir', async (t) => {
+  const { server, sentTo } = await app(t);
+  for (const step of mf.STEPS) await legacy(server, stepBody(step));
+  const extra = await legacy(server, stepBody('connected', { id: 'x' }));
+  assert.equal(extra.json().sent, false);
+  assert.equal((await sentTo(CHAT)).length, 6);
+});
+
+test('step tidak dikenal ditolak 400; event step tanpa DB tetap lewat mode demo', async (t) => {
+  const { server, sentTo } = await app(t);
+  assert.equal((await legacy(server, stepBody('aneh'))).statusCode, 400);
+  assert.equal((await sentTo(CHAT)).length, 0);
+});
+
+test('catatan Rosa menyebut sambutan yang baru terkirim supaya tidak diulang', () => {
+  const s = mf.contextSection({ stage: 'signup', stageAt: new Date().toISOString(), lastEvent: 'welcome_connect', lastEventAt: new Date().toISOString() });
+  assert.match(s, /sambutan Rosa: Connect account/);
+  assert.match(s, /jangan diulang/);
+});
+
+test('lead dengan step password: sambutan Rosa dari Agnee (welcomeText diabaikan), event password sesudahnya tidak dobel', async (t) => {
+  const { server, sentTo } = await app(t);
+  // Langkah otp lebih dulu (pendaftar belum punya akun), lalu lead dari akun yang baru jadi.
+  assert.equal((await legacy(server, stepBody('otp'))).json().sent, true);
+  const lead = { version: 1, source: 'bullbabe-member', lead: { submissionId: 'member-9', name: 'Budi Santoso', whatsapp: '08123456789', language: 'id', broker: 'Valetax', accountStatus: 'pending', step: 'password', welcomeText: 'TEKS LAMA' } };
+  const l = await server.inject({ method: 'POST', url: '/webhook/lead', ...sign(lead, LEGACY_SECRET) });
+  assert.deepEqual(l.json(), { ok: true, welcomed: true });
+  const sent = await sentTo(CHAT);
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].body, /Atur password/);
+  assert.doesNotMatch(sent[1].body, /TEKS LAMA|90% komisi IB/);
+  const dup = await legacy(server, stepBody('password', { id: 'st-password-9' }));
+  assert.equal(dup.json().reason, 'already_welcomed');
+  assert.equal((await sentTo(CHAT)).length, 2);
+});
+
+test('lead dengan step langkah tak dikenal: step diabaikan, teks lama dipakai', async (t) => {
+  const { server, sentTo } = await app(t);
+  const lead = { version: 1, source: 'bullbabe-member', lead: { submissionId: 'member-10', name: 'Budi', whatsapp: '08123456789', language: 'id', step: 'aneh', welcomeText: 'TEKS LAMA' } };
+  await server.inject({ method: 'POST', url: '/webhook/lead', ...sign(lead, LEGACY_SECRET) });
+  assert.equal((await sentTo(CHAT))[0].body, 'TEKS LAMA');
+});

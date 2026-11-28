@@ -82,6 +82,8 @@ const departmentBrief = require('./department-brief.js');
 const toolJournal = require('./tool-journal.js');
 const buildStage = require('./build-stage.js');
 const memberFunnel = require('./member-funnel.js');
+const memberConnect = require('./member-connect.js');
+const memberConnectStore = require('./member-connect-store.js');
 const nervaTools = require('./nerva-tools.js');
 const nervaProactive = require('./nerva-proactive.js');
 const uncertainty = require('./uncertainty-guard.js');
@@ -2568,6 +2570,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // dipetakan ke nomor HP dulu; tanpa nomor, alat menjawab "tidak terbaca".
     let memberSection = '';
     let memberTools = [];
+    let memberConnectGuide = '';
     if (!ops && !ks && chatId && dbLive) {
       let memberPhone = memberFunnel.phoneOf(chatId);
       if (!memberPhone && String(chatId).endsWith('@lid') && canCall('phoneForLid')) {
@@ -2582,6 +2585,14 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       const memberCfg = memberFunnel.readConfig();
       if (memberFunnel.enabledFor(memberCfg, { companyId, slug: companyConfig?.slug })) {
         memberTools = [memberFunnel.toolSpec({ run: () => memberFunnel.check(memberCfg, { companyId, phone: memberPhone }) })];
+        // ajukan_connect: pengajuan akun broker dari chat (dua langkah, persetujuan ditegakkan di kode).
+        const connectCfg = memberConnect.readConfig();
+        if (database.pool && memberConnect.enabledFor(connectCfg, { companyId, slug: companyConfig?.slug })) {
+          const connectDeps = { cfg: connectCfg, store: memberConnectStore.createStore(database.pool) };
+          const connectCtx = { companyId, chatId, phone: memberPhone, text };
+          memberTools.push(memberConnect.toolSpec({ run: (args) => memberConnect.run(connectDeps, connectCtx, args) }));
+          memberConnectGuide = memberConnect.GUIDE;
+        }
       }
     }
     // Departemen hanya dipakai pada chat nyata (ada chatId): simulator Coach
@@ -2664,6 +2675,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       calcTools.length ? materialCalc.GUIDE : '',
       memberSection,
       memberTools.length ? memberFunnel.GUIDE : '',
+      memberConnectGuide,
       promoRules.section(promos),
       // Mode agent: blok peran + panduan tambahan company. 'standard' kosong,
       // jadi nomor lama persis seperti sebelum ada mode.

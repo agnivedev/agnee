@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+- **Bull Babe: Rosa mengajukan Connect account dari chat (alat `ajukan_connect`, migrasi 112).** Member
+  yang mengirim email login broker dan nomor akun trading di WhatsApp bisa diajukan ke Connect account
+  tanpa membuka app. Dua langkah yang ditegakkan di kode: preview (tanpa menulis apa pun, ringkasan
+  tersamar) lalu submit hanya setelah member membalas persetujuan jelas di pesan berikutnya. Tanpa
+  password/OTP (ditolak), nomor WhatsApp dari chat, idempotency key stabil, batas 10 preview/jam dan
+  3 submit/hari, audit di tabel `member_connect_requests` (data mentah dihapus setelah selesai). Mati
+  bawaan: aktif hanya bila `MEMBER_CONNECT_ENABLED=1`, `MEMBER_CONNECT_URL`, `MEMBER_CONNECT_SECRET`
+  (terpisah dari secret baca) terisi dan `cek_member` aktif. Butuh endpoint `bb/v1/agnee/connect` di
+  plugin WordPress Bull Babe (belum deploy); rancangan di `docs/DESAIN-BULL-BABE-TAHAP3-CONNECT.md`.
+
 - **Ongkir: kendaraan Lalamove ditentukan Management (migrasi 100).** Setelan baru di Settings >
   Integrasi > Lalamove: "Kendaraan ditentukan oleh" Management atau AI (bawaan AI, tidak ada
   perubahan untuk company yang ada). Mode Management:

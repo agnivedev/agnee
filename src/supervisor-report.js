@@ -366,7 +366,34 @@ function parseHighlights(text) {
     .slice(0, 5);
 }
 
+// ── Gagal kirim ──────────────────────────────────────────────────────────────
+//
+// Laporan disusun dengan bantuan model (ringkasan per chat), jadi mencoba ulang
+// tiap putaran sweeper (10 menit) berarti membayar model tiap 10 menit selama
+// laporan gagal. Produksi Nov 2026: nomor Citilux terputus 9 hari, ribuan
+// panggilan model terbuang. Aturannya:
+// - Nomor WhatsApp company tidak siap (kode WA_NOT_READY): dicek ulang tiap
+//   putaran, karena ceknya murah dan tidak memanggil model.
+// - Gagal lain (setelah laporan disusun): jeda RETRY_AFTER_FAILURE_MS sebelum
+//   mencoba lagi.
+const WA_NOT_READY = 'WA_NOT_READY';
+const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
+
+/** Boleh dicoba sekarang? `retryAfter` = kapan percobaan berikutnya diizinkan. */
+function retryAllowed(row, now = new Date()) {
+  if (!row?.retryAfter) return true;
+  return new Date(row.retryAfter).getTime() <= now.getTime();
+}
+
+/** Yang dicatat saat gagal: pesan untuk layar Laporan dan kapan boleh dicoba lagi. */
+function failureRecord(error, now = new Date()) {
+  const message = String(error?.message || 'Laporan tidak terkirim.').slice(0, 500);
+  const retryAfter = error?.code === WA_NOT_READY ? null : new Date(now.getTime() + RETRY_AFTER_FAILURE_MS);
+  return { message, retryAfter };
+}
+
 module.exports = {
+  WA_NOT_READY, RETRY_AFTER_FAILURE_MS, retryAllowed, failureRecord,
   FREQUENCIES, SEND_HOUR, latestSlot, previousSlot, dueWindow, buildReport, parseHighlights, periodLabel, zonedToUtc,
   DEFAULT_TEMPLATE, PLACEHOLDERS, MAX_TEMPLATE_LENGTH, validateTemplate,
   buildReportMessages, reportWindows, formatOverview, deltaLabel,

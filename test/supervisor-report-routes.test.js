@@ -293,3 +293,24 @@ test('AI membalas customer mati: laporan tetap diringkas AI, chat dipegang tim, 
   assert.doesNotMatch(body, /SEO|AI belum membalas|Dipegang AI/);
   assert.match(body, /1 chat lain tidak ditampilkan/);
 });
+
+test('nomor WhatsApp company terputus: laporan tidak disusun (tanpa model) dan alasannya disebut', async (t) => {
+  const calls = [];
+  const llmService = { enabled: true, model: 'fake', async generateReply(_tr, options) { calls.push(options.purpose); return { text: '[]' }; } };
+  const { server, saved, statWindows, periods, ownerCookie } = await app(t, {
+    demoMode: false, llmService,
+    db: {
+      async listWhatsappConnections() {
+        return [{ id: 'wa-1', companyId: 'co-1', connectionKey: 'whatsapp-main', label: 'WhatsApp utama', isActive: true, status: 'waiting_for_qr' }];
+      },
+      async getWhatsappChatNumber() { return null; },
+    },
+  });
+  Object.assign(saved.get('owner-1'), { frequency: 'daily', whatsappNumber: '081234567890' });
+  const res = await server.inject({ method: 'POST', url: '/v1/reports/supervisors/owner-1/test', headers: { cookie: ownerCookie } });
+  assert.equal(res.statusCode, 409, res.body);
+  assert.match(res.json().error, /WhatsApp utama/);
+  assert.equal(calls.length, 0, 'model tidak dipanggil');
+  assert.equal(statWindows.length, 0, 'angka tidak dihitung');
+  assert.equal(periods.length, 0);
+});

@@ -16,6 +16,8 @@ type ReportRow = {
   frequency: Frequency;
   whatsappNumber: string | null;
   lastSentAt: string | null;
+  lastError?: string | null;
+  lastFailedAt?: string | null;
 };
 
 /**
@@ -119,6 +121,14 @@ export function ReportSection({ reloadKey = 0 }: { reloadKey?: number }) {
                   </span>
                 ) : null}
               </div>
+              {row.frequency !== 'off' && row.lastError ? (
+                <p role="alert" className="mt-0 mb-2 rounded-xl border border-danger/25 bg-danger/6 px-3 py-2 text-[12px] text-danger">
+                  {t('report.failed', {
+                    date: row.lastFailedAt ? new Date(row.lastFailedAt).toLocaleString(dateLocale) : '-',
+                    reason: row.lastError,
+                  })}
+                </p>
+              ) : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <SelectField
                   label={t('report.frequency')}

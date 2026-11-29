@@ -243,3 +243,17 @@ test('chat yang customernya menunggu balasan kita ditandai 🔴, ditaruh di depa
   assert.match(text, /\*🔴 1\. Olivia\*\n/);
   assert.match(text, /\*2\. Budi\*\n/);
 });
+
+test('gagal kirim: nomor terputus dicek lagi tiap putaran, gagal lain dijeda sejam', () => {
+  const now = new Date('2026-11-29T01:00:00Z');
+  const notReady = Object.assign(new Error('Nomor "WhatsApp utama" sedang tidak tersambung.'), { code: r.WA_NOT_READY });
+  assert.deepEqual(r.failureRecord(notReady, now), { message: notReady.message, retryAfter: null });
+  const other = r.failureRecord(new Error('timeout'), now);
+  assert.equal(other.message, 'timeout');
+  assert.equal(+other.retryAfter, +now + r.RETRY_AFTER_FAILURE_MS);
+  assert.equal(r.failureRecord(null, now).message, 'Laporan tidak terkirim.');
+
+  assert.equal(r.retryAllowed({ retryAfter: null }, now), true);
+  assert.equal(r.retryAllowed({ retryAfter: other.retryAfter }, now), false);
+  assert.equal(r.retryAllowed({ retryAfter: other.retryAfter }, new Date(+other.retryAfter)), true);
+});

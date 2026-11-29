@@ -49,8 +49,24 @@ test('laporan supervisor: setelan per supervisor, penerima aktif, dan angka perc
     await db.saveSupervisorReportSetting({ userId: sup, frequency: 'daily', whatsappNumber: '08999' }, company.id);
     assert.ok(+(await db.listActiveSupervisorReports())[0].enabledAt > +t1);
 
+    // Gagal: dicatat, sejak-kapan tetap selama penyebabnya sama, dikosongkan saat terkirim.
+    const failedAt = new Date(Date.now() - 3600e3);
+    const retryAfter = new Date(Date.now() + 3600e3);
+    await db.markSupervisorReportFailed(company.id, sup, { message: 'Nomor terputus', retryAfter: null }, failedAt);
+    await db.markSupervisorReportFailed(company.id, sup, { message: 'Nomor terputus', retryAfter }, new Date());
+    let [row] = await db.listSupervisorReportSettings(company.id);
+    assert.equal(row.lastError, 'Nomor terputus');
+    assert.equal(+row.lastFailedAt, +failedAt);
+    assert.equal(+(await db.listActiveSupervisorReports())[0].retryAfter, +retryAfter);
+    await db.markSupervisorReportFailed(company.id, sup, { message: 'Penyebab lain' }, new Date());
+    assert.ok(+(await db.listSupervisorReportSettings(company.id))[0].lastFailedAt > +failedAt);
+
     await db.markSupervisorReportSent(company.id, sup, new Date());
-    assert.ok((await db.listSupervisorReportSettings(company.id))[0].lastSentAt);
+    [row] = await db.listSupervisorReportSettings(company.id);
+    assert.ok(row.lastSentAt);
+    assert.equal(row.lastError, null);
+    assert.equal(row.lastFailedAt, null);
+    assert.equal((await db.listActiveSupervisorReports())[0].retryAfter, null);
 
     await db.saveSupervisorReportSetting({ userId: sup, frequency: 'off', whatsappNumber: null }, company.id);
     assert.equal((await db.listActiveSupervisorReports()).length, 0);

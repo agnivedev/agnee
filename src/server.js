@@ -1020,6 +1020,39 @@ async function buildApp(overrides = {}) {
    * a common client interface — this just picks which one to call, so the
    * whatsapp-web.js path (sendTextForUi, Puppeteer-driven) stays untouched.
    */
+  /**
+   * Cek TANPA efek samping: apakah pesan ke `chatId` bisa keluar sekarang?
+   * Mengembalikan Error (kode WA_NOT_READY) atau null. Berbeda dari
+   * waConnForOutbound, ini tidak menempelkan percakapan baru ke nomor mana pun,
+   * jadi aman dipanggil sebelum pekerjaan mahal (mis. laporan yang memanggil
+   * model) untuk tahu lebih dulu apakah hasilnya bisa dikirim.
+   */
+  async function outboundNotReadyError(companyId, chatId) {
+    if (config.demoMode) return null;
+    if (await getWhatsappProvider(companyId) === 'cloud_api') return null;
+    const attached = canCall('getWhatsappChatNumber')
+      ? await database.getWhatsappChatNumber(companyId, chatId).catch(() => null)
+      : null;
+    let conn = attached;
+    if (!conn) {
+      const rows = await listWaConns(companyId);
+      const utama = await primaryWaConn(companyId);
+      const companyConfig = canCall('getCompanyConfig') ? await database.getCompanyConfig(companyId).catch(() => null) : null;
+      const { nomor } = pilihNomorUntukPercakapanBaru({
+        counts: [], connections: rows, primary: utama, rotationEnabled: companyConfig?.rotationEnabled !== false, siapKirim: waSiapKirim,
+      });
+      conn = nomor?.id ? nomor : utama;
+    }
+    if (conn?.id && waSiapKirim(conn.id)) return null;
+    const nama = conn?.label || conn?.phoneNumber || null;
+    const error = new Error(nama
+      ? `Nomor WhatsApp "${nama}" sedang tidak tersambung. Sambungkan lagi (scan QR) di Inbox.`
+      : 'Belum ada nomor WhatsApp yang siap mengirim. Sambungkan nomor lebih dulu di Inbox.');
+    error.code = supervisorReport.WA_NOT_READY;
+    error.statusCode = 409;
+    return error;
+  }
+
   const STOP_CONFIRMATION_TEXT = 'Oke, kamu tidak akan menerima pesan broadcast dari kami lagi. Chat biasa tetap bisa kapan saja.';
 
   async function sendOutbound(companyId, chatId, text, options = {}) {
@@ -9857,6 +9890,10 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   }
 
   async function sendSupervisorReport(row, { sample = false } = {}) {
+    const chatId = normalizeChatId(row.whatsappNumber, config.defaultCountryCode);
+    // Cek nomor dulu: menyusun laporan memanggil model, percuma kalau tak bisa dikirim.
+    const notReady = await outboundNotReadyError(row.companyId, chatId);
+    if (notReady) throw notReady;
     const now = new Date();
     const windows = supervisorReport.reportWindows(now, row.timezone);
     const overview = await Promise.all(windows.map(async (w) => {
@@ -9889,7 +9926,6 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     });
     // Berurutan, bukan paralel: urutan pesan di ponsel harus sama dengan urutan baca.
     // sendLeadMessage = sendOutbound, dan mode demo menulis ke riwayat demo.
-    const chatId = normalizeChatId(row.whatsappNumber, config.defaultCountryCode);
     for (const text of messages) await sendLeadMessage(row.companyId, chatId, text);
   }
 
@@ -10080,6 +10116,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       }, { sample: true });
     } catch (error) {
       app.log.warn({ err: error, companyId }, 'Laporan contoh supervisor gagal');
+      if (error?.code === supervisorReport.WA_NOT_READY) return reply.code(409).send({ error: error.message });
       return reply.code(502).send({ error: 'Laporan tidak terkirim. Pastikan nomor WhatsApp perusahaan sedang tersambung.' });
     }
     return { ok: true };
@@ -10096,13 +10133,22 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
         for (const row of rows) {
           const window = supervisorReport.dueWindow(row, now, row.timezone);
           if (!window) continue;
+          if (!supervisorReport.retryAllowed(row, now)) continue;
           try {
             await sendSupervisorReport(row);
             await database.markSupervisorReportSent(row.companyId, row.userId, now);
           } catch (error) {
-            // Tidak ditandai terkirim: putaran berikutnya (10 menit lagi) mencoba lagi,
-            // mis. kalau nomor WhatsApp sedang terputus.
-            app.log.warn({ err: error, companyId: row.companyId, userId: row.userId }, 'Laporan supervisor gagal terkirim');
+            // Tidak ditandai terkirim. Nomor terputus: dicek lagi putaran berikutnya
+            // tanpa menyusun laporan. Gagal lain: jeda sejam (lihat supervisor-report.js).
+            const failure = supervisorReport.failureRecord(error, now);
+            if (canCall('markSupervisorReportFailed')) {
+              await database.markSupervisorReportFailed(row.companyId, row.userId, failure, now)
+                .catch((dbError) => app.log.warn({ err: dbError }, 'Gagal kirim laporan tidak tercatat'));
+            }
+            // Peringatan sekali per penyebab, bukan tiap 10 menit.
+            if (failure.message !== row.lastError) {
+              app.log.warn({ err: error, companyId: row.companyId, userId: row.userId }, 'Laporan supervisor gagal terkirim');
+            }
           }
         }
       } finally {

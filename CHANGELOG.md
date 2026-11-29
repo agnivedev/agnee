@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- **Laporan supervisor tidak lagi membakar model saat nomor WhatsApp terputus (migrasi 114).** Sebelumnya
+  laporan yang gagal kirim disusun ulang tiap putaran sweeper (10 menit), termasuk ringkasan chat oleh
+  model, lalu gagal di langkah kirim. Produksi: laporan Citilux tidak terkirim sejak 20 Nov (WhatsApp utama
+  `waiting_for_qr`) dan 15–27 Nov tercatat ±3.600 panggilan `supervisor_report`. Kini nomor dicek dulu tanpa
+  efek samping (`outboundNotReadyError`, tidak menempelkan percakapan ke nomor mana pun); bila tidak siap,
+  laporan tidak disusun dan dicek lagi putaran berikutnya. Gagal lain dijeda sejam (`retry_after`).
+  Penyebab dan sejak kapan dicatat (`last_error`, `last_failed_at`), tampil merah di Pengaturan > Laporan,
+  dan dikosongkan saat laporan berhasil terkirim. Peringatan log sekali per penyebab, bukan tiap 10 menit.
+  "Kirim sekarang" saat nomor terputus menjawab 409 dengan nama nomornya. Kunci teks `report.lastSent`
+  yang hilang dari kamus ditambahkan.
+
 - **Nomor WhatsApp promosi per bahasa, diedit di /superhuman (migrasi 113).** Kolom `companies.promo_numbers`
   (JSONB: bahasa → daftar nomor berurutan prioritas, kunci `default` untuk bahasa lain). Kartu baru
   "Nomor WhatsApp promosi" di detail company: banyak bahasa, banyak nomor, urutan ↑ ↓, validasi format

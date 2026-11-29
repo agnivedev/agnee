@@ -2626,7 +2626,7 @@ class Database {
     const result = await this.pool.query(`
       SELECT u.id AS "userId", u.email, COALESCE(u.display_name, u.email) AS "displayName", cm.role,
              COALESCE(s.frequency, 'off') AS frequency, s.whatsapp_number AS "whatsappNumber",
-             s.last_sent_at AS "lastSentAt"
+             s.last_sent_at AS "lastSentAt", s.last_error AS "lastError", s.last_failed_at AS "lastFailedAt"
       FROM company_members cm
       JOIN users u ON u.id = cm.user_id
       LEFT JOIN supervisor_report_settings s ON s.company_id = cm.company_id AND s.user_id = cm.user_id
@@ -2659,7 +2659,8 @@ class Database {
     const result = await this.pool.query(`
       SELECT s.company_id AS "companyId", s.user_id AS "userId", s.frequency,
              s.whatsapp_number AS "whatsappNumber", s.enabled_at AS "enabledAt",
-             s.last_sent_at AS "lastSentAt", c.name AS "companyName", c.timezone,
+             s.last_sent_at AS "lastSentAt", s.last_error AS "lastError", s.retry_after AS "retryAfter",
+             c.name AS "companyName", c.timezone,
              c.report_template AS "template", COALESCE(u.display_name, u.email) AS "displayName"
       FROM supervisor_report_settings s
       JOIN companies c ON c.id = s.company_id AND c.status = 'active'
@@ -2687,8 +2688,27 @@ class Database {
   async markSupervisorReportSent(companyId, userId, sentAt = new Date()) {
     if (!this.enabled) return;
     await this.pool.query(
-      'UPDATE supervisor_report_settings SET last_sent_at = $3 WHERE company_id = $1 AND user_id = $2',
+      `UPDATE supervisor_report_settings
+       SET last_sent_at = $3, last_error = NULL, last_failed_at = NULL, retry_after = NULL
+       WHERE company_id = $1 AND user_id = $2`,
       [companyId, userId, sentAt],
+    );
+  }
+
+  /**
+   * Catat laporan yang gagal terkirim. `last_failed_at` hanya dimajukan saat
+   * penyebabnya berganti, jadi layar Laporan menunjukkan sejak kapan masalah
+   * yang sama berlangsung.
+   */
+  async markSupervisorReportFailed(companyId, userId, { message, retryAfter = null }, failedAt = new Date()) {
+    if (!this.enabled) return;
+    await this.pool.query(
+      `UPDATE supervisor_report_settings
+       SET last_failed_at = CASE WHEN last_error IS NOT DISTINCT FROM $3 AND last_failed_at IS NOT NULL
+                                 THEN last_failed_at ELSE $5 END,
+           last_error = $3, retry_after = $4
+       WHERE company_id = $1 AND user_id = $2`,
+      [companyId, userId, message, retryAfter, failedAt],
     );
   }
 

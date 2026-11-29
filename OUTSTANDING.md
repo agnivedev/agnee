@@ -1,5 +1,5 @@
 # Outstanding · Agnee
-Diperbarui: 28 Nov 2026. Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang).
+Diperbarui: 29 Nov 2026. Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang).
 
 ## Dokumen dan repo (28 Nov)
 - [ ] Checkout utama ini masih di `fix/wa-tuli-watchdog` dengan WIP sesi lain (`src/`, `web/`, `package*.json`, 2 tes untracked, stash `WIP on main`): pemilik WIP memutuskan simpan/buang, lalu pindahkan checkout ke `main`.
@@ -15,7 +15,14 @@ Diperbarui: 28 Nov 2026. Hanya butir terbuka; yang selesai dihapus. Tanggal di t
 - [ ] Uji Rosa dengan model asli lewat `/v1/coach/simulate` (sejak AI menyala baru simulasi tulisan).
 - [ ] Tes PHP `test-notify-events.php` di plugin WP gagal (sesi "Bullbabe WP · Perbaiki 4 tes PHP gagal").
 
+## Laporan supervisor (29 Nov, fix 1a803fe)
+- [ ] Citilux scan QR WhatsApp utama, lalu pastikan laporan terkirim lagi: `last_error` kosong dan `last_sent_at` maju di `supervisor_report_settings`.
+- [ ] Setelah deploy: `docker logs agnee-app-1 | grep -c "Laporan supervisor gagal"` hanya naik sekali per penyebab, dan panggilan `supervisor_report` di `ai_usage_logs` berhenti selama nomor terputus.
+- [ ] ESBEJE dan Bull Babe belum punya penerima laporan; tawarkan ke owner bila perlu.
+- [ ] Suite penuh lokal: 2 tes `test/automation-db.test.js` gagal saat paralel dengan DB bersama, lulus sendiri (flaky, bukan regresi).
+
 ## Follow-up v2 (28 Nov, LIVE 5f726e7)
+- [ ] Tahap follow-up masih khusus alur order ESBEJE (proforma, ringkasan order, pembayaran) untuk semua company; tab Jadwal membingungkan (1 kartu seharusnya 1 tahap Funnel, "+ Send" tak jelas, dua tombol simpan). Sesi "Follow-up otomatis: tahap umum, bukan khusus ESBEJE".
 - [ ] Pratinjau 3 contoh per slot belum ada.
 - [ ] Belum diuji kirim ke WhatsApp asli.
 
@@ -42,3 +49,7 @@ Diperbarui: 28 Nov 2026. Hanya butir terbuka; yang selesai dihapus. Tanggal di t
 - [ ] Broadcast belum pernah kirim ke WA asli; uji kirim 3 kontak Beweix.
 - [ ] Janji di `/privasi` tanpa mekanisme: alamat privasi@agnive.co, hapus data 90 hari, email pemberitahuan pihak ketiga.
 - [ ] Backend ExpertZ (Node) belum dimulai; domain expertz.agnive.co 502.
+
+## Meta App "Agnee Connect" ditambah use case (dicatat 29 Nov 2026)
+- [ ] App ID 1126505516573200 (status Live, bisnis PT Hometrader) sekarang punya use case Marketing API, Threads API, Instagram, Facebook Page, selain WhatsApp dan Facebook Login for Business. Tujuan: jalur posting dan ads resmi untuk Bull Babe tanpa Pipeboard. Belum ada token dan belum ada MCP server; jangan anggap sudah bisa dipakai. Pastikan perubahan use case tidak memengaruhi alur WhatsApp Connect yang sudah jalan (belum diuji).
+- Hasil cek read-only sesi Agnee (29 Nov 2026): kode di origin/main tidak memakai app ID 1126505516573200; satu-satunya Graph API ada di `src/cloud-api-sender.js` (kredensial milik tiap koneksi), dan semua koneksi WhatsApp produksi jalan lewat whatsapp-web.js, jadi penambahan use case tidak menyentuh alur Connect. Belum diuji: jalur Cloud API bila ada company yang mengaktifkannya, dan apakah penambahan use case memicu review ulang Meta. Token Meta baru nanti disimpan di env server terpisah (bukan repo) dan sesi Agnee diberi tahu sebelum menyentuh `cloud-api-sender.js`.

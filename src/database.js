@@ -2695,11 +2695,7 @@ class Database {
     );
   }
 
-  /**
-   * Catat laporan yang gagal terkirim. `last_failed_at` hanya dimajukan saat
-   * penyebabnya berganti, jadi layar Laporan menunjukkan sejak kapan masalah
-   * yang sama berlangsung.
-   */
+  /** `last_failed_at` hanya maju saat penyebabnya berganti, supaya layar Laporan tahu sejak kapan. */
   async markSupervisorReportFailed(companyId, userId, { message, retryAfter = null }, failedAt = new Date()) {
     if (!this.enabled) return;
     await this.pool.query(

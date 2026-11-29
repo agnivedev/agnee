@@ -1021,11 +1021,8 @@ async function buildApp(overrides = {}) {
    * whatsapp-web.js path (sendTextForUi, Puppeteer-driven) stays untouched.
    */
   /**
-   * Cek TANPA efek samping: apakah pesan ke `chatId` bisa keluar sekarang?
-   * Mengembalikan Error (kode WA_NOT_READY) atau null. Berbeda dari
-   * waConnForOutbound, ini tidak menempelkan percakapan baru ke nomor mana pun,
-   * jadi aman dipanggil sebelum pekerjaan mahal (mis. laporan yang memanggil
-   * model) untuk tahu lebih dulu apakah hasilnya bisa dikirim.
+   * Error WA_NOT_READY bila pesan ke `chatId` tak bisa keluar sekarang, selain itu null.
+   * Beda dari waConnForOutbound: tidak menempelkan percakapan baru ke nomor mana pun.
    */
   async function outboundNotReadyError(companyId, chatId) {
     if (config.demoMode) return null;

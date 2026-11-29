@@ -366,16 +366,8 @@ function parseHighlights(text) {
     .slice(0, 5);
 }
 
-// ── Gagal kirim ──────────────────────────────────────────────────────────────
-//
-// Laporan disusun dengan bantuan model (ringkasan per chat), jadi mencoba ulang
-// tiap putaran sweeper (10 menit) berarti membayar model tiap 10 menit selama
-// laporan gagal. Produksi Nov 2026: nomor Citilux terputus 9 hari, ribuan
-// panggilan model terbuang. Aturannya:
-// - Nomor WhatsApp company tidak siap (kode WA_NOT_READY): dicek ulang tiap
-//   putaran, karena ceknya murah dan tidak memanggil model.
-// - Gagal lain (setelah laporan disusun): jeda RETRY_AFTER_FAILURE_MS sebelum
-//   mencoba lagi.
+// Menyusun laporan memanggil model, jadi gagal kirim tidak boleh dicoba ulang tiap 10 menit.
+// Nomor terputus (WA_NOT_READY) tetap dicek tiap putaran karena ceknya murah; gagal lain dijeda.
 const WA_NOT_READY = 'WA_NOT_READY';
 const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
 

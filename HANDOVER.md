@@ -1,13 +1,15 @@
 # Handover · Agnee
-Diperbarui: 28 Nov 2026 malam (sekitar 21.00 WIB) oleh sesi "Section Agnee / rapikan dokumen handover"
+Diperbarui: 29 Nov 2026 (sore WIB) oleh sesi "Agnee Supervisor"
 
 ## Cara pakai
 Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti catatan (perintah di bagian Akses). Akhiri sesi dengan skill `handover`.
 
 **Peringatan checkout:** folder ini (`~/Code/agnive/agnee`) ada di cabang lama `fix/wa-tuli-watchdog`, 212 commit di belakang `origin/main`, dan berisi WIP sesi lain di `src/`, `web/`, `package*.json`. Baca kode terbaru dengan `git show origin/main:<path>`; kerja kode di worktree baru dari `origin/main`.
 
-## Status sekarang (dicek 28 Nov 2026)
-- **Produksi = `origin/main` = `5f726e7`** (follow-up v2 jadwal per produk/hari/slot, migrasi 111). Run deploy terakhir 46150701522 `success`. Container `agnee-app-1`, `agnee-mcp-1`, `agnee-postgres-1` healthy. Disk server 81% (4 GB sisa dari 20 GB).
+## Status sekarang (dicek 29 Nov 2026)
+- **Produksi:** `origin/main` sesudah 29 Nov memuat `6b2bcf0` (nomor WA promosi per bahasa, migrasi 113), `1a803fe` (laporan supervisor, migrasi 114, run 46241110757) dan commit handover ini. Cek SHA live dan hasil run dengan perintah di bagian Akses; jangan anggap live sebelum run `success`. Disk server 81% (3,9 GB sisa).
+- **Laporan supervisor (29 Nov, sesi "Agnee Supervisor"):** penerima aktif hanya Citilux (3 orang: 2 harian, 1 mingguan); Beweix 2 orang `off`; ESBEJE dan Bull Babe belum punya penerima. Laporan Citilux TIDAK terkirim sejak 20 Nov karena WhatsApp utama Citilux `waiting_for_qr` sejak 26 Nov (inbox Citilux juga tidak bisa mengirim). Sebelum fix, sweeper menyusun ulang laporan + memanggil model tiap 10 menit lalu gagal kirim: ±3.600 panggilan `supervisor_report` 15–27 Nov (±$3,6). Fix `1a803fe`: cek nomor dulu tanpa efek samping (`outboundNotReadyError` di `src/server.js`), tidak siap = laporan tidak disusun; gagal lain dijeda 1 jam (`retry_after`); `last_error`/`last_failed_at` tampil merah di Pengaturan > Laporan; log sekali per penyebab; "Kirim sekarang" menjawab 409 dengan nama nomor; kunci teks `report.lastSent` yang hilang ditambahkan. Commit lanjutan hanya merapikan komentar (tanpa ubah perilaku).
+- **Follow-up otomatis belum general:** kartu Pengaturan > Follow-up menampilkan tahap khusus alur order ESBEJE (ringkasan order, proforma, menunggu pembayaran) ke semua company, dan tab Jadwal membingungkan (Hanny 29 Nov: 1 kartu seharusnya 1 tahap Funnel; tombol "+ Send" tak jelas; dua tombol simpan). Dikerjakan sesi "Follow-up otomatis: tahap umum, bukan khusus ESBEJE" (desain diusulkan ke Hanny dulu, belum dibangun).
 - Deploy 28 Nov berurutan, semua `success`: a1f2d7c (balasan staf dari HP mengambil alih chat), d6cad83 (playbook Rosa: Ganti akun, MT4→MT5), cb6d2ea (sambutan Rosa per langkah funnel member), ae47613 (penanda `[DIAM]` + pemilih produk), 5f726e7 (follow-up v2).
 - **Bull Babe (Rosa):** AI menyala sejak 27 Nov sore di nomor tim 6287780728233 (`whatsapp-2`). Slot Rosa `whatsapp-main` (+63 955…) tetap aktif tapi belum tersambung (keputusan Hanny 27 Nov). Funnel member tahap 1+2 LIVE (0ddd6d3, `member_funnel`, `cek_member`). Detail: `docs/HANDOVER-BULL-BABE-WA.md` (di `main`).
 - **ESBEJE (Agnes), dicek 28 Nov:** paket `trial` sampai 31 Des 2026 (bukan suspended). Agnes diam sejak 19 Nov karena `ai_enabled=false` (pengubahnya tidak tercatat) dan WhatsApp utama `waiting_for_qr` sejak 21 Nov. 28 Nov atas keputusan Hanny: `ai_model_chain` = `openai/gpt-5.4-mini`, `anthropic/claude-haiku-4.5`. Saklar AI dinyalakan SETELAH tim ESBEJE scan QR, karena kode mematikan AI otomatis saat nomor berpindah dari `waiting_for_qr` ke `ready`. Skor keyakinan berjalan mode shadow (a5d9c6b). Audit grup 18 Nov: 8 masalah belum diperbaiki.
@@ -22,6 +24,7 @@ Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti cata
 |---|---|---|
 | `main` (`5f726e7`) | semua fitur live | live di prod |
 | checkout ini `fix/wa-tuli-watchdog` | WIP sesi lain di `src/`, `web/` | jangan commit dari sini |
+| `../agnee-laporan-wa` (`fix/laporan-supervisor-wa-putus`) | laporan supervisor saat WA putus + handover 29 Nov | sudah di main; worktree boleh dihapus setelah run success |
 | `.claude/worktrees/sweet-mendel-8a6f8b` (`claude/integrasi-connect-chat-3cc121`) | Bull Babe tahap 3: ajukan Connect dari chat | 7 berkas belum di-commit, disetujui Hanny 28 Nov |
 | `.claude/worktrees/ai-confidence-rendah-ae9696` (`claude/penjaga-balasan-otomatis-257f55`) | penjaga balasan otomatis | 6 berkas belum di-commit |
 | `.claude/worktrees/integrasi-sambutan-tahap-3c9920` | sambutan per tahap | sudah di main (cb6d2ea), 1 berkas kotor |
@@ -33,6 +36,8 @@ Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti cata
 Sesi aktif di sidebar app: section **Agnee** (dibuat 28 Nov) berisi 9 sesi, antara lain "Agnee untuk Bull Babe", "Playbook template pinjol", "Integrasi · Tahap 3 ajukan Connect dari chat", "WhatsApp · Sambungkan Rosa".
 
 ## Menunggu pemilik
+- [ ] Tim Citilux scan QR WhatsApp utama (`waiting_for_qr` sejak 26 Nov); sampai itu laporan supervisor dan balasan inbox Citilux tidak terkirim.
+- [ ] Setujui desain follow-up general dari sesi "Follow-up otomatis: tahap umum, bukan khusus ESBEJE".
 - [ ] Tim ESBEJE scan QR WhatsApp utama, lalu nyalakan AI ESBEJE (sudah disetujui Hanny 28 Nov).
 - [ ] Kunci Lalamove production, rekening ESBEJE, alamat toko Cisauk.
 - [ ] Scan QR slot Rosa, lalu merge plugin WP Bull Babe (nomor semua Rosa + perbaikan tes PHP, repo `~/Code/bullbabe`).

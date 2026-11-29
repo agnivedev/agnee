@@ -1,14 +1,16 @@
 # Outstanding · Agnee
-Diperbarui: 29 Nov 2026. Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang).
+Diperbarui: 30 Nov 2026. Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang).
 
 ## Dokumen dan repo (28 Nov)
 - [ ] Checkout utama ini masih di `fix/wa-tuli-watchdog` dengan WIP sesi lain (`src/`, `web/`, `package*.json`, 2 tes untracked, stash `WIP on main`): pemilik WIP memutuskan simpan/buang, lalu pindahkan checkout ke `main`.
 - [ ] Commit `docs/SOP-STAGE-AGNES-ESBEJE.md`.
 - [ ] Periksa cabang dengan commit di luar main: `feat/simpan-global`, `feat/landing-warna-kuota`, `feat/esbeje-funnel`, `claude/zen-wu-e8c6d1`, `claude/happy-mcclintock-4d2a41`, `claude/friendly-heisenberg-dfa096`, `fix/wa-tuli-watchdog`.
-- [ ] Bersihkan ±60 worktree yang isinya sudah di main (`git worktree prune`, hapus yang bersih) dan DB uji lokal (`agnee_knowledge_test`, `agnee_agnes_test`, `agnee_fu_plan_test`).
+- [ ] Hapus worktree tahap 3 (`.claude/worktrees/sweet-mendel-8a6f8b`) dan penjaga (`ai-confidence-rendah-ae9696`, sudah diarsipkan) setelah sisi WP beres. Bersihkan juga ±60 worktree yang isinya sudah di main (`git worktree prune`, hapus yang bersih) dan DB uji lokal (`agnee_knowledge_test`, `agnee_agnes_test`, `agnee_fu_plan_test`).
 
-## Bull Babe / Rosa (28 Nov)
-- [ ] Tahap 3 (ajukan Connect dari chat) dan penjaga balasan otomatis: commit push disetujui 28 Nov; cek run deploy dan uji di WA asli.
+## Bull Babe / Rosa (30 Nov)
+- [ ] **Nomor tim `whatsapp-2` putus 30 Nov 00.14 WIB** (`waiting_for_qr`): scan ulang, lalu nyalakan lagi `ai_enabled` Bull Babe (pairing baru mematikannya otomatis). Sampai itu Rosa tidak membalas siapa pun. Cari tahu kenapa putus 35 menit setelah tersambung (log `f46f6dd1`).
+- [ ] Tahap 3 (ajukan Connect dari chat) LIVE di kode `e353042` tapi MATI: merge endpoint WP (`claude/agnee-connect-tahap3` repo bullbabe), isi `MEMBER_CONNECT_ENABLED/URL/SECRET` di `.env` server, lalu uji alur preview → persetujuan member → submit.
+- [ ] Penjaga balasan otomatis WA Business (`e353042`): uji di WA asli, pastikan pesan customer yang memuat "terima kasih sudah menghubungi" + pertanyaan tetap dijawab.
 - [ ] Bukti fix ambil-alih chat dari HP (a1f2d7c) dengan balasan HP nyata: `docker logs agnee-app-1 | grep -c conversation_routing_check` harus 0.
 - [ ] Sambungkan slot Rosa +63 955… (`whatsapp-main`); sampai itu, chat yang terikat ke slot ini gagal kirim.
 - [ ] Plugin WP: nomor bawaan semua bahasa jadi Rosa +63 955… (cabang `claude/pengingat-kakak` di repo bullbabe, belum di-commit) dan perbaikan 4 tes PHP (`fix/php-tests`, `9343971`). Merge setelah slot Rosa tersambung; cek opsi `bbel_wa_*` di live.
@@ -39,9 +41,9 @@ Diperbarui: 29 Nov 2026. Hanya butir terbuka; yang selesai dihapus. Tanggal di t
 
 ## Platform dan operasional
 - [ ] Saldo OpenRouter: pantau; alert WA gagal kalau nomor Beweix belum tersambung, SMTP alert belum diisi.
-- [ ] Uji chat playbook pinjol `agnive-hanny` lalu commit (disetujui 28 Nov, dikerjakan sesi "Pinjol playbook: sisi manusiawi").
+- [ ] Uji chat playbook pinjol `agnive-hanny` lalu commit (disetujui 28 Nov). Tertahan: panel Browser login sebagai Bull Babe; Hanny perlu login sebagai anggota `agnive-hanny`.
 - [ ] Hapus patch whatsapp-web.js saat rilis npm memuat fix halaman `/login/`.
-- [ ] Disk server 81% (28 Nov); clipper dan backup WA pernah memenuhi disk.
+- [ ] Disk server 82% (30 Nov); clipper dan backup WA pernah memenuhi disk.
 - [ ] Rotasi kunci Lalamove production yang sempat ditempel di chat 26 Okt.
 - [ ] Saklar "AI belajar dari chat/departemen" belum dinyalakan di company mana pun; belum diuji model asli.
 - [ ] Verifikasi DealPOS asli (`SellingPrice` vs `UnitPrice`) dan pensiunkan tarikan harga ganda.

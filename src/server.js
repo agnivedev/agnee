@@ -9,6 +9,7 @@ const passwordReset = require('./password-reset');
 const Fastify = require('fastify');
 const modelTiers = require('./model-tiers');
 const creditPlans = require('./credit-plans');
+const promoNumbersLib = require('./promo-numbers');
 const fastifyStatic = require('@fastify/static');
 const fastifyMultipart = require('@fastify/multipart');
 const QRCode = require('qrcode');
@@ -4606,6 +4607,25 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       .send(Buffer.from(await res.arrayBuffer()));
   });
 
+  // Nomor WhatsApp yang dipromosikan sebuah company per bahasa, dibaca situsnya
+  // (plugin WordPress Bull Babe) dengan cache dan fallback ke bawaan kodenya.
+  // Publik karena nomornya memang dipajang di situs; hanya angka yang keluar,
+  // label internal tidak. Company disebut lewat slug, tanpa tenant bawaan.
+  app.get('/v1/public/promo-numbers/:slug', {
+    schema: { params: { type: 'object', required: ['slug'], properties: {
+      slug: { type: 'string', pattern: '^[a-zA-Z0-9-]{1,80}$' },
+    } } },
+  }, async (request, reply) => {
+    if (!database.status().connected || typeof database.getPromoNumbersBySlug !== 'function') {
+      return reply.code(503).send({ error: 'Layanan tidak tersedia.' });
+    }
+    const row = await database.getPromoNumbersBySlug(request.params.slug);
+    if (!row) return reply.code(404).send({ error: 'Not found' });
+    return reply
+      .header('cache-control', 'public, max-age=60')
+      .send({ company: row.slug, numbers: promoNumbersLib.publicPromoNumbers(row.promoNumbers), updatedAt: row.updatedAt });
+  });
+
   app.post('/public/ebook-lead', {
     schema: {
       body: {
@@ -7592,11 +7612,18 @@ ${thread || '(belum ada)'}${hubContext}`,
         // Whether this company's chatbot may look up Agnive Hub listings (9d).
         hubToolsEnabled: { type: 'boolean' },
         knowledgeClient: { type: 'string', pattern: '^[a-z0-9-]{1,60}$' },
+        // Nomor WhatsApp yang dipromosikan per bahasa; divalidasi di bawah (src/promo-numbers.js).
+        promoNumbers: { type: 'object' },
       } },
     },
   }, async (request, reply) => {
     if (!database.status().connected) {
       return reply.code(503).send({ error: 'Konsol platform butuh PostgreSQL.' });
+    }
+    if (request.body.promoNumbers !== undefined) {
+      const parsed = promoNumbersLib.normalizePromoNumbers(request.body.promoNumbers);
+      if (parsed.error) return reply.code(400).send({ error: parsed.error });
+      request.body.promoNumbers = parsed.value;
     }
     if (request.body.knowledgeClient !== undefined && !knowledgePacks().includes(request.body.knowledgeClient)) {
       return reply.code(400).send({ error: 'Pack knowledge itu tidak ada.' });
@@ -7616,8 +7643,9 @@ ${thread || '(belum ada)'}${hubContext}`,
     // patch akan mengisi jejak audit dengan "nilai ini diset ke nilai yang sama",
     // dan perubahan yang sesungguhnya jadi tenggelam di antaranya.
     const changes = {};
+    const comparable = (value) => (value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value ?? ''));
     for (const key of Object.keys(request.body)) {
-      if (String(before.company[key] ?? '') !== String(detail.company[key] ?? '')) {
+      if (comparable(before.company[key]) !== comparable(detail.company[key])) {
         changes[key] = { dari: before.company[key] ?? null, ke: detail.company[key] ?? null };
       }
     }

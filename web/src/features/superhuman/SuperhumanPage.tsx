@@ -81,6 +81,8 @@ type CompanyDetail = {
     timezone: string;
     knowledgeClient: string;
     inbound30d: number;
+    /** Nomor WhatsApp yang dipromosikan per bahasa; urutan = prioritas. */
+    promoNumbers?: Record<string, { number: string; label: string }[]>;
   };
   members: {
     id: string;
@@ -743,6 +745,7 @@ function CompanyDetailView({ companyId, onBack }: { companyId: string; onBack: (
       ) : null}
 
       <SubscriptionForm detail={detail} onSaved={setDetail} />
+      <PromoNumbersCard detail={detail} onSaved={setDetail} />
       <CreditCard companyId={company.id} />
       <MembersCard members={detail.members} />
       <ConnectionsCard connections={detail.connections} />
@@ -869,6 +872,180 @@ function SubscriptionForm({
         <div className="flex items-center gap-3">
           <Button type="submit" size="sm" disabled={saving}>
             {saving ? 'Menyimpan…' : 'Simpan perubahan'}
+          </Button>
+          {message ? (
+            <span role="status" className={cn('font-mono text-[11px] font-semibold', failed ? 'text-danger' : 'text-green-dark')}>
+              {message}
+            </span>
+          ) : null}
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+type PromoRow = { number: string; label: string };
+type PromoLang = { lang: string; rows: PromoRow[] };
+
+const PROMO_MAX_NUMBERS = 5;
+
+function promoToState(value: CompanyDetail['company']['promoNumbers']): PromoLang[] {
+  return Object.entries(value || {}).map(([lang, rows]) => ({
+    lang,
+    rows: rows.map((row) => ({ number: row.number, label: row.label || '' })),
+  }));
+}
+
+/**
+ * Nomor WhatsApp yang dipromosikan situs company ini, per bahasa. Urutan nomor
+ * = prioritas: situs memakai yang paling atas, jadi menggeser nomor yang sedang
+ * bermasalah (mis. diblokir) ke bawah cukup dengan tombol ↑ ↓, tanpa deploy.
+ */
+function PromoNumbersCard({ detail, onSaved }: { detail: CompanyDetail; onSaved: (next: CompanyDetail) => void }) {
+  const { company } = detail;
+  const [langs, setLangs] = useState<PromoLang[]>(() => promoToState(company.promoNumbers));
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  function touch() {
+    setMessage('');
+    setFailed(false);
+  }
+  const updateLang = (index: number, patch: Partial<PromoLang>) => {
+    touch();
+    setLangs((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  };
+  const updateRow = (li: number, ri: number, patch: Partial<PromoRow>) => {
+    const rows = langs[li].rows.map((row, i) => (i === ri ? { ...row, ...patch } : row));
+    updateLang(li, { rows });
+  };
+  const moveRow = (li: number, ri: number, delta: number) => {
+    const rows = [...langs[li].rows];
+    const target = ri + delta;
+    if (target < 0 || target >= rows.length) return;
+    [rows[ri], rows[target]] = [rows[target], rows[ri]];
+    updateLang(li, { rows });
+  };
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    touch();
+    try {
+      const promoNumbers: Record<string, PromoRow[]> = {};
+      for (const item of langs) {
+        const lang = item.lang.trim().toLowerCase();
+        const rows = item.rows.filter((row) => row.number.trim() !== '');
+        if (!lang && !rows.length) continue;
+        if (lang in promoNumbers) throw new Error(`Bahasa "${lang}" tertulis dua kali.`);
+        promoNumbers[lang] = rows.map((row) => ({ number: row.number.trim(), label: row.label.trim() }));
+      }
+      const next = await api<CompanyDetail>(`/v1/superhuman/companies/${company.id}`, {
+        method: 'PATCH',
+        body: { promoNumbers },
+      });
+      applyCurrency(next.currency);
+      onSaved(next);
+      setLangs(promoToState(next.company.promoNumbers));
+      setMessage('Tersimpan ✓ Situs membaca perubahan ini dalam beberapa menit.');
+    } catch (caught) {
+      setFailed(true);
+      setMessage(messageFromError(caught, 'Gagal menyimpan.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card
+      eyebrow="NOMOR WHATSAPP PROMOSI"
+      title="Nomor yang dipromosikan situs"
+      description={`Per bahasa, nomor paling atas yang dipakai situs; nomor di bawahnya cadangan. Kode "id" dan "en" untuk bahasa situs, "default" untuk bahasa lain tanpa entri sendiri. Tulis format internasional tanpa 0 di depan (mis. 639558224733). Kosong semua = situs memakai nomor bawaan kodenya. Ini nomor yang dilihat pengunjung, bukan koneksi WhatsApp Agnee. Tercatat di jejak audit.`}
+    >
+      <form onSubmit={submit} className="grid gap-4">
+        {langs.length === 0 ? (
+          <p className="m-0 text-[13px] text-muted">Belum diatur: situs memakai nomor bawaan kodenya.</p>
+        ) : null}
+        {langs.map((item, li) => (
+          <fieldset key={li} className="grid gap-2 rounded-panel border border-border p-4">
+            <div className="flex items-end gap-3">
+              <label className="grid gap-1.5 text-[13px] font-semibold">
+                <span>Bahasa</span>
+                <Input
+                  value={item.lang}
+                  list="promo-lang-suggestions"
+                  maxLength={7}
+                  placeholder="id"
+                  onChange={(event) => updateLang(li, { lang: event.target.value })}
+                  className="w-28 py-2.5"
+                />
+              </label>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => { touch(); setLangs((current) => current.filter((_, i) => i !== li)); }}
+              >
+                Hapus bahasa
+              </Button>
+            </div>
+            {item.rows.map((row, ri) => (
+              <div key={ri} className="flex flex-wrap items-center gap-2">
+                <span className="w-5 font-mono text-[11px] text-muted">{ri + 1}.</span>
+                <Input
+                  aria-label={`Nomor ${ri + 1} bahasa ${item.lang || 'baru'}`}
+                  value={row.number}
+                  inputMode="tel"
+                  placeholder="639558224733"
+                  onChange={(event) => updateRow(li, ri, { number: event.target.value })}
+                  className="w-52 py-2.5"
+                />
+                <Input
+                  aria-label={`Label nomor ${ri + 1} bahasa ${item.lang || 'baru'}`}
+                  value={row.label}
+                  maxLength={40}
+                  placeholder="Label internal (mis. Rosa Filipina)"
+                  onChange={(event) => updateRow(li, ri, { label: event.target.value })}
+                  className="w-64 py-2.5"
+                />
+                <Button variant="outline" size="icon" aria-label="Naikkan prioritas" disabled={ri === 0} onClick={() => moveRow(li, ri, -1)}>↑</Button>
+                <Button variant="outline" size="icon" aria-label="Turunkan prioritas" disabled={ri === item.rows.length - 1} onClick={() => moveRow(li, ri, 1)}>↓</Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => updateLang(li, { rows: item.rows.filter((_, i) => i !== ri) })}
+                >
+                  Hapus
+                </Button>
+              </div>
+            ))}
+            <div>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={item.rows.length >= PROMO_MAX_NUMBERS}
+                onClick={() => updateLang(li, { rows: [...item.rows, { number: '', label: '' }] })}
+              >
+                + Tambah nomor
+              </Button>
+            </div>
+          </fieldset>
+        ))}
+        <datalist id="promo-lang-suggestions">
+          <option value="id" />
+          <option value="en" />
+          <option value="default" />
+        </datalist>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => { touch(); setLangs((current) => [...current, { lang: '', rows: [{ number: '', label: '' }] }]); }}
+          >
+            + Tambah bahasa
+          </Button>
+          <Button type="submit" size="sm" disabled={saving}>
+            {saving ? 'Menyimpan…' : 'Simpan nomor promosi'}
           </Button>
           {message ? (
             <span role="status" className={cn('font-mono text-[11px] font-semibold', failed ? 'text-danger' : 'text-green-dark')}>

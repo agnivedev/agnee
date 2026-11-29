@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- **Nomor WhatsApp promosi per bahasa, diedit di /superhuman (migrasi 113).** Kolom `companies.promo_numbers`
+  (JSONB: bahasa → daftar nomor berurutan prioritas, kunci `default` untuk bahasa lain). Kartu baru
+  "Nomor WhatsApp promosi" di detail company: banyak bahasa, banyak nomor, urutan ↑ ↓, validasi format
+  internasional (8-15 angka, tanpa 0 di depan), tercatat di jejak audit (`platform.company.updated`).
+  Situs membaca lewat `GET /v1/public/promo-numbers/:slug` (publik, hanya angka, cache 60 dtk). Rancangan:
+  `docs/RANCANGAN-NOMOR-PROMOSI.md`. Sisi WordPress menyusul di branch bullbabe terpisah.
+
 - **Bull Babe: Rosa mengajukan Connect account dari chat (alat `ajukan_connect`, migrasi 112).** Member
   yang mengirim email login broker dan nomor akun trading di WhatsApp bisa diajukan ke Connect account
   tanpa membuka app. Dua langkah yang ditegakkan di kode: preview (tanpa menulis apa pun, ringkasan

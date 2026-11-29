@@ -3039,7 +3039,8 @@ class Database {
         c.max_whatsapp       AS "maxWhatsapp",
         c.knowledge_client   AS "knowledgeClient",
         c.hub_tools_enabled  AS "hubToolsEnabled",
-        c.credit_mode        AS "creditMode",
+        c.promo_numbers      AS "promoNumbers",
+        c.credit_mode       AS "creditMode",
         c.credit_plan_balance::float8  AS "creditPlanBalance",
         c.credit_topup_balance::float8 AS "creditTopupBalance",
         c.credit_period_end  AS "creditPeriodEnd",
@@ -3131,6 +3132,10 @@ class Database {
     if (patch.maxWhatsapp !== undefined) set('max_whatsapp', patch.maxWhatsapp);
     if (patch.hubToolsEnabled !== undefined) set('hub_tools_enabled', patch.hubToolsEnabled);
     if (patch.knowledgeClient !== undefined) set('knowledge_client', patch.knowledgeClient);
+    if (patch.promoNumbers !== undefined) {
+      fields.push(`promo_numbers = $${i++}::jsonb`);
+      values.push(JSON.stringify(patch.promoNumbers));
+    }
     if (!fields.length) return this.getPlatformCompany(companyId);
 
     fields.push('updated_at = NOW()');
@@ -3141,6 +3146,17 @@ class Database {
     );
     if (!result.rowCount) return null;
     return this.getPlatformCompany(companyId);
+  }
+
+  /** Nomor promosi tersimpan sebuah company menurut slug; null bila slug tak ada. Dipakai endpoint publik. */
+  async getPromoNumbersBySlug(slug) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(
+      `SELECT slug, promo_numbers AS "promoNumbers", updated_at AS "updatedAt"
+       FROM companies WHERE LOWER(slug) = LOWER($1) AND status = 'active'`,
+      [String(slug)],
+    );
+    return result.rows[0] || null;
   }
 
   async getPlaybook(companyId) {

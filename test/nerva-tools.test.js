@@ -219,6 +219,55 @@ test('REPORT_NAME: laporan toko, region, dan nasional dengan 16 hex; lainnya dit
   }
 });
 
+// ---- tautan app NERVA di jawaban -------------------------------------------
+
+const APP = 'https://agnive.co/nerva/retail/?level=store&id=senayan&period=7d#sales';
+const APP_LINE = `Lihat di app NERVA: Penjualan Toko Senayan: ${APP}`;
+const PDF_LINK = 'https://app.agnee.agnive.co/nerva/reports/laporan-toko-senayan-2026-11-18-0123456789abcdef.pdf';
+
+test('panduan tautan app: satu appUrl dari hasil alat, persis, tanpa tautan lain; hanya untuk chat NERVA', () => {
+  const { cfg } = netFetch();
+  const co = { companyConfig: { slug: 'beweix-digital' } };
+  const guides = [
+    nerva.forChat({ ...cfg, allowedChats: ['6289000000009'] }, { ...co, chatId: '6289000000009@c.us' }).guide,
+    nerva.forChat(cfg, { ...co, chatId: '6281200000003@c.us' }).guide,
+    nerva.forChat(cfg, { ...co, chatId: '6281100000001@c.us' }).guide,
+  ];
+  for (const guide of guides) {
+    assert.match(guide, /## Tautan app NERVA/);
+    assert.match(guide, /tepat satu tautan app: appUrl dari hasil alat yang paling cocok dengan pertanyaan, di baris sendiri/);
+    assert.match(guide, /Jangan mengarang, mengubah, memendekkan/);
+    assert.match(guide, /sudah memuat tautan app, jangan tulis dua kali/);
+    assert.match(guide, /Jangan tambahkan tautan lain/);
+    assert.equal(guide.match(/## Tautan app NERVA/g).length, 1, 'sekali saja walau alat toko dan jaringan sama-sama ada');
+  }
+  assert.equal(nerva.forChat(cfg, { ...co, chatId: '6289999999999@c.us' }).guide, '');
+});
+
+test('appUrl dan appLabel dari NERVA sampai ke model tanpa diubah, juga setelah scope dikunci', async () => {
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ summary: 'Penjualan (data dummy).', appUrl: APP, appLabel: 'Lihat di app NERVA: Penjualan Toko Senayan' }) });
+  const { cfg } = netFetch();
+  const tools = byName(nerva.networkToolSpecs(cfg, { level: 'store', id: 'senayan' }, fetchImpl, () => []));
+  const res = await tools.nerva_sales_mapping.run({ level: 'national', period: '7d' });
+  assert.equal(res.appUrl, APP);
+  assert.equal(res.appLabel, 'Lihat di app NERVA: Penjualan Toko Senayan');
+  assert.match(res.scopeNote, /toko senayan/);
+});
+
+test('limitLinks: tautan app (dan tautan PDF laporan) lolos utuh; tautan ketiga yang dibuang', () => {
+  const { limitLinks, MAX_LINKS_PER_REPLY } = require('../src/reply-style');
+  assert.equal(MAX_LINKS_PER_REPLY, 2);
+  const answer = `Omzet Toko Senayan 7 hari Rp1,2 M (data dummy), naik 4% dari minggu lalu.\n\n${APP_LINE}`;
+  assert.deepEqual(limitLinks(answer), { text: answer, dropped: 0 });
+  const report = `Laporan Toko Senayan hari ini (data dummy):\n- 3 kasus terbuka\nPDF: ${PDF_LINK}\n${APP_LINE.replace('Penjualan', 'Ringkasan')}`;
+  assert.deepEqual(limitLinks(report), { text: report, dropped: 0 });
+  const extra = `${report}\n\nInfo lain:\nhttps://example.com/promo`;
+  const cut = limitLinks(extra);
+  assert.equal(cut.dropped, 1);
+  assert.ok(cut.text.includes(PDF_LINK) && cut.text.includes(APP), cut.text);
+  assert.ok(!cut.text.includes('example.com') && !cut.text.includes('Info lain'));
+});
+
 // ---- media NERVA: outbox per giliran dan pengiriman ---------------------------
 
 const JPG = { id: 'case-AL-1043.jpg', kind: 'image', mimetype: 'image/jpeg', sizeKb: 80, caption: 'Foto ilustrasi AL-1043 (data dummy, bukan rekaman CCTV)' };

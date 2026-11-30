@@ -3,9 +3,11 @@
 /**
  * Nomor WhatsApp yang dipromosikan sebuah company, per bahasa.
  *
- * Bentuk tersimpan: { id: [{ number, label }], en: [...], default: [...] }.
- * Urutan array = prioritas (yang pertama dipakai situs). "default" melayani
- * bahasa yang tidak punya entri sendiri. Objek kosong = tidak diatur.
+ * Bentuk tersimpan: { id: [{ number, label, active }], en: [...], default: [...] }.
+ * Urutan array = prioritas (nomor aktif pertama dipakai situs). "default" melayani
+ * bahasa yang tidak punya nomor aktif sendiri. Objek kosong = tidak diatur.
+ * `active` false = nomor disimpan dan tampil di konsol, tapi tidak keluar ke
+ * publik. Data lama tanpa `active` dianggap aktif.
  *
  * Nomor di sini dipajang di situs publik, jadi bukan rahasia; yang dijaga
  * hanya format, supaya salah ketik tidak mengirim pengunjung ke nomor orang lain.
@@ -60,23 +62,36 @@ function normalizePromoNumbers(input) {
       seen.add(number);
       const label = entry && typeof entry === 'object' ? String(entry.label ?? '').trim() : '';
       if (label.length > MAX_LABEL) return { error: `Label nomor ${number} maksimal ${MAX_LABEL} karakter.` };
-      list.push({ number, label });
+      const rawActive = entry && typeof entry === 'object' ? entry.active : undefined;
+      if (rawActive !== undefined && rawActive !== null && typeof rawActive !== 'boolean') {
+        return { error: `Status aktif nomor ${number} harus true atau false.` };
+      }
+      list.push({ number, label, active: rawActive !== false });
     }
     value[lang] = list;
   }
   return { value };
 }
 
-/** Bentuk publik: hanya angka, urut prioritas. Label internal tidak ikut. */
+/** Nomor dianggap aktif kecuali `active` tegas false (data sebelum saklar ada tidak punya field ini). */
+function isActivePromoNumber(item) {
+  return Boolean(item) && item.active !== false;
+}
+
+/**
+ * Bentuk publik: hanya angka nomor aktif, urut prioritas. Label dan status tidak
+ * ikut. Bahasa tanpa nomor aktif tidak ditulis, supaya situs jatuh ke "default".
+ */
 function publicPromoNumbers(stored) {
   const out = {};
   for (const [lang, list] of Object.entries(stored && typeof stored === 'object' ? stored : {})) {
-    if (!Array.isArray(list) || !list.length) continue;
-    out[lang] = list.map((item) => item.number).filter(Boolean);
+    if (!Array.isArray(list)) continue;
+    const numbers = list.filter(isActivePromoNumber).map((item) => item.number).filter(Boolean);
+    if (numbers.length) out[lang] = numbers;
   }
   return out;
 }
 
 module.exports = {
-  normalizePromoNumbers, normalizePhoneDigits, publicPromoNumbers, MAX_LANGUAGES, MAX_NUMBERS_PER_LANGUAGE,
+  normalizePromoNumbers, normalizePhoneDigits, publicPromoNumbers, isActivePromoNumber, MAX_LANGUAGES, MAX_NUMBERS_PER_LANGUAGE,
 };

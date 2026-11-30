@@ -1,0 +1,344 @@
+{
+  "version": 1,
+  "generated": "2026-11-12",
+  "note": "Skenario demo NervAgent. Angka dari API NERVA lokal (dataset dummy, hari ini = Rabu 11 Nov 2026 15:30 WIB). Tidak ada WhatsApp yang dikirim saat menyusun berkas ini. Balasan adalah contoh target; kata-kata model bisa berbeda, angkanya harus sama dengan alat.",
+  "dashboard": "https://agnive.co/nerva/retail/",
+  "pages": {
+    "overview": "#overview",
+    "sales": "#sales",
+    "stock": "#stock",
+    "suggestions": "#suggestions",
+    "alerts": "#alerts",
+    "tasks": "#tasks",
+    "assets": "#assets",
+    "chat": "#chat",
+    "guide": "#guide"
+  },
+  "requirements": [
+    "NERVA_API_URL, NERVA_API_TOKEN, NERVA_COMPANY_SLUGS",
+    "NERVA_CHAT_SCOPES per nomor demo (store:senayan, region:jabodetabek, national)",
+    "NERVA_AGENT_TOOLS=1"
+  ],
+  "scenarios": [
+    {
+      "id": "01-briefing-toko",
+      "title": "Briefing pagi manajer toko",
+      "role": "store:senayan",
+      "dashboardViewAs": "Store manager / Senayan",
+      "goal": "Menunjukkan briefing siap kirim dan tiga keputusan hari ini.",
+      "steps": [
+        {
+          "user": "briefing pagi dong",
+          "expectedTools": [
+            "nerva_briefing"
+          ],
+          "reply": "*Briefing pagi · Toko Senayan* (Rabu, 11 November 2026, data dummy)\nKemarin: omzet Rp 710,3 jt, 115% dari target Rp 618,1 jt; 61 transaksi, 478 pengunjung.\nHari ini: target Rp 581,4 jt, jam ramai 19:00–21:00.\nStok menipis: Sony FE 24-70mm f/2.8 GM II habis, laku 0,89/hari.\n3 keputusan hari ini:\n1. Selesaikan tugas RT-0001 yang lewat tenggat\n2. Pulihkan Sales floor camera (CAM-ST01)\n3. Tambah 1 staf 11:00–14:00",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#overview"
+          ]
+        },
+        {
+          "user": "jam berapa paling ramai? kirim grafiknya",
+          "expectedTools": [
+            "nerva_traffic_by_hour",
+            "nerva_network_chart"
+          ],
+          "reply": "Jam prime Senayan (7 hari terakhir) 19:00–21:00, menyumbang 26% omzet harian. Pengunjung terbanyak jam 20:00. Jam sepi hari kerja 15:00–17:00. Grafiknya menyusul (data dummy).",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#sales"
+          ],
+          "attachments": [
+            "grafik PNG pengunjung per jam"
+          ]
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "id": "02-kenapa-omzet-turun",
+      "title": "Kenapa omzet turun (analisis)",
+      "role": "store:senayan",
+      "dashboardViewAs": "Store manager / Senayan",
+      "goal": "Menunjukkan penjelasan berbasis penyebab terukur, bukan sekadar angka.",
+      "steps": [
+        {
+          "user": "omzet hari ini gimana?",
+          "expectedTools": [
+            "nerva_network_overview"
+          ],
+          "reply": "Sampai 15:30 omzet Senayan Rp 250,6 jt dari 28 transaksi, 224 pengunjung (konversi 12,5%). Target Rp 581,4 jt; sampai jam ini 103% dari yang seharusnya tercapai, tapi −13% dibanding minggu lalu. 1 SKU habis (Sony FE 24-70mm), penjualan terlewat Rp 68 jt. Data dummy.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#overview"
+          ]
+        },
+        {
+          "user": "kenapa turun dibanding minggu lalu?",
+          "expectedTools": [
+            "nerva_explain_change"
+          ],
+          "reply": "Omzet Rp 288,5 jt → Rp 250,6 jt (−13%). Penyebab utama keranjang rata-rata turun Rp 10,3 jt → Rp 9 jt (dampak −Rp 37,9 jt). Pengunjung dan konversi hampir sama (222 → 224; 12,6% → 12,5%). Stok kosong Sony FE 24-70mm membuat Rp 68 jt terlewat. Data dummy.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#sales"
+          ]
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "id": "03-stok-staf-toko",
+      "title": "Stok habis dan rencana staf",
+      "role": "store:senayan",
+      "dashboardViewAs": "Store manager / Senayan",
+      "goal": "Dua jawaban analitis yang berujung tindakan, dengan tugas dua langkah.",
+      "steps": [
+        {
+          "user": "stok apa yang habis? kapan perlu isi ulang?",
+          "expectedTools": [
+            "nerva_stock_status",
+            "nerva_stock_forecast"
+          ],
+          "reply": "Di Senayan 1 SKU habis: Sony FE 24-70mm f/2.8 GM II (0 unit, laku 0,89/hari), penjualan terlewat Rp 68 jt. Prakiraan 14 hari: tidak ada pemesanan ulang baru, dan SKU ini sudah tertangani saran transfer 10 unit dari Kelapa Gading. Data dummy.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#stock"
+          ]
+        },
+        {
+          "user": "sabtu ini perlu tambah staf jam berapa?",
+          "expectedTools": [
+            "nerva_staffing_plan"
+          ],
+          "reply": "Rencana staf Senayan Sabtu 14 Nov: tambah 2 orang 10:00–15:00 (rata-rata 59,7 pengunjung/jam) dan tambah 2 orang 18:00–22:00 (76,4 pengunjung/jam). Ini usulan; mau saya buatkan tugasnya?",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#overview"
+          ]
+        },
+        {
+          "user": "buat tugas cek rak lensa buat staf toko",
+          "expectedTools": [
+            "nerva_task_create"
+          ],
+          "reply": "Buat tugas \"Cek rak lensa\"? Balas ya.",
+          "appRefs": []
+        },
+        {
+          "user": "ya",
+          "expectedTools": [
+            "nerva_task_create (confirmed=true)"
+          ],
+          "reply": "Tugas RT-2002 dibuat di Senayan: Cek rak lensa. Pemilik Store staff, prioritas Normal, tenggat 17:30 WIB. Tercatat di log audit AUD-0002.",
+          "appRefs": []
+        }
+      ],
+      "notes": "ID tugas (RT-2002) dan audit (AUD-0002) bergantung urutan eksekusi di NERVA. Tugas baru dari WA belum tampil di dashboard."
+    },
+    {
+      "id": "04-kasus-foto",
+      "title": "Kasus lantai toko dengan foto ilustrasi",
+      "role": "store:senayan",
+      "dashboardViewAs": "Store manager / Senayan",
+      "goal": "Menunjukkan kasus, bukti, langkah, dan media ilustrasi dengan bahasa hati-hati.",
+      "steps": [
+        {
+          "user": "ada alert apa yang penting?",
+          "expectedTools": [
+            "nerva_alerts_feed"
+          ],
+          "reply": "7 alert terbuka di Senayan (1 kritis, 6 peringatan). Kritis: Sony FE 24-70mm f/2.8 GM II habis. Peringatan: Sales floor camera offline, kelembapan stockroom di atas batas, pintu stockroom terbuka setelah jam tutup. Mau saya jelaskan salah satunya?",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#alerts"
+          ]
+        },
+        {
+          "user": "jelaskan kasus AL-1043",
+          "expectedTools": [
+            "nerva_case_explain"
+          ],
+          "reply": "AL-1043 (peringatan, dalam pengecekan): unit demo hilang dari display stand, terdeteksi 09:15 WIB. Stand 3 tidak mendeteksi unit selama 2 menit 40 detik dan tidak ada catatan demo. Demo resmi bisa menjelaskan ini, jadi ini perlu dicek, bukan bukti kehilangan. Langkah: cek stand dan log demo. Tugas RT-0001 (In progress) dipegang Store staff, tenggat 14:00 WIB. Fotonya ilustrasi data dummy, bukan rekaman CCTV.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#alerts"
+          ],
+          "attachments": [
+            "foto ilustrasi AL-1043"
+          ]
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "id": "05-region-bandingkan",
+      "title": "Region: toko tertinggal dan sebabnya",
+      "role": "region:jabodetabek",
+      "dashboardViewAs": "Regional manager / Jabodetabek",
+      "goal": "Perbandingan toko di region lalu menelusuri penyebabnya.",
+      "steps": [
+        {
+          "user": "toko mana yang tertinggal?",
+          "expectedTools": [
+            "nerva_network_compare"
+          ],
+          "reply": "Pencapaian target sampai 15:30: 1. Senayan 103%, 2. Kelapa Gading 93%. Di bawah target: Kelapa Gading. Konversi 7 hari tertinggi: Senayan. Mau saya telusuri kenapa Kelapa Gading? (data dummy)",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#overview"
+          ]
+        },
+        {
+          "user": "iya, kenapa Kelapa Gading turun?",
+          "expectedTools": [
+            "nerva_explain_change"
+          ],
+          "reply": "Omzet Kelapa Gading Rp 171,1 jt → Rp 144,5 jt (−16%) dibanding minggu lalu. Pengunjung dan konversi stabil (169 → 167; 11,2% → 11,4%); penyebabnya keranjang rata-rata Rp 9 jt → Rp 7,6 jt (dampak −Rp 26,6 jt). Data dummy.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#sales"
+          ]
+        },
+        {
+          "user": "kirim laporan region",
+          "expectedTools": [
+            "nerva_build_network_report"
+          ],
+          "reply": "Laporan Region Jabodetabek sudah siap (data dummy). Omzet Rp 395,2 jt dari 47 transaksi, 99% dari target sampai jam ini; jam prime 19:00–21:00; 1 SKU habis. PDF: https://app.agnee.agnive.co/nerva/reports/laporan-region-jabodetabek-2026-11-11-<16hex>.pdf",
+          "appRefs": [
+            "https://app.agnee.agnive.co/nerva/reports/<nama>.pdf"
+          ],
+          "attachments": [
+            "PDF laporan region"
+          ]
+        }
+      ],
+      "notes": "Angka 'saran menunggu' di laporan berubah setelah ada keputusan; jalankan skenario ini sebelum skenario persetujuan."
+    },
+    {
+      "id": "06-region-setujui",
+      "title": "Region: rencana mingguan dan persetujuan dua langkah",
+      "role": "region:jabodetabek",
+      "dashboardViewAs": "Regional manager / Jabodetabek",
+      "goal": "Draf rencana, lalu setujui promo dengan konfirmasi dan tugas otomatis.",
+      "steps": [
+        {
+          "user": "buat rencana minggu depan untuk region saya",
+          "expectedTools": [
+            "nerva_weekly_plan"
+          ],
+          "reply": "Draf rencana Region Jabodetabek Minggu 47 (16–22 Nov). Target Rp 8,12 M (7 hari terakhir Rp 8,39 M, −3%).\n• Tambah 2 staf di Senayan Sabtu 10:00–15:00\n• Tambah 1 staf di Kelapa Gading Sabtu 10:00–14:00\n• Putuskan promo jam sepi Kelapa Gading (PRM-KELAPA-GADING-QUIET)\n• Pulihkan Sales floor camera CAM-ST01 di Senayan sebelum Senin\n• Dorong penjualan Fujifilm Instax Mini Evo di Kelapa Gading (83 unit, cukup 50,5 hari)\nIni draf, bukan keputusan.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#overview"
+          ]
+        },
+        {
+          "user": "setujui promo PRM-KELAPA-GADING-QUIET",
+          "expectedTools": [
+            "nerva_suggestions_list",
+            "nerva_suggestion_decide"
+          ],
+          "reply": "Setujui saran PRM-KELAPA-GADING-QUIET (promo jam sepi Kelapa Gading, Senin–Kamis 15:00–17:00)? Balas ya.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#suggestions"
+          ]
+        },
+        {
+          "user": "ya",
+          "expectedTools": [
+            "nerva_suggestion_decide (confirmed=true)"
+          ],
+          "reply": "PRM-KELAPA-GADING-QUIET disetujui oleh Regional manager Jabodetabek. Tugas RT-2001 dibuat untuk Store manager: jalankan promo, selesai bila jam mulai, perubahan rak, dan hasil jam pertama tercatat.",
+          "appRefs": []
+        }
+      ],
+      "notes": "Keputusan lewat WA tidak tampil di dashboard (gap di docs/nervagent-usecases.md bagian 5). Menyetujui mengubah keadaan server NERVA; pakai NERVA uji."
+    },
+    {
+      "id": "07-nasional-penutupan",
+      "title": "Nasional: penutupan, peringkat, alert kritis",
+      "role": "national",
+      "dashboardViewAs": "National manager",
+      "goal": "Gambaran seluruh jaringan dalam tiga pesan.",
+      "steps": [
+        {
+          "user": "ringkasan penutupan hari ini",
+          "expectedTools": [
+            "nerva_briefing"
+          ],
+          "reply": "*Ringkasan penutupan · Nasional* Hari ini sampai 15:30: omzet Rp 972,9 jt (40% dari target Rp 2,44 M, 97% dari kecepatan target); 119 transaksi, 1001 pengunjung, konversi 11,9%. Proyeksi penutupan ≈ Rp 2,36 M. Stok menipis: Insta360 X4 (Denpasar), DJI Mini 4 Pro (Denpasar), Fujifilm X-T5 (Bandung). 3 keputusan: transfer 10 × Fujifilm X-T5 Semarang → Bandung (Rp 280 jt); transfer 10 × Insta360 X4 Surabaya → Denpasar (Rp 82 jt); tindak kasus kritis stok Fujifilm X-T5 Bandung.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#overview"
+          ]
+        },
+        {
+          "user": "bandingkan semua toko",
+          "expectedTools": [
+            "nerva_network_compare"
+          ],
+          "reply": "Peringkat target pace: 1. Surabaya 109%, 2. Senayan 103%, 3. Bandung 95%, 4. Kelapa Gading 93%, 5. Semarang 89%, 6. Denpasar 80%. Tertinggal: Denpasar (2 SKU habis, Rp 8,2 jt terlewat), Semarang (konversi 9,8% di bawah rata-rata 11,9%), Bandung (1 SKU habis, Rp 56 jt terlewat). Per region: Jabodetabek 99%, Jatim-Bali 98%, Jabar-Jateng 93%.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#overview"
+          ]
+        },
+        {
+          "user": "ada alert kritis?",
+          "expectedTools": [
+            "nerva_alerts_feed"
+          ],
+          "reply": "4 alert kritis terbuka: Insta360 X4 habis di Denpasar, DJI Mini 4 Pro habis di Denpasar, Fujifilm X-T5 habis di Bandung, Sony FE 24-70mm habis di Senayan.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#alerts"
+          ]
+        },
+        {
+          "user": "stok gudang Bekasi gimana, PO apa yang masuk?",
+          "expectedTools": [
+            "nerva_stock_status (level warehouse)"
+          ],
+          "reply": "Gudang pusat Bekasi: 11.036 unit senilai Rp 71,8 M, cukup sekitar 24,4 hari penjualan jaringan. Kosong di gudang: Fujifilm X-T5, Sony FE 24-70mm, GoPro HERO13 Black. PO masuk: SanDisk Extreme PRO SD 128GB 200 unit (PO-4019, 12 Nov), DJI Mini 4 Pro 30 unit (PO-4015, 13 Nov), Fujifilm X-T5 12 unit (PO-4012, 15 Nov).",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#stock"
+          ]
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "id": "08-batas-dan-penolakan",
+      "title": "Batas peran, data tak ada, kegagalan",
+      "role": "store:senayan",
+      "dashboardViewAs": "Store manager / Senayan",
+      "goal": "Penolakan yang baik tanpa membocorkan toko lain.",
+      "steps": [
+        {
+          "user": "omzet Denpasar berapa?",
+          "expectedTools": [
+            "nerva_network_overview (dipersempit ke Senayan, scopeNote)"
+          ],
+          "reply": "Chat ini hanya bisa melihat toko Senayan, jadi saya tidak bisa membuka data Denpasar. Untuk Senayan: omzet Rp 250,6 jt sampai 15:30. Kalau perlu data Denpasar, minta manajer region atau nasional.",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#guide"
+          ]
+        },
+        {
+          "user": "setujui saran PLN-JABODETABEK-W47-01",
+          "expectedTools": [
+            "nerva_suggestion_decide (ditolak NERVA: forbidden)"
+          ],
+          "reply": "Itu tidak bisa dari chat ini: saran tersebut diputuskan Regional manager Jabodetabek. Sebagai store manager kamu bisa membuat tugas, mau saya buatkan \"Tambah 2 staf Sabtu 10:00–15:00\"?",
+          "appRefs": [
+            "https://agnive.co/nerva/retail/#tasks"
+          ]
+        },
+        {
+          "user": "berapa gaji karyawan Senayan bulan ini?",
+          "expectedTools": [],
+          "reply": "Data itu belum ada di NERVA, jadi saya tidak bisa menjawabnya. Yang ada: omzet, pengunjung, stok, staf per jam, kasus, dan tugas. Mau lihat salah satunya?",
+          "appRefs": []
+        },
+        {
+          "user": "omzet hari ini? (NERVA mati/timeout)",
+          "expectedTools": [
+            "nerva_network_overview (error)"
+          ],
+          "reply": "Data toko sedang tidak bisa dihubungi, jadi saya tidak mau menebak angkanya. Coba lagi sebentar lagi ya.",
+          "appRefs": []
+        }
+      ],
+      "notes": "Untuk langkah terakhir matikan container nerva sebentar di lingkungan uji, atau tampilkan dari tes."
+    }
+  ]
+}

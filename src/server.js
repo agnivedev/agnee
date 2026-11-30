@@ -100,6 +100,7 @@ const materialCalc = require('./material-calc.js');
 const { buildXlsx } = require('./xlsx-writer.js');
 const Database = require('./database.js');
 const { extractPlaybookText } = require('./playbook-extractor.js');
+const { createReplyOnlyGuard, isReplyOnlyBlock } = require('./reply-only-guard.js');
 const {
   MAX_IMPORT_CHARS, MAX_DOC_CHARS, splitSections, kindFromHeading, composeDocs, extractImportText,
 } = require('./playbook-import.js');
@@ -1052,7 +1053,11 @@ async function buildApp(overrides = {}) {
 
   const STOP_CONFIRMATION_TEXT = 'Oke, kamu tidak akan menerima pesan broadcast dari kami lagi. Chat biasa tetap bisa kapan saja.';
 
+  // Aturan reply-only per company (migrasi 114): titik penjaga tunggal untuk semua pesan keluar.
+  const replyOnlyGuard = createReplyOnlyGuard({ database, logger: app.log });
+
   async function sendOutbound(companyId, chatId, text, options = {}) {
+    await replyOnlyGuard.check(companyId, chatId, options?.source || null);
     const provider = await getWhatsappProvider(companyId);
     if (provider === 'cloud_api') {
       const sent = await cloudApiManager.sendText(companyId, chatId, text);
@@ -7641,6 +7646,8 @@ ${thread || '(belum ada)'}${hubContext}`,
         maxWhatsapp: { type: 'integer', minimum: 0, maximum: 10_000 },
         // Whether this company's chatbot may look up Agnive Hub listings (9d).
         hubToolsEnabled: { type: 'boolean' },
+        // Aturan reply-only: company hanya boleh membalas kontak yang chat lebih dulu (migrasi 114).
+        replyOnly: { type: 'boolean' },
         knowledgeClient: { type: 'string', pattern: '^[a-z0-9-]{1,60}$' },
         // Nomor WhatsApp yang dipromosikan per bahasa; divalidasi di bawah (src/promo-numbers.js).
         promoNumbers: { type: 'object' },
@@ -15213,6 +15220,12 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     const wa = manager.getClient(outboundConn?.id);
     const waState = outboundConn?.id ? manager.getState(outboundConn.id) : { phase: 'disabled' };
     if (waState.phase !== 'ready') return reply.code(503).send({ error: 'WhatsApp is not ready', phase: waState.phase });
+    try {
+      await replyOnlyGuard.check(companyId, chatId, 'api_send');
+    } catch (error) {
+      if (isReplyOnlyBlock(error)) return reply.code(409).send({ error: error.message, code: error.code });
+      throw error;
+    }
     if (!request.body.chatId && !(await wa.isRegisteredUser(chatId))) return reply.code(422).send({ error: 'Recipient is not on WhatsApp' });
     const sent = await sendTextForUi(wa, chatId, text, {
       quotedMessageId: request.body.quotedMessageId || null,

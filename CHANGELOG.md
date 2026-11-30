@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+- **Aturan per company "hanya balas jika customer chat dulu" (reply-only, migrasi 115).** Kolom
+  `companies.reply_only` (bawaan MATI untuk semua company). Saat nyala, SEMUA pesan keluar ke kontak yang
+  belum pernah mengirim satu pesan pun ke company itu diblokir di kode (`src/reply-only-guard.js`), bukan di
+  prompt: sambutan lead (`welcomeText`), sambutan per langkah funnel, pengingat, broadcast, follow-up,
+  `/v1/messages/send` dan MCP `send_whatsapp_message`. Penjaga ada di `sendOutbound` (satu pintu kirim,
+  WhatsApp Web dan Cloud API) dan di rute kirim langsung; tes regresi menjaga agar tidak ada jalur mentah
+  baru. "Pernah chat" = ada pesan masuk bukan-sistem di `inbound_messages` atau `cloud_messages`; id `@lid`
+  dan `@c.us` satu orang digabung lewat `lid_phone_map`. Grup dikecualikan. Gagal baca database = diblokir.
+  Pesan yang ditahan dicatat tanpa isi di tabel `outbound_blocks` (alasan `reply_only_blocked`, satu baris
+  per chat, `attempts` naik) dan di log sekali per chat dengan nomor disamarkan. Menyalakan:
+  `PATCH /v1/superhuman/companies/:id {"replyOnly": true}` (tercatat di jejak audit); toggle UI menyusul.
+  Tidak menyalakan apa pun sendiri.
+
 - **Laporan supervisor tidak lagi membakar model saat nomor WhatsApp terputus (migrasi 114).** Sebelumnya
   laporan yang gagal kirim disusun ulang tiap putaran sweeper (10 menit), termasuk ringkasan chat oleh
   model, lalu gagal di langkah kirim. Produksi: laporan Citilux tidak terkirim sejak 20 Nov (WhatsApp utama

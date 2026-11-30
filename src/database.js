@@ -3056,7 +3056,8 @@ class Database {
         c.knowledge_client   AS "knowledgeClient",
         c.hub_tools_enabled  AS "hubToolsEnabled",
         c.promo_numbers      AS "promoNumbers",
-        c.credit_mode       AS "creditMode",
+        c.reply_only         AS "replyOnly",
+        c.credit_mode        AS "creditMode",
         c.credit_plan_balance::float8  AS "creditPlanBalance",
         c.credit_topup_balance::float8 AS "creditTopupBalance",
         c.credit_period_end  AS "creditPeriodEnd",
@@ -3147,6 +3148,7 @@ class Database {
     if (patch.maxPlaybooks !== undefined) set('max_playbooks', patch.maxPlaybooks);
     if (patch.maxWhatsapp !== undefined) set('max_whatsapp', patch.maxWhatsapp);
     if (patch.hubToolsEnabled !== undefined) set('hub_tools_enabled', patch.hubToolsEnabled);
+    if (patch.replyOnly !== undefined) set('reply_only', patch.replyOnly);
     if (patch.knowledgeClient !== undefined) set('knowledge_client', patch.knowledgeClient);
     if (patch.promoNumbers !== undefined) {
       fields.push(`promo_numbers = $${i++}::jsonb`);
@@ -3173,6 +3175,66 @@ class Database {
       [String(slug)],
     );
     return result.rows[0] || null;
+  }
+
+  // ---- Reply-only (migrasi 115) --------------------------------------------
+
+  /** Apakah company ini hanya boleh membalas kontak yang chat lebih dulu? */
+  async getReplyOnly(companyId) {
+    if (!this.enabled) return false;
+    const result = await this.pool.query('SELECT reply_only FROM companies WHERE id = $1', [companyId]);
+    return result.rows[0]?.reply_only === true;
+  }
+
+  /**
+   * Apakah orang di balik chatId pernah mengirim pesan ke company ini?
+   * Satu orang bisa punya dua id (nomor@c.us dan id@lid): digabung lewat
+   * lid_phone_map, jadi chat @lid yang nomornya sudah dikenal ikut dihitung
+   * dan sebaliknya. Pesan sistem WhatsApp tidak dihitung. Grup tidak
+   * pernah sampai ke sini.
+   */
+  async hasContactChatted(companyId, chatId) {
+    if (!this.enabled) return false;
+    const idPart = String(chatId || '').split('@')[0];
+    if (!idPart) return false;
+    const result = await this.pool.query(`
+      WITH phones AS (
+        SELECT $2::text AS p
+        UNION SELECT regexp_replace(phone, '\\D', '', 'g') FROM lid_phone_map
+          WHERE company_id = $1 AND split_part(lid, '@', 1) = $2
+      ), ids AS (
+        SELECT p AS id FROM phones
+        UNION SELECT split_part(lid, '@', 1) FROM lid_phone_map
+          WHERE company_id = $1 AND regexp_replace(phone, '\\D', '', 'g') IN (SELECT p FROM phones)
+      )
+      SELECT (
+        EXISTS (
+          SELECT 1 FROM inbound_messages im
+          WHERE im.company_id = $1 AND split_part(im.chat_id, '@', 1) IN (SELECT id FROM ids)
+            AND im.chat_id NOT LIKE '%@g.us' AND ${notSystem('im')}
+        ) OR EXISTS (
+          SELECT 1 FROM cloud_messages cm
+          WHERE cm.company_id = $1 AND cm.from_me = FALSE
+            AND split_part(cm.chat_id, '@', 1) IN (SELECT id FROM ids)
+            AND ${notSystem('cm')}
+        )
+      ) AS chatted
+    `, [companyId, idPart]);
+    return result.rows[0]?.chatted === true;
+  }
+
+  /** Catat satu pesan yang diblokir. `first` true hanya pada percobaan pertama. */
+  async recordOutboundBlock(companyId, { chatId, source = null, reason = 'reply_only_blocked' }) {
+    if (!this.enabled) return { first: true };
+    const result = await this.pool.query(`
+      INSERT INTO outbound_blocks (company_id, chat_id, reason, source)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (company_id, chat_id, reason)
+      DO UPDATE SET attempts = outbound_blocks.attempts + 1, last_attempt_at = NOW(),
+                    source = COALESCE(EXCLUDED.source, outbound_blocks.source)
+      RETURNING (xmax = 0) AS first
+    `, [companyId, chatId, reason, source]);
+    return { first: result.rows[0]?.first === true };
   }
 
   async getPlaybook(companyId) {

@@ -81,8 +81,8 @@ type CompanyDetail = {
     timezone: string;
     knowledgeClient: string;
     inbound30d: number;
-    /** Nomor WhatsApp yang dipromosikan per bahasa; urutan = prioritas. */
-    promoNumbers?: Record<string, { number: string; label: string }[]>;
+    /** Nomor WhatsApp yang dipromosikan per bahasa; urutan = prioritas. active false = tidak dipajang. */
+    promoNumbers?: Record<string, { number: string; label: string; active?: boolean }[]>;
   };
   members: {
     id: string;
@@ -884,7 +884,7 @@ function SubscriptionForm({
   );
 }
 
-type PromoRow = { number: string; label: string };
+type PromoRow = { number: string; label: string; active: boolean };
 type PromoLang = { lang: string; rows: PromoRow[] };
 
 const PROMO_MAX_NUMBERS = 5;
@@ -892,7 +892,7 @@ const PROMO_MAX_NUMBERS = 5;
 function promoToState(value: CompanyDetail['company']['promoNumbers']): PromoLang[] {
   return Object.entries(value || {}).map(([lang, rows]) => ({
     lang,
-    rows: rows.map((row) => ({ number: row.number, label: row.label || '' })),
+    rows: rows.map((row) => ({ number: row.number, label: row.label || '', active: row.active !== false })),
   }));
 }
 
@@ -939,7 +939,7 @@ function PromoNumbersCard({ detail, onSaved }: { detail: CompanyDetail; onSaved:
         const rows = item.rows.filter((row) => row.number.trim() !== '');
         if (!lang && !rows.length) continue;
         if (lang in promoNumbers) throw new Error(`Bahasa "${lang}" tertulis dua kali.`);
-        promoNumbers[lang] = rows.map((row) => ({ number: row.number.trim(), label: row.label.trim() }));
+        promoNumbers[lang] = rows.map((row) => ({ number: row.number.trim(), label: row.label.trim(), active: row.active }));
       }
       const next = await api<CompanyDetail>(`/v1/superhuman/companies/${company.id}`, {
         method: 'PATCH',
@@ -961,7 +961,7 @@ function PromoNumbersCard({ detail, onSaved }: { detail: CompanyDetail; onSaved:
     <Card
       eyebrow="NOMOR WHATSAPP PROMOSI"
       title="Nomor yang dipromosikan situs"
-      description={`Per bahasa, nomor paling atas yang dipakai situs; nomor di bawahnya cadangan. Kode "id" dan "en" untuk bahasa situs, "default" untuk bahasa lain tanpa entri sendiri. Tulis format internasional tanpa 0 di depan (mis. 639558224733). Kosong semua = situs memakai nomor bawaan kodenya. Ini nomor yang dilihat pengunjung, bukan koneksi WhatsApp Agnee. Tercatat di jejak audit.`}
+      description={`Per bahasa, nomor AKTIF paling atas yang dipakai situs; nomor di bawahnya cadangan. Nomor Nonaktif tetap tersimpan tapi tidak dipajang; bila semua nomor satu bahasa nonaktif, situs memakai "default". Kode "id" dan "en" untuk bahasa situs, "default" untuk bahasa lain tanpa entri sendiri. Tulis format internasional tanpa 0 di depan (mis. 639558224733). Kosong semua = situs memakai nomor bawaan kodenya. Ini nomor yang dilihat pengunjung, bukan koneksi WhatsApp Agnee. Tercatat di jejak audit.`}
     >
       <form onSubmit={submit} className="grid gap-4">
         {langs.length === 0 ? (
@@ -989,6 +989,9 @@ function PromoNumbersCard({ detail, onSaved }: { detail: CompanyDetail; onSaved:
                 Hapus bahasa
               </Button>
             </div>
+            {item.rows.length > 0 && !item.rows.some((row) => row.active) ? (
+              <p className="m-0 text-[12px] text-muted">Semua nomor bahasa ini nonaktif: situs memakai nomor "default" (atau bawaan kodenya).</p>
+            ) : null}
             {item.rows.map((row, ri) => (
               <div key={ri} className="flex flex-wrap items-center gap-2">
                 <span className="w-5 font-mono text-[11px] text-muted">{ri + 1}.</span>
@@ -998,7 +1001,7 @@ function PromoNumbersCard({ detail, onSaved }: { detail: CompanyDetail; onSaved:
                   inputMode="tel"
                   placeholder="639558224733"
                   onChange={(event) => updateRow(li, ri, { number: event.target.value })}
-                  className="w-52 py-2.5"
+                  className={cn('w-52 py-2.5', !row.active && 'opacity-60')}
                 />
                 <Input
                   aria-label={`Label nomor ${ri + 1} bahasa ${item.lang || 'baru'}`}
@@ -1006,8 +1009,22 @@ function PromoNumbersCard({ detail, onSaved }: { detail: CompanyDetail; onSaved:
                   maxLength={40}
                   placeholder="Label internal (mis. Rosa Filipina)"
                   onChange={(event) => updateRow(li, ri, { label: event.target.value })}
-                  className="w-64 py-2.5"
+                  className={cn('w-64 py-2.5', !row.active && 'opacity-60')}
                 />
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={row.active}
+                  aria-label={`Status nomor ${ri + 1} bahasa ${item.lang || 'baru'}`}
+                  onClick={() => updateRow(li, ri, { active: !row.active })}
+                  className={cn(
+                    'inline-flex items-center gap-2 rounded-full px-3 py-1.5 font-mono text-[11px] font-semibold',
+                    row.active ? 'bg-[#e3f1e3] text-green-dark' : 'bg-ink/[.08] text-ink/75',
+                  )}
+                >
+                  <span aria-hidden className={cn('h-2 w-2 rounded-full', row.active ? 'bg-green-dark' : 'bg-ink/30')} />
+                  {row.active ? 'Aktif' : 'Nonaktif'}
+                </button>
                 <Button variant="outline" size="icon" aria-label="Naikkan prioritas" disabled={ri === 0} onClick={() => moveRow(li, ri, -1)}>↑</Button>
                 <Button variant="outline" size="icon" aria-label="Turunkan prioritas" disabled={ri === item.rows.length - 1} onClick={() => moveRow(li, ri, 1)}>↓</Button>
                 <Button
@@ -1024,7 +1041,7 @@ function PromoNumbersCard({ detail, onSaved }: { detail: CompanyDetail; onSaved:
                 variant="outline"
                 size="sm"
                 disabled={item.rows.length >= PROMO_MAX_NUMBERS}
-                onClick={() => updateLang(li, { rows: [...item.rows, { number: '', label: '' }] })}
+                onClick={() => updateLang(li, { rows: [...item.rows, { number: '', label: '', active: true }] })}
               >
                 + Tambah nomor
               </Button>
@@ -1040,7 +1057,7 @@ function PromoNumbersCard({ detail, onSaved }: { detail: CompanyDetail; onSaved:
           <Button
             variant="outline"
             size="sm"
-            onClick={() => { touch(); setLangs((current) => [...current, { lang: '', rows: [{ number: '', label: '' }] }]); }}
+            onClick={() => { touch(); setLangs((current) => [...current, { lang: '', rows: [{ number: '', label: '', active: true }] }]); }}
           >
             + Tambah bahasa
           </Button>

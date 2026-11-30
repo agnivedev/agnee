@@ -30,10 +30,25 @@ test('normalizePromoNumbers: urutan terjaga, bahasa kosong dilepas, kode bahasa 
     default: [],
   });
   assert.deepEqual(value, {
-    id: [{ number: '6287780728233', label: 'XL' }, { number: '639558224733', label: '' }],
-    en: [{ number: '639558224733', label: '' }],
+    id: [{ number: '6287780728233', label: 'XL', active: true }, { number: '639558224733', label: '', active: true }],
+    en: [{ number: '639558224733', label: '', active: true }],
   });
   assert.deepEqual(normalizePromoNumbers({}).value, {});
+});
+
+test('normalizePromoNumbers: active true/false/absen, nonaktif tetap tersimpan', () => {
+  const { value } = normalizePromoNumbers({
+    id: [
+      { number: '6287780728233', label: 'XL', active: true },
+      { number: '639558224733', label: 'Rosa cadangan', active: false },
+      { number: '6281234567890', label: 'tanpa field' },
+      { number: '6281234567891', active: null },
+    ],
+  });
+  assert.deepEqual(value.id.map((row) => row.active), [true, false, true, true]);
+  // Bahasa yang semua nomornya nonaktif tetap tersimpan (konsol masih menampilkannya).
+  assert.deepEqual(normalizePromoNumbers({ en: [{ number: '639558224733', active: false }] }).value,
+    { en: [{ number: '639558224733', label: '', active: false }] });
 });
 
 test('normalizePromoNumbers: menolak masukan buruk', () => {
@@ -47,6 +62,8 @@ test('normalizePromoNumbers: menolak masukan buruk', () => {
   bad({ id: Array.from({ length: 6 }, (_, n) => `62877807282${30 + n}`) }, /maksimal 5/);
   bad({ ID: ['6287780728233'], id: ['6287780728233'] }, /dua kali/);
   bad({ id: [{ number: '6287780728233', label: 'x'.repeat(41) }] }, /Label/);
+  bad({ id: [{ number: '6287780728233', active: 'false' }] }, /true atau false/);
+  bad({ id: [{ number: '6287780728233', active: 0 }] }, /true atau false/);
   const many = {};
   for (let n = 0; n < 13; n += 1) many[`a${String.fromCharCode(97 + n)}`] = ['6287780728233'];
   bad(many, /Maksimal 12/);
@@ -58,6 +75,28 @@ test('publicPromoNumbers: hanya angka, label tidak bocor', () => {
     { id: ['628111'] },
   );
   assert.deepEqual(publicPromoNumbers(null), {});
+});
+
+test('publicPromoNumbers: hanya nomor aktif, data lama tanpa active dianggap aktif', () => {
+  assert.deepEqual(publicPromoNumbers({
+    id: [
+      { number: '639558224733', label: 'Rosa', active: false },
+      { number: '6287780728233', label: 'XL', active: true },
+      { number: '6281234567890', label: 'lama' },
+    ],
+  }), { id: ['6287780728233', '6281234567890'] });
+});
+
+test('publicPromoNumbers: bahasa tanpa nomor aktif hilang supaya situs jatuh ke default', () => {
+  const out = publicPromoNumbers({
+    id: [{ number: '6287780728233', label: 'XL', active: false }],
+    en: [{ number: '639558224733', label: 'Rosa', active: true }],
+    default: [{ number: '639558224733', label: 'Rosa', active: true }],
+  });
+  assert.deepEqual(out, { en: ['639558224733'], default: ['639558224733'] });
+  assert.equal('id' in out, false);
+  // Semua nonaktif = objek kosong, situs memakai bawaan kodenya.
+  assert.deepEqual(publicPromoNumbers({ id: [{ number: '628111', active: false }] }), {});
 });
 
 const COMPANY_ID = '11111111-2222-3333-4444-555555555555';
@@ -117,7 +156,7 @@ test('PATCH promoNumbers: tersimpan ternormalisasi, tampil di detail, dan tercat
   const { database, patch } = await setup(t);
   const res = await patch({ promoNumbers: { default: [{ number: '+63 955 822 4733', label: 'Rosa Filipina' }] } });
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.json().company.promoNumbers, { default: [{ number: '639558224733', label: 'Rosa Filipina' }] });
+  assert.deepEqual(res.json().company.promoNumbers, { default: [{ number: '639558224733', label: 'Rosa Filipina', active: true }] });
   assert.equal(database.audits.length, 1);
   assert.equal(database.audits[0].action, 'platform.company.updated');
   assert.deepEqual(database.audits[0].metadata.changes.promoNumbers.dari, {});
@@ -127,6 +166,21 @@ test('PATCH promoNumbers: tersimpan ternormalisasi, tampil di detail, dan tercat
   const again = await patch({ promoNumbers: { default: [{ number: '639558224733', label: 'Rosa Filipina' }] } });
   assert.equal(again.statusCode, 200);
   assert.equal(database.audits.length, 1);
+
+  // Menonaktifkan nomor adalah perubahan nyata: tersimpan dan tercatat.
+  const off = await patch({ promoNumbers: { default: [{ number: '639558224733', label: 'Rosa Filipina', active: false }] } });
+  assert.equal(off.statusCode, 200);
+  assert.equal(off.json().company.promoNumbers.default[0].active, false);
+  assert.equal(database.audits.length, 2);
+  assert.equal(database.audits[1].metadata.changes.promoNumbers.ke.default[0].active, false);
+});
+
+test('PATCH promoNumbers: active bukan boolean ditolak 400', async (t) => {
+  const { database, patch } = await setup(t);
+  const res = await patch({ promoNumbers: { id: [{ number: '6287780728233', active: 'ya' }] } });
+  assert.equal(res.statusCode, 400);
+  assert.match(res.json().error, /true atau false/);
+  assert.deepEqual(database.company.promoNumbers, {});
 });
 
 test('PATCH promoNumbers: nomor tak valid ditolak 400 dan tidak menyimpan apa pun', async (t) => {
@@ -158,4 +212,21 @@ test('GET /v1/public/promo-numbers/:slug: publik, hanya angka, 404 untuk slug ta
 
   assert.equal((await app.inject({ method: 'GET', url: '/v1/public/promo-numbers/tidak-ada' })).statusCode, 404);
   assert.equal((await app.inject({ method: 'GET', url: '/v1/public/promo-numbers/a%20b' })).statusCode, 400);
+});
+
+test('GET /v1/public/promo-numbers/:slug: nomor nonaktif tidak keluar, bahasa kosong jatuh ke default', async (t) => {
+  const { app, patch } = await setup(t);
+  await patch({ promoNumbers: {
+    id: [{ number: '6287780728233', label: 'XL (internal)', active: false }],
+    en: [
+      { number: '6281234567890', label: 'Cadangan EN', active: false },
+      { number: '639558224733', label: 'Rosa', active: true },
+    ],
+    default: [{ number: '639558224733', label: 'Rosa' }],
+  } });
+  const res = await app.inject({ method: 'GET', url: '/v1/public/promo-numbers/bull-babe' });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json().numbers, { en: ['639558224733'], default: ['639558224733'] });
+  // Bentuk tetap { lang: [digit...] } yang dibaca plugin WordPress; label dan status tidak bocor.
+  assert.doesNotMatch(res.body, /internal|Rosa|Cadangan|active|6287780728233|6281234567890/);
 });

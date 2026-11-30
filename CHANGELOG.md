@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+- **Saklar Aktif/Nonaktif per nomor WhatsApp promosi di /superhuman.** Field `active` (boolean) per entri
+  `companies.promo_numbers`; data lama tanpa field ini dianggap aktif (tanpa migrasi). Nomor nonaktif tetap
+  tersimpan dan terlihat di konsol (pill abu, baris memudar), tapi tidak keluar di
+  `GET /v1/public/promo-numbers/:slug`. Bahasa yang semua nomornya nonaktif tidak ditulis di respons, jadi
+  situs jatuh ke `default`. Bentuk respons publik tidak berubah (`{numbers:{lang:[digit...]}}`), plugin
+  WordPress Bull Babe tidak perlu diubah. `active` selain boolean ditolak 400. Tes di
+  `test/promo-numbers.test.js`.
+
 - **Laporan supervisor tidak lagi membakar model saat nomor WhatsApp terputus (migrasi 114).** Sebelumnya
   laporan yang gagal kirim disusun ulang tiap putaran sweeper (10 menit), termasuk ringkasan chat oleh
   model, lalu gagal di langkah kirim. Produksi: laporan Citilux tidak terkirim sejak 20 Nov (WhatsApp utama

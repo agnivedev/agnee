@@ -6,12 +6,13 @@ Ditulis 2026-11-28. Konteks: Bull Babe Capital mempromosikan Rosa Filipina +63 9
 Agnee. Kolom `companies.promo_numbers` (JSONB, migrasi 113), bentuk:
 
 ```json
-{ "id": [{"number": "6287780728233", "label": "XL"}, {"number": "639558224733", "label": "Rosa"}],
-  "en": [{"number": "639558224733", "label": "Rosa"}],
+{ "id": [{"number": "6287780728233", "label": "XL", "active": true}, {"number": "639558224733", "label": "Rosa", "active": false}],
+  "en": [{"number": "639558224733", "label": "Rosa", "active": true}],
   "default": [] }
 ```
 
-- Urutan array = prioritas. Situs memakai nomor pertama; sisanya cadangan (saat nomor pertama bermasalah, geser ke bawah dengan ↑ ↓).
+- Urutan array = prioritas. Situs memakai nomor AKTIF pertama; sisanya cadangan (saat nomor pertama bermasalah, geser ke bawah dengan ↑ ↓, atau matikan saklarnya).
+- `active` (boolean, ditambahkan 2026-12-01): `false` = nomor tetap tersimpan dan terlihat di konsol, tapi tidak keluar di endpoint publik. Data lama tanpa field ini dianggap `true`, jadi tidak ada migrasi data. Setelah disimpan ulang dari konsol, setiap entri selalu membawa `active` eksplisit. Nilai selain `true`/`false`/absen ditolak 400.
 - Kunci bahasa: 2-3 huruf (`id`, `en`, ...) atau `default` (dipakai bahasa tanpa entri sendiri). Maks 12 bahasa, 5 nomor per bahasa, label internal maks 40 karakter.
 - `{}` = tidak diatur, situs memakai bawaan kodenya.
 - Ini nomor yang DILIHAT pengunjung. Bukan `whatsapp_connections` (slot yang dipakai Agnee mengirim/menerima); keduanya sengaja terpisah karena nomor promosi bisa belum/tidak tersambung ke Agnee.
@@ -23,7 +24,7 @@ Pilihan yang ditolak: tabel terpisah (tidak perlu: satu company paling banyak pu
 
 ## Pembacaan (situs / Rosa)
 `GET /v1/public/promo-numbers/:slug` (di bawah `/v1/public/`, tanpa login). Balasan:
-`{"company":"slug","numbers":{"id":["628..","639.."],"en":["639.."]},"updatedAt":"..."}`. Hanya angka; label internal tidak keluar. `Cache-Control: public, max-age=60`. 404 untuk slug tak dikenal atau company tidak aktif; company disebut lewat slug, tidak ada tenant bawaan. Alasan publik tanpa HMAC: nomornya sudah tercetak di situs; HMAC hanya menambah rahasia untuk dikelola. Risikonya cuma bocornya daftar cadangan, dan itu bukan rahasia berarti.
+`{"company":"slug","numbers":{"id":["628..","639.."],"en":["639.."]},"updatedAt":"..."}`. Hanya angka nomor aktif; label internal dan status tidak keluar. Bahasa yang semua nomornya nonaktif tidak ditulis sama sekali, sehingga plugin WordPress (`pick_remote_number`) jatuh ke `default`; bila semua nonaktif, `numbers` = `{}` dan situs memakai opsi/bawaan kodenya. Bentuk respons sengaja tidak berubah supaya `parse_remote_numbers` di plugin tidak perlu diubah. `Cache-Control: public, max-age=60`. 404 untuk slug tak dikenal atau company tidak aktif; company disebut lewat slug, tidak ada tenant bawaan. Alasan publik tanpa HMAC: nomornya sudah tercetak di situs; HMAC hanya menambah rahasia untuk dikelola. Risikonya cuma bocornya daftar cadangan, dan itu bukan rahasia berarti.
 
 Rosa (chatbot) tidak membaca nomor ini; playbook-nya tidak memuat nomor promosi. Bila kelak perlu, sumbernya sama.
 
@@ -44,4 +45,9 @@ Rosa (chatbot) tidak membaca nomor ini; playbook-nya tidak memuat nomor promosi.
 
 ## Belum dibahas / keputusan untuk Hanny
 - Perilaku "pesan sambutan Rosa" dan teks pembuka wa.me tetap di plugin (`WA_TEXT`); belum ikut dipindah.
-- Apakah nomor cadangan (urutan ke-2 dst.) perlu dipakai otomatis saat nomor utama banned: sekarang TIDAK, harus digeser manual di konsol.
+- Apakah nomor cadangan (urutan ke-2 dst.) perlu dipakai otomatis saat nomor utama banned: sekarang TIDAK otomatis; di konsol geser manual atau matikan saklar nomor utama (nomor aktif berikutnya langsung dipakai).
+
+## Saklar Aktif/Nonaktif di konsol (2026-12-01)
+Di kartu "Nomor WhatsApp promosi", tiap nomor punya pill `Aktif` (hijau) / `Nonaktif` (abu, baris memudar). Klik untuk mengganti, lalu "Simpan nomor promosi". Bila semua nomor satu bahasa nonaktif, kartu menulis bahwa situs memakai `default`. Perubahan saklar tercatat di audit seperti perubahan lain. Situs melihat perubahan paling lambat ±6 menit (cache publik 60 dtk + transient WordPress 5 menit).
+
+Rencana isi Bull Babe (belum diisi, menunggu nomor XL dan "ya" Hanny): `en` = Rosa 639558224733 aktif; `id` = nomor XL aktif, Rosa cadangan nonaktif.

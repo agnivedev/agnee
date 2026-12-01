@@ -131,6 +131,7 @@ function scriptedRosa() {
         else if (r.tool === 'ajukan_connect') parts.push(`[ajukan_connect: ${r.out.status}] ${String(r.out.pesan).split('.')[0]}.`);
         else if (r.tool === 'cek_member') parts.push(`[cek_member: ${r.out.status}${r.out.nama_depan ? `, nama ${r.out.nama_depan}` : ''}]`);
       }
+      for (const r of results) if (r.tool === 'catat_funnel' && Array.isArray(r.out?.sampaikan_dulu)) parts.push(...r.out.sampaikan_dulu);
       const lastFunnel = results.lastNext ? { out: results.lastNext } : [...results].reverse().find((r) => r.tool === 'catat_funnel');
       const pending = results.some((r) => r.out?.status === 'siap_konfirmasi');
       const q = lastFunnel ? lastFunnel.out.pertanyaan_berikutnya : nextQuestionFrom(sp);
@@ -321,6 +322,8 @@ async function main() {
     '- ajukan_connect, daftar_member, dan catat_funnel belum masuk daftar alat berefek samping: eskalasi model bisa menjalankan ulang giliran yang sudah memanggilnya. Kini masuk.',
     '- Event chat_started bisa terkirim dua kali bila pesan kedua datang sebelum penanda tersimpan. Kini penanda dipasang sebelum kirim dan dilepas bila WP tidak menerima.',
     '- Sesudah akun dibuat, catatan funnel di prompt masih menanyakan email (disusun sebelum alat jalan). Kini hasil daftar_member membawa langkah berikutnya.',
+    '- Jawaban "belum" untuk deposit/posisi membuat pertanyaan yang sama diulang. Kini Rosa memberi arahan tanpa bertanya ulang; pengingat berikutnya lewat tindak lanjut per tahap.',
+    '- Pesan edukasi hanya berupa arahan dan penanda "sudah dikirim" tidak pernah ditulis. Kini catat_funnel mengembalikan teks edukasi (ID/EN, simulasi D9 + risiko) di sampaikan_dulu sekali per chat, plus satu kalimat untuk broker yang belum didukung.',
     '- Broker ditunda (TMGM) lanjut ke tanya-jawab. Kini Rosa diminta memilih broker lain dulu. Chat @lid tidak lagi ditagih email lewat tindak lanjut.',
     '',
     'Bentuk respons WordPress palsu mengikuti bullbabe PR #95 (agnee-funnel.php, agnee-connect.php).',

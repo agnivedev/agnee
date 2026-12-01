@@ -176,3 +176,48 @@ test('event: tanda tangan kontrak bagian 10, nomor dari chat, hanya tipe yang di
   assert.equal(await f.sendEvent(cfg, { type: 'chat_started', phone: '62' }, { fetchImpl: async () => ({ status: 404, json: async () => ({}) }) }), false);
   assert.equal(calls.length, 1);
 });
+
+test('jawaban "belum" tidak ditanyakan ulang: deposit/posisi belum -> arahan tanpa pertanyaan', () => {
+  const s = { ...base, memberKnown: true, memberStage: 'connected' };
+  const noDep = f.nextStep({ ...s, answers: { sudah_deposit: 'belum' } });
+  assert.equal(noDep.key, 'belum_deposit');
+  assert.equal(noDep.question, undefined);
+  assert.match(noDep.guidance.join(' '), /JANGAN menanyakan deposit lagi/);
+  const noPos = f.nextStep({ ...s, answers: { sudah_deposit: 'sudah', sudah_posisi: 'belum' } });
+  assert.equal(noPos.key, 'belum_posisi');
+  assert.equal(noPos.question, undefined);
+  assert.match(noPos.guidance.join(' '), /kebaca otomatis/);
+  assert.match(noPos.guidance.join(' '), /rencana Kakak sendiri/);
+  // SUDAH DEPOSIT sesudah "belum": lanjut ke pertanyaan posisi.
+  assert.equal(f.nextStep({ ...s, answers: { sudah_deposit: 'sudah' } }).key, 'sudah_posisi');
+  const ctx = f.contextSection({ ...s, answers: { sudah_deposit: 'sudah', sudah_posisi: 'belum' } });
+  assert.doesNotMatch(ctx, /Pertanyaan berikutnya/);
+});
+
+test('sampaikan dulu: edukasi sekali saat paham_rebate=belum (ID/EN, simulasi D9 + risiko); broker tak didukung satu kalimat', () => {
+  const id = f.preambleFor({}, { paham_rebate: 'belum' }, 'id');
+  assert.equal(id.length, 1);
+  assert.match(id[0], /Tanpa Bull Babe/);
+  assert.match(id[0], /Contoh simulasi: komisi IB \$20 per lot/);
+  assert.match(id[0], /\$180 balik ke Kakak/);
+  assert.match(id[0], /Rebate bukan jaminan profit atau pengganti loss/);
+  const en = f.preambleFor({}, { paham_rebate: 'belum' }, 'en');
+  assert.match(en[0], /^Here is the difference/);
+  assert.match(en[0], /Simulation example/);
+  assert.doesNotMatch(en[0], /Kak|Kakak/);
+  assert.deepEqual(f.preambleFor({ paham_rebate: 'belum' }, { paham_rebate: 'belum' }, 'id'), [], 'tidak diulang');
+  assert.deepEqual(f.preambleFor({}, { paham_rebate: 'belum', edukasi: 'terkirim' }, 'id'), [], 'sudah terkirim');
+  assert.deepEqual(f.preambleFor({}, { paham_rebate: 'sudah' }, 'id'), []);
+  const octa = f.preambleFor({}, { broker_biasa: 'OctaFX' }, 'id');
+  assert.equal(octa.length, 1);
+  assert.match(octa[0], /^OctaFX belum didukung Bull Babe, Kak; yang didukung sekarang Valetax, Exness/);
+  assert.doesNotMatch(octa[0], /TMGM/);
+  assert.match(f.preambleFor({}, { broker_biasa: 'OctaFX' }, 'en')[0], /^OctaFX is not supported by Bull Babe yet/);
+  assert.deepEqual(f.preambleFor({}, { broker_biasa: 'Exness' }, 'id'), []);
+  assert.deepEqual(f.preambleFor({}, { broker_biasa: 'belum_pernah' }, 'id'), []);
+  // Penanda internal edukasi tidak bocor ke catatan prompt maupun event qualified.
+  const st = { ...base, answers: { paham_rebate: 'belum', edukasi: 'terkirim' } };
+  assert.doesNotMatch(f.contextSection(st), /edukasi: terkirim/);
+  assert.doesNotMatch(f.nextStep(st).guidance.join(' '), /SATU contoh simulasi/);
+  assert.equal(f.qualifiedData(st).answers.edukasi, undefined);
+});

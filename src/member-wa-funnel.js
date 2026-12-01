@@ -145,7 +145,7 @@ function guidanceFor(state) {
   const a = state.answers || {};
   const out = [];
   const bk = state.broker ? BROKERS[state.broker] : null;
-  if (a.paham_rebate === 'belum' && !state.educated) {
+  if (a.paham_rebate === 'belum' && a.edukasi !== 'terkirim') {
     out.push('Member belum paham rebate: jelaskan singkat bedanya (tanpa Bull Babe rebate-nya 0; lewat Bull Babe tiap trade, profit atau loss, tetap dapat 90% dari komisi IB) dengan SATU contoh simulasi dan kalimat risiko, lalu lanjut ke pertanyaan berikutnya. Kirim edukasi ini sekali saja.');
   }
   if (a.broker_biasa) {
@@ -185,8 +185,15 @@ function nextStep(state = {}) {
     return { key: 'done', guidance };
   }
   if (rank >= STAGE_RANK.connected) {
-    if (a.sudah_deposit !== 'sudah') return { key: 'sudah_deposit', question: q('sudah_deposit'), guidance: [...guidance, 'Kalau belum deposit: deposit di broker itu keputusan member, jangan menyebut nominal; minta kabari dengan balas SUDAH DEPOSIT. Pesan edukasi "tanpa vs lewat Bull Babe" boleh sekali bila belum pernah dikirim.'] };
-    if (a.sudah_posisi !== 'sudah') return { key: 'sudah_posisi', question: q('sudah_posisi'), guidance: [...guidance, 'Tanpa sinyal, entry, lot, atau arah market. "Trading sesuai rencana Kakak sendiri."'] };
+    // Jawaban "belum" tidak ditanyakan ulang di chat: Rosa memberi arahan, pengingat berikutnya urusan tindak lanjut per tahap.
+    if (!a.sudah_deposit) return { key: 'sudah_deposit', question: q('sudah_deposit'), guidance: [...guidance, 'Pesan edukasi "tanpa vs lewat Bull Babe" boleh sekali bila belum pernah dikirim.'] };
+    if (a.sudah_deposit === 'belum') {
+      return { key: 'belum_deposit', guidance: [...guidance, 'Member belum deposit: JANGAN menanyakan deposit lagi di chat ini. Sampaikan bahwa deposit di broker itu keputusan member (jangan menyebut nominal), rebate mulai tercatat begitu ada trading di akun yang Connected, dan kalau sudah deposit cukup balas SUDAH DEPOSIT.'] };
+    }
+    if (!a.sudah_posisi) return { key: 'sudah_posisi', question: q('sudah_posisi'), guidance: [...guidance, 'Tanpa sinyal, entry, lot, atau arah market. "Trading sesuai rencana Kakak sendiri."'] };
+    if (a.sudah_posisi === 'belum') {
+      return { key: 'belum_posisi', guidance: [...guidance, 'Member belum buka posisi: JANGAN menanyakan posisi lagi. Sampaikan bahwa trade pertama di akun yang Connected akan kebaca otomatis dan rebate-nya muncul di app setelah broker mencatat komisi; trading sesuai rencana Kakak sendiri. Tanpa sinyal, entry, lot, arah market, atau dorongan menambah trading.'] };
+    }
     return { key: 'tunggu_trade', guidance: [...guidance, 'Sudah buka posisi: trade pertama dibaca sistem otomatis (berkala); rebate muncul di app setelah broker mencatat komisi. Jangan menjanjikan jam pasti.'] };
   }
   // Broker ditunda (TMGM) belum bisa didaftarkan: minta pilih broker lain dulu.
@@ -215,6 +222,43 @@ function nextStep(state = {}) {
     action: 'ajukan_connect',
   };
 }
+
+/**
+ * Kalimat yang WAJIB disampaikan sebelum pertanyaan berikutnya, karena jawaban yang BARU dicatat:
+ * pesan edukasi (sekali per chat) dan satu kalimat tanggapan untuk broker yang belum didukung.
+ * prev = jawaban sebelum dicatat, next = sesudah.
+ */
+function preambleFor(prev = {}, next = {}, lang = 'id') {
+  const en = lang === 'en';
+  const out = [];
+  if (next.paham_rebate === 'belum' && prev.paham_rebate !== 'belum' && next.edukasi !== 'terkirim') {
+    out.push(en ? EDUCATION.en : EDUCATION.id);
+  }
+  if (next.broker_biasa && next.broker_biasa !== prev.broker_biasa && next.broker_biasa !== 'belum_pernah' && !brokerKey(next.broker_biasa)) {
+    const supported = Object.values(BROKERS).filter((b) => b.mode !== 'hold').map((b) => b.name).join(', ');
+    out.push(en
+      ? `${next.broker_biasa} is not supported by Bull Babe yet; the supported brokers are ${supported}.`
+      : `${next.broker_biasa} belum didukung Bull Babe, Kak; yang didukung sekarang ${supported}.`);
+  }
+  return out;
+}
+
+const EDUCATION = {
+  id: [
+    'Gini bedanya, Kak 👇',
+    'Tanpa Bull Babe: tiap Kakak buka posisi, broker tetap bayar komisi ke IB. Trade-nya profit atau loss, bagian komisi itu nggak balik ke Kakak: rebate-nya 0.',
+    'Lewat Bull Babe: dari komisi IB yang sama, 90%-nya kami kasih ke Kakak. Mau trade-nya profit atau loss, rebate tetap dihitung dari tiap trade.',
+    SIMULATION.id,
+    RISK.id,
+  ].join('\n'),
+  en: [
+    'Here is the difference 👇',
+    'Without Bull Babe: every time you open a position, the broker still pays a commission to the IB. Whether your trade ends in profit or loss, none of that commission comes back to you: your rebate is 0.',
+    'With Bull Babe: from that same IB commission, we give 90% to you. Profit or loss, rebate is still counted on every trade.',
+    SIMULATION.en,
+    RISK.en,
+  ].join('\n'),
+};
 
 const ANSWER_LABEL = {
   paham_rebate: 'paham rebate', broker_biasa: 'broker yang biasa dipakai', punya_akun: 'punya akun broker pilihan',
@@ -369,6 +413,6 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  cleanAnswers, toolSpec, GUIDE,
+  cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

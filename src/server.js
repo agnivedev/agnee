@@ -2458,14 +2458,29 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     tools.push(memberWaFunnel.toolSpec({
       run: async (args = {}) => {
         const { answers, broker } = memberWaFunnel.cleanAnswers(args);
+        // Disampaikan dulu sebelum pertanyaan berikutnya: edukasi (sekali per chat) dan tanggapan broker tak didukung.
+        const withPreamble = (prev, merged, out) => {
+          const before = memberWaFunnel.preambleFor(prev, merged, state.lang);
+          if (before.length) {
+            out.sampaikan_dulu = before;
+            out.arahan = ['Sampaikan isi sampaikan_dulu di pesan ini (edukasi: kirim persis, termasuk label simulasi dan kalimat risiko), lalu ajukan pertanyaan_berikutnya.', ...(out.arahan || [])];
+          }
+          return out;
+        };
         if (!live) {
+          const prev = { ...scratch.answers };
           Object.assign(scratch.answers, answers);
           if (broker) scratch.broker = broker;
+          const pre = memberWaFunnel.preambleFor(prev, scratch.answers, scratch.lang);
+          if (pre.some((t) => t.includes('90%'))) scratch.answers.edukasi = 'terkirim';
           const next = memberWaFunnel.nextStep(view(scratch));
-          return { status: 'tercatat', simulasi: dry || undefined, pertanyaan_berikutnya: next.question || null, arahan: next.guidance };
+          return withPreamble(prev, { ...prev, ...answers }, { status: 'tercatat', simulasi: dry || undefined, pertanyaan_berikutnya: next.question || null, arahan: next.guidance });
         }
         const cur = await store.get(companyId, chatId);
         const merged = { ...(cur?.answers || {}), ...answers };
+        const preamble = memberWaFunnel.preambleFor(cur?.answers || {}, merged, cur?.lang || state.lang);
+        // Edukasi dianggap terkirim begitu dititipkan ke balasan ini: tidak diulang di giliran atau tindak lanjut berikutnya.
+        if (preamble.some((t) => t.includes('90%'))) merged.edukasi = 'terkirim';
         let next = await store.patch(companyId, chatId, { answers: merged, ...(broker ? { broker } : {}) });
         if (memberWaFunnel.preConnectComplete(next) && phone) {
           const data = memberWaFunnel.qualifiedData(next);
@@ -2480,7 +2495,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
           if (!ok) next = await store.patch(companyId, chatId, { depositReportedSentAt: null });
         }
         const step = memberWaFunnel.nextStep(view(next));
-        return { status: 'tercatat', pertanyaan_berikutnya: step.question || null, arahan: step.guidance };
+        return withPreamble(cur?.answers || {}, { ...(cur?.answers || {}), ...answers }, { status: 'tercatat', pertanyaan_berikutnya: step.question || null, arahan: step.guidance });
       },
     }));
     if (memberWaFunnel.createReady(cfg) || dry) {

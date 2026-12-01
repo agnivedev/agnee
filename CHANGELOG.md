@@ -25,7 +25,9 @@
     `docs/SIMULASI-FUNNEL-WA-BULLBABE.md`): selama funnel aktif, balasan pendek ("iya", "ok") tidak lagi
     masuk jalur balasan-pendek tanpa alat (YA untuk daftar_member/ajukan_connect bisa hilang bila riwayat
     kosong); `ajukan_connect`, `daftar_member`, `catat_funnel` masuk `SIDE_EFFECT_TOOL` sehingga eskalasi
-    tidak mengulang giliran yang sudah memanggilnya (berlaku juga untuk ajukan_connect yang sudah ada).
+    tidak mengulang giliran yang sudah memanggilnya (berlaku juga untuk ajukan_connect yang sudah ada);
+    jawaban "belum" (deposit/posisi) tidak ditanyakan ulang; teks edukasi dan tanggapan broker tak didukung
+    dikembalikan `catat_funnel` sekali (`sampaikan_dulu`).
   - Env (semua kosong = mati): `MEMBER_FUNNEL_WA_ENABLED=1`, `MEMBER_FOLLOWUP_ENABLED=1`,
     `MEMBER_FUNNEL_COMPANY`, `MEMBER_EVENT_URL`, `MEMBER_CREATE_URL` (bawaan diturunkan dari
     `MEMBER_CONNECT_URL`), `MEMBER_FUNNEL_SECRET` (bawaan `MEMBER_CONNECT_SECRET`).

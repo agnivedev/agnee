@@ -1,6 +1,6 @@
 # Simulasi funnel WhatsApp Bull Babe (10 skenario)
 
-Dibuat 2026-12-01T01:50:54.588Z oleh `scripts/sim-bullbabe-funnel.js`. Jalur server sungguhan (handleInboundMessage → buildReplyContext → alat → WordPress palsu bertanda tangan HMAC → Postgres lokal), model diganti "Rosa berskrip": alat dipanggil sesuai skrip skenario, balasan disusun dari hasil alat dan "Pertanyaan berikutnya" yang dihitung kode. Yang diuji adalah kode funnel, bukan gaya bahasa model. Data member palsu.
+Dibuat 2026-12-01T02:03:42.584Z oleh `scripts/sim-bullbabe-funnel.js`. Jalur server sungguhan (handleInboundMessage → buildReplyContext → alat → WordPress palsu bertanda tangan HMAC → Postgres lokal), model diganti "Rosa berskrip": alat dipanggil sesuai skrip skenario, balasan disusun dari hasil alat dan "Pertanyaan berikutnya" yang dihitung kode. Yang diuji adalah kode funnel, bukan gaya bahasa model. Data member palsu.
 
 Teks dalam [kurung siku] = ringkasan hasil alat atau arahan internal yang dibaca Rosa (bukan teks yang akan dikirim apa adanya).
 
@@ -9,6 +9,8 @@ Temuan simulasi yang sudah diperbaiki di cabang ini:
 - ajukan_connect, daftar_member, dan catat_funnel belum masuk daftar alat berefek samping: eskalasi model bisa menjalankan ulang giliran yang sudah memanggilnya. Kini masuk.
 - Event chat_started bisa terkirim dua kali bila pesan kedua datang sebelum penanda tersimpan. Kini penanda dipasang sebelum kirim dan dilepas bila WP tidak menerima.
 - Sesudah akun dibuat, catatan funnel di prompt masih menanyakan email (disusun sebelum alat jalan). Kini hasil daftar_member membawa langkah berikutnya.
+- Jawaban "belum" untuk deposit/posisi membuat pertanyaan yang sama diulang. Kini Rosa memberi arahan tanpa bertanya ulang; pengingat berikutnya lewat tindak lanjut per tahap.
+- Pesan edukasi hanya berupa arahan dan penanda "sudah dikirim" tidak pernah ditulis. Kini catat_funnel mengembalikan teks edukasi (ID/EN, simulasi D9 + risiko) di sampaikan_dulu sekali per chat, plus satu kalimat untuk broker yang belum didukung.
 - Broker ditunda (TMGM) lanjut ke tanya-jawab. Kini Rosa diminta memilih broker lain dulu. Chat @lid tidak lagi ditagih email lewat tindak lanjut.
 
 Bentuk respons WordPress palsu mengikuti bullbabe PR #95 (agnee-funnel.php, agnee-connect.php).
@@ -27,7 +29,11 @@ Belum diuji: model asli (gaya, kepatuhan satu pertanyaan per pesan, edukasi seka
 
 > alat `catat_funnel` {"paham_rebate":"belum"} → `tercatat`; berikutnya: "Biasanya Kakak trading di broker apa?"
 
-**Rosa:** Biasanya Kakak trading di broker apa?
+**Rosa:** Gini bedanya, Kak 👇
+Tanpa Bull Babe: tiap Kakak buka posisi, broker tetap bayar komisi ke IB. Trade-nya profit atau loss, bagian komisi itu nggak balik ke Kakak: rebate-nya 0.
+Lewat Bull Babe: dari komisi IB yang sama, 90%-nya kami kasih ke Kakak. Mau trade-nya profit atau loss, rebate tetap dihitung dari tiap trade.
+Contoh simulasi: komisi IB $20 per lot, Kakak trading 10 lot sebulan → komisi $200 → Bull Babe kasih 90% = $180 balik ke Kakak, mau trade-nya profit atau loss. Tanpa Bull Babe: $0.
+Trading tetap berisiko. Rebate bukan jaminan profit atau pengganti loss. Biasanya Kakak trading di broker apa?
 
 **Member:** oh gitu. biasanya di valetax juga
 
@@ -58,7 +64,7 @@ Belum diuji: model asli (gaya, kepatuhan satu pertanyaan per pesan, edukasi seka
 
 > alat `daftar_member` {"mode":"submit"} → `dibuat`
 
-**Rosa:** [daftar_member: dibuat] Akun Bull Babe sudah dibuat dengan email an•••@gmail. [arahan: Member belum paham rebate: jelaskan singkat bedanya (tanpa Bull Babe rebate-nya 0; lewat Bull Babe tiap trade, profit atau loss, tetap dapat 90% dari komisi IB) dengan SATU contoh simulasi dan kalimat risiko, lalu lanjut ke pertanyaan berikutnya. Kirim edukasi ini sekali saja. | Member baru mau mulai: tekankan akun kecil/Cent dan risiko trading. Tanpa saran lot, entry, atau nominal modal. | Kirim ]
+**Rosa:** [daftar_member: dibuat] Akun Bull Babe sudah dibuat dengan email an•••@gmail. [arahan: Member baru mau mulai: tekankan akun kecil/Cent dan risiko trading. Tanpa saran lot, entry, atau nominal modal. | Kirim link daftar resmi https://bullbabecapital.com/go/valetax/ dan langkah singkat daftar Valetax dari playbook, pakai email yang sama dengan akun Bull Babe. Minta kabari nomor akun trading-nya kalau sudah jadi. Bila member bilang sudah selesai daftar, catat punya_akun=sudah.]
 
 Catatan funnel terakhir (dibaca Rosa):
 
@@ -67,14 +73,13 @@ Catatan funnel terakhir (dibaca Rosa):
 Member datang dari tombol Daftar di situs (teks prefill) untuk broker Valetax. Jangan bertanya ulang broker pilihannya.
 Jawaban yang sudah tercatat: frekuensi trading: baru mulai; punya akun broker pilihan: belum; broker yang biasa dipakai: Valetax; paham rebate: belum. Jangan menanyakan ulang.
 Pertanyaan berikutnya (SATU pertanyaan saja di pesan ini, kalimat boleh disesuaikan): "Biar rebatenya tercatat atas nama Kakak, boleh kirim nama lengkap sesuai KTP dan email yang mau dipakai? Sebaiknya email yang sama dengan akun Valetax nanti."
-- Member belum paham rebate: jelaskan singkat bedanya (tanpa Bull Babe rebate-nya 0; lewat Bull Babe tiap trade, profit atau loss, tetap dapat 90% dari komisi IB) dengan SATU contoh simulasi dan kalimat risiko, lalu lanjut ke pertanyaan berikutnya. Kirim edukasi ini sekali saja.
 - Member baru mau mulai: tekankan akun kecil/Cent dan risiko trading. Tanpa saran lot, entry, atau nominal modal.
 - Setelah member mengirim nama dan email, panggil daftar_member mode preview; bacakan nama dan email itu persis dan minta balas YA. Baru setelah YA di pesan berikutnya, panggil mode submit.
 - Setiap kali member menjawab salah satu pertanyaan di atas, panggil catat_funnel dengan jawabannya (nilai baku). Kalau member bertanya hal lain, jawab dulu pertanyaannya, lalu kembali ke pertanyaan berikutnya.
 - Semua dijawab AI 24 jam; jangan menulis pesan "di luar jam kerja". Tanpa sinyal, entry, saran lot/modal, janji profit, kata "gagal"/"ditolak", dan jangan pernah minta password/OTP broker.
 ```
 
-State tersimpan: `{"lang":"id","broker":"valetax","prefill":true,"answers":{"frekuensi":"baru_mulai","punya_akun":"belum","broker_biasa":"Valetax","paham_rebate":"belum"},"member_status":"created","chat_started":true,"qualified":true,"deposit":false}`
+State tersimpan: `{"lang":"id","broker":"valetax","prefill":true,"answers":{"edukasi":"terkirim","frekuensi":"baru_mulai","punya_akun":"belum","broker_biasa":"Valetax","paham_rebate":"belum"},"member_status":"created","chat_started":true,"qualified":true,"deposit":false}`
 
 Panggilan ke WordPress palsu (4):
 
@@ -124,7 +129,7 @@ Panggilan ke WordPress palsu (4):
 
 **Member:** ya
 
-> alat `ajukan_connect` {"mode":"submit","proposal_id":"b757a9d4-acaf-42d4-aa0d-31201e1d4a00"} → `diajukan`
+> alat `ajukan_connect` {"mode":"submit","proposal_id":"2abcd149-b227-42ad-ac98-19087ad4fa91"} → `diajukan`
 
 **Rosa:** [arahan: nomor akun.]
 Untuk detail pesanannya saya belum bisa memastikan, Kak.
@@ -153,7 +158,7 @@ Panggilan ke WordPress palsu (6):
 - {"endpoint":"member (GET)","whatsapp":"6281100000002","result":"not_found"}
 - {"endpoint":"member-create","whatsapp":"6281100000002","email":"bu•••@yahoo.com","broker":"Exness","lang":"id","status":"created"}
 - {"endpoint":"connect preview","broker":"Exness","summary":{"broker":"Exness","identity":"bu•••@yahoo.com","number":"••••4567"}}
-- {"endpoint":"connect submit","broker":"Exness","idempotency_key":"bbc-563d900d…"}
+- {"endpoint":"connect submit","broker":"Exness","idempotency_key":"bbc-1075a4b8…"}
 
 ## 3. PU Prime, prefill ID, member menjawab dua pertanyaan sekaligus
 
@@ -167,7 +172,7 @@ Panggilan ke WordPress palsu (6):
 
 > alat `catat_funnel` {"paham_rebate":"sudah","broker_biasa":"OctaFX"} → `tercatat`; berikutnya: "Kakak udah punya akun PU Prime?"
 
-**Rosa:** Kakak udah punya akun PU Prime?
+**Rosa:** OctaFX belum didukung Bull Babe, Kak; yang didukung sekarang Valetax, Exness, PU Prime, VT Markets, Vantage, Ultima, HFM, KVB, Dupoin, Mahadana. Kakak udah punya akun PU Prime?
 
 **Member:** belum punya pu prime
 
@@ -252,7 +257,11 @@ Panggilan ke WordPress palsu (2):
 
 > alat `catat_funnel` {"paham_rebate":"belum"} → `tercatat`; berikutnya: "Which broker do you usually trade with?"
 
-**Rosa:** Which broker do you usually trade with?
+**Rosa:** Here is the difference 👇
+Without Bull Babe: every time you open a position, the broker still pays a commission to the IB. Whether your trade ends in profit or loss, none of that commission comes back to you: your rebate is 0.
+With Bull Babe: from that same IB commission, we give 90% to you. Profit or loss, rebate is still counted on every trade.
+Simulation example: IB commission $20 per lot, you trade 10 lots a month → $200 commission → Bull Babe gives you 90% = $180 back, whether your trades end in profit or loss. Without Bull Babe: $0.
+Trading is still risky. Rebate is not a guarantee of profit or a replacement for losses. Which broker do you usually trade with?
 
 **Member:** I usually trade with Vantage
 
@@ -283,7 +292,7 @@ Panggilan ke WordPress palsu (2):
 
 > alat `daftar_member` {"mode":"submit"} → `dibuat`
 
-**Rosa:** [daftar_member: dibuat] Akun Bull Babe sudah dibuat dengan email da•••@outlook. [arahan: Member belum paham rebate: jelaskan singkat bedanya (tanpa Bull Babe rebate-nya 0; lewat Bull Babe tiap trade, profit atau loss, tetap dapat 90% dari komisi IB) dengan SATU contoh simulasi dan kalimat risiko, lalu lanjut ke pertanyaan berikutnya. Kirim edukasi ini sekali saja. | Member trading aktif: tekankan rebate dihitung dari tiap trade di akun yang Connected. | Kirim link daftar resmi https:/]
+**Rosa:** [daftar_member: dibuat] Akun Bull Babe sudah dibuat dengan email da•••@outlook. [arahan: Member trading aktif: tekankan rebate dihitung dari tiap trade di akun yang Connected. | Kirim link daftar resmi https://bullbabecapital.com/go/vantage/ dan langkah singkat daftar Vantage dari playbook, pakai email yang sama dengan akun Bull Babe. Minta kabari nomor akun trading-nya kalau sudah jadi. Bila member bilang sudah selesai daftar, catat punya_akun=sudah.]
 
 Catatan funnel terakhir (dibaca Rosa):
 
@@ -293,14 +302,13 @@ BAHASA: member menulis dalam bahasa Inggris. Balas SELURUHNYA dalam bahasa Inggr
 Member datang dari tombol Daftar di situs (teks prefill) untuk broker Vantage. Jangan bertanya ulang broker pilihannya.
 Jawaban yang sudah tercatat: frekuensi trading: mingguan; punya akun broker pilihan: belum; broker yang biasa dipakai: Vantage; paham rebate: belum. Jangan menanyakan ulang.
 Pertanyaan berikutnya (SATU pertanyaan saja di pesan ini, kalimat boleh disesuaikan): "So the rebate is recorded under your name, could you send your full name (as on your ID) and the email you want to use? Ideally the same email as your Vantage account."
-- Member belum paham rebate: jelaskan singkat bedanya (tanpa Bull Babe rebate-nya 0; lewat Bull Babe tiap trade, profit atau loss, tetap dapat 90% dari komisi IB) dengan SATU contoh simulasi dan kalimat risiko, lalu lanjut ke pertanyaan berikutnya. Kirim edukasi ini sekali saja.
 - Member trading aktif: tekankan rebate dihitung dari tiap trade di akun yang Connected.
 - Setelah member mengirim nama dan email, panggil daftar_member mode preview; bacakan nama dan email itu persis dan minta balas YA. Baru setelah YA di pesan berikutnya, panggil mode submit.
 - Setiap kali member menjawab salah satu pertanyaan di atas, panggil catat_funnel dengan jawabannya (nilai baku). Kalau member bertanya hal lain, jawab dulu pertanyaannya, lalu kembali ke pertanyaan berikutnya.
 - Semua dijawab AI 24 jam; jangan menulis pesan "di luar jam kerja". Tanpa sinyal, entry, saran lot/modal, janji profit, kata "gagal"/"ditolak", dan jangan pernah minta password/OTP broker.
 ```
 
-State tersimpan: `{"lang":"en","broker":"vantage","prefill":true,"answers":{"frekuensi":"mingguan","punya_akun":"belum","broker_biasa":"Vantage","paham_rebate":"belum"},"member_status":"created","chat_started":true,"qualified":true,"deposit":false}`
+State tersimpan: `{"lang":"en","broker":"vantage","prefill":true,"answers":{"edukasi":"terkirim","frekuensi":"mingguan","punya_akun":"belum","broker_biasa":"Vantage","paham_rebate":"belum"},"member_status":"created","chat_started":true,"qualified":true,"deposit":false}`
 
 Panggilan ke WordPress palsu (4):
 
@@ -419,9 +427,9 @@ Panggilan ke WordPress palsu (3):
 
 **Member:** belum buka posisi
 
-> alat `catat_funnel` {"sudah_posisi":"belum"} → `tercatat`; berikutnya: "Udah buka posisi pertama di akun itu, Kak?"
+> alat `catat_funnel` {"sudah_posisi":"belum"} → `tercatat`
 
-**Rosa:** Udah buka posisi pertama di akun itu, Kak?
+**Rosa:** [arahan: Member belum buka posisi: JANGAN menanyakan posisi lagi. Sampaikan bahwa trade pertama di akun yang Connected akan kebaca otomatis dan rebate-nya muncul di app setelah broker mencatat komisi; trading sesuai rencana Kakak sendiri. Tanpa sinyal, entry, lot, arah market, atau dorongan menambah trading.]
 
 Catatan funnel terakhir (dibaca Rosa):
 
@@ -525,13 +533,13 @@ Panggilan ke WordPress palsu (1):
 Hasil tick: `{"sent":8,"skipped":2}`
 
 - 6281100000001@c.us: Kak, ini link daftar Valetax lewat Bull Babe: https://bullbabecapital.com/go/valetax/ Pakai email yang sama dengan akun Bull Babe ya. Bagian mana yang bikin bingung? (Balas STOP kalau nggak mau dikabari lagi.)
-- 6281100000003@c.us: Halo Kak, masih mau lanjut daftar akun PU Prime? Kirim email Kakak aja, sisanya aku bantu step by step di chat ini. (Balas STOP kalau nggak mau dikabari lagi.)
-- 6281100000004@c.us: Halo Kak, masih mau lanjut daftar akun VT Markets? Kirim email Kakak aja, sisanya aku bantu step by step di chat ini. (Balas STOP kalau nggak mau dikabari lagi.)
+- 6281100000003@c.us: Halo Kak, masih mau lanjut daftar akun PU Prime? Kirim nama lengkap dan email Kakak aja, sisanya aku bantu step by step di chat ini. (Balas STOP kalau nggak mau dikabari lagi.)
+- 6281100000004@c.us: Halo Kak, masih mau lanjut daftar akun VT Markets? Kirim nama lengkap dan email Kakak aja, sisanya aku bantu step by step di chat ini. (Balas STOP kalau nggak mau dikabari lagi.)
 - 6581100000005@c.us: Here is the link to register at Vantage through Bull Babe: https://bullbabecapital.com/go/vantage/ Please use the same email as your Bull Babe account. Which part feels confusing? (Reply STOP if you do not want more reminders.)
 - 6281100000006@c.us: Kak, kalau akun Ultima-nya sudah jadi, kirim email login Ultima dan nomor akun trading-nya ke sini ya (jangan kirim password). Nomor akunnya biasanya ada di email dari Ultima setelah daftar. (Balas STOP kalau nggak mau dikabari lagi.)
 - 6281100000007@c.us: Kak, kalau akun HFM-nya sudah jadi, kirim email login HFM dan nomor akun trading-nya ke sini ya (jangan kirim password). Nomor akunnya biasanya ada di email dari HFM setelah daftar. (Balas STOP kalau nggak mau dikabari lagi.)
 - 6281100000008@c.us: Makasih sudah deposit, Kak. Trade pertama di akun Valetax yang Connected akan kebaca otomatis, lalu rebate-nya muncul di app setelah broker mencatat komisi. Trading sesuai rencana Kakak sendiri ya. (Balas STOP kalau nggak mau dikabari lagi.)
-- 6281100000010@c.us: Halo Kak, masih mau lanjut daftar akun Valetax? Kirim email Kakak aja, sisanya aku bantu step by step di chat ini. (Balas STOP kalau nggak mau dikabari lagi.)
+- 6281100000010@c.us: Halo Kak, masih mau lanjut daftar akun Valetax? Kirim nama lengkap dan email Kakak aja, sisanya aku bantu step by step di chat ini. (Balas STOP kalau nggak mau dikabari lagi.)
 
 Hitungan tersimpan: `[{"chat_id":"6281100000001@c.us","stage_key":"no_broker_signup","sent_count":1},{"chat_id":"6281100000003@c.us","stage_key":"no_email","sent_count":1},{"chat_id":"6281100000004@c.us","stage_key":"no_email","sent_count":1},{"chat_id":"6281100000006@c.us","stage_key":"no_account_number","sent_count":1},{"chat_id":"6281100000007@c.us","stage_key":"no_account_number","sent_count":1},{"chat_id":"6281100000008@c.us","stage_key":"deposit_no_trade","sent_count":1},{"chat_id":"6281100000010@c.us","stage_key":"no_email","sent_count":1},{"chat_id":"6581100000005@c.us","stage_key":"no_broker_signup","sent_count":1}]`
 

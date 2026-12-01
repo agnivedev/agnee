@@ -86,7 +86,7 @@ test('sambutan: tiap langkah satu langkah berikutnya, sapaan Kak, tanpa kata ter
     processing: [/sedang kami cek/, /Connected/],
     connected: [/Selamat/, /Connected/, /setelah posisi pertama ditutup/],
   };
-  for (const step of mf.STEPS) {
+  for (const step of mf.STEPS.slice(0, 6)) {
     const text = mf.welcomeText({ step, name: 'Budi Santoso' });
     assert.match(text, /^Halo Kak Budi, aku Rosa dari Bull Babe Capital\./, step);
     assert.match(text, /90% komisi IB/, step);
@@ -99,7 +99,27 @@ test('sambutan: tiap langkah satu langkah berikutnya, sapaan Kak, tanpa kata ter
 });
 
 test('sambutan: langkah memetakan ke tahap funnel yang benar', () => {
-  assert.deepEqual(mf.STEPS.map((s) => mf.STAGE_BY_STEP[s]), ['signup', 'signup', 'signup', 'signup', 'processing', 'connected']);
+  assert.deepEqual(mf.STEPS.map((s) => mf.STAGE_BY_STEP[s]), ['signup', 'signup', 'signup', 'signup', 'processing', 'connected', 'connected', 'rebate', 'rebate', undefined]);
+});
+
+test('sambutan step baru (funnel WA 1 Des): ID + EN, tanpa intro, tanpa sinyal/janji/kata terlarang', () => {
+  const must = {
+    first_trade: [/Trade pertama/, /H\+1/, /berisiko/], first_rebate: [/Rebate pertama/, /Dashboard/, /Forgot password/],
+    share_invite: [/menu Friends/, /95% dari komisi IB/, /Network Reward/], idle_14: [/tetap Connected/, /balas chat ini/],
+  };
+  for (const step of ['first_trade', 'first_rebate', 'share_invite', 'idle_14']) {
+    const id = mf.welcomeText({ step, name: 'Budi Santoso', intro: true });
+    const en = mf.welcomeText({ step, name: 'Budi Santoso', language: 'en', intro: true });
+    assert.match(id, /^Halo Kak Budi, aku Rosa dari Bull Babe Capital\./, step);
+    assert.match(en, /^Hi Budi, I'm Rosa from Bull Babe Capital\./, step);
+    // Penjelasan pendaftaran tidak ditempel ke sapaan member lama, walau ini sambutan pertama yang tercatat.
+    assert.doesNotMatch(id, /90% komisi IB balik/, step);
+    assert.doesNotMatch(`${id} ${en}`, /\bkamu\b|gagal|ditolak|sinyal|signal|entry|pasti|guarantee(?!d)|tambah lot|cuan/i, step);
+    assert.doesNotMatch(en, /\bKak\b|Kakak|sudah|akun/, step);
+    for (const re of must[step]) assert.match(id, re, `${step} ${re}`);
+  }
+  assert.deepEqual(mf.stepChain('idle_14'), ['idle_14']);
+  assert.equal(mf.stepChain('first_rebate').indexOf('first_rebate'), 7);
 });
 
 test('event dengan step: Agnee menulis teks Rosa sendiri (text pengirim diabaikan) dan mengirim ke member', async (t) => {
@@ -116,7 +136,7 @@ test('event dengan step: Agnee menulis teks Rosa sendiri (text pengirim diabaika
 
 test('enam langkah berurutan: enam pesan berbeda, penjelasan Bull Babe hanya di yang pertama', async (t) => {
   const { server, sentTo } = await app(t);
-  for (const step of mf.STEPS) assert.equal((await legacy(server, stepBody(step))).json().sent, true, step);
+  for (const step of mf.STEPS.slice(0, 6)) assert.equal((await legacy(server, stepBody(step))).json().sent, true, step);
   const sent = await sentTo(CHAT);
   assert.equal(sent.length, 6);
   assert.match(sent[0].body, /90% komisi IB/);
@@ -214,4 +234,27 @@ test('lead dengan step langkah tak dikenal: step diabaikan, teks lama dipakai', 
   const lead = { version: 1, source: 'bullbabe-member', lead: { submissionId: 'member-10', name: 'Budi', whatsapp: '08123456789', language: 'id', step: 'aneh', welcomeText: 'TEKS LAMA' } };
   await server.inject({ method: 'POST', url: '/webhook/lead', ...sign(lead, LEGACY_SECRET) });
   assert.equal((await sentTo(CHAT))[0].body, 'TEKS LAMA');
+});
+
+test('step baru: first_trade -> first_rebate -> share_invite urut dan tidak mundur; idle_14 berdiri sendiri', async (t) => {
+  const tick = fakeClock(t);
+  const { server, sentTo } = await app(t);
+  assert.equal((await legacy(server, stepBody('connected'))).json().sent, true);
+  tick(2 * 60_000);
+  assert.equal((await legacy(server, stepBody('first_rebate'))).json().sent, true);
+  tick(2 * 60_000);
+  // first_trade datang terlambat setelah first_rebate: tidak mundur.
+  assert.deepEqual((await legacy(server, stepBody('first_trade'))).json(), { ok: true, sent: false, reason: 'already_welcomed' });
+  tick(2 * 60_000);
+  // idle_14 tidak terhalang langkah urut, dan sesudahnya share_invite tetap boleh.
+  assert.equal((await legacy(server, stepBody('idle_14'))).json().sent, true);
+  tick(2 * 60_000);
+  assert.equal((await legacy(server, stepBody('share_invite'))).json().sent, true);
+  tick(2 * 60_000);
+  assert.deepEqual((await legacy(server, stepBody('idle_14', { id: 'st-idle-2' }))).json(), { ok: true, sent: false, reason: 'already_welcomed' });
+  const sent = await sentTo(CHAT);
+  assert.equal(sent.length, 4);
+  assert.match(sent[1].body, /Rebate pertama/);
+  assert.match(sent[2].body, /tetap Connected/);
+  assert.match(sent[3].body, /menu Friends/);
 });

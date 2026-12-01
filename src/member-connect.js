@@ -88,12 +88,12 @@ function cleanInput(args = {}) {
   return { ok: Object.keys(errors).length === 0, errors, value: { broker, identity, trading_number: trading } };
 }
 
-const YES_RE = /^(ya|iya|iyaa+|yaa+|yap|yup|yes|y|betul|benar|bener|ok|oke|okay|oke siap|siap|sip|lanjut|lanjutkan|setuju|boleh|silakan|silahkan|gas|sudah benar|udah bener)(\s+(kak|kakak|rosa|banget|bgt|betul|benar|bener|ya|dong|deh|lanjut|silakan|silahkan|aja|saja))*$/i;
-const NO_HINT_RE = /\b(tidak|bukan|salah|ganti|ubah|koreksi|batal|jangan|belum|tunggu|sebentar|stop|ralat)\b|\?/i;
+const YES_RE = /^(ya|iya|iyaa+|yaa+|yap|yup|yes|yess+|yeah|yep|y|betul|benar|bener|ok|oke|okay|oke siap|siap|sip|lanjut|lanjutkan|setuju|boleh|silakan|silahkan|gas|sudah benar|udah bener|correct|right|thats right|that s right|sure|confirm|confirmed|go ahead|proceed)(\s+(kak|kakak|rosa|banget|bgt|betul|benar|bener|ya|dong|deh|lanjut|silakan|silahkan|aja|saja|correct|right|please|thanks|thank you|go ahead|proceed|its correct|it s correct|that s correct|thats correct))*$/i;
+const NO_HINT_RE = /\b(tidak|bukan|salah|ganti|ubah|koreksi|batal|jangan|belum|tunggu|sebentar|stop|ralat|no|not|wrong|change|wait|cancel|incorrect)\b|\?/i;
 
 /** Persetujuan yang jelas dan pendek. Ragu = bukan persetujuan (Rosa bertanya ulang). */
 function isApproval(text) {
-  const t = String(text || '').replace(/[,.!]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = String(text || '').replace(/[,.!'’]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t || t.length > 40) return false;
   if (NO_HINT_RE.test(t)) return false;
   return YES_RE.test(t);

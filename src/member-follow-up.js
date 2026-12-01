@@ -90,14 +90,14 @@ function decide(row, now = new Date()) {
 const TEXT = {
   no_email: {
     id: [
-      'Halo Kak, masih mau lanjut daftar akun {broker}? Kirim email Kakak aja, sisanya aku bantu step by step di chat ini. (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Kak, aku tinggal butuh email Kakak buat bikin akun Bull Babe-nya. Habis itu langsung aku kirim langkah daftar {broker}-nya.',
-      'Aku tutup dulu ya, Kak. Kalau nanti mau lanjut daftar, cukup balas email Kakak di chat ini.',
+      'Halo Kak, masih mau lanjut daftar akun {broker}? Kirim nama lengkap dan email Kakak aja, sisanya aku bantu step by step di chat ini. (Balas STOP kalau nggak mau dikabari lagi.)',
+      'Kak, aku tinggal butuh nama lengkap dan email Kakak buat bikin akun Bull Babe-nya. Habis itu langsung aku kirim langkah daftar {broker}-nya.',
+      'Aku tutup dulu ya, Kak. Kalau nanti mau lanjut daftar, cukup balas nama lengkap dan email Kakak di chat ini.',
     ],
     en: [
-      'Hi, still want to continue registering your {broker} account? Just send me your email and I will guide you step by step here. (Reply STOP if you do not want more reminders.)',
-      'I only need your email to create your Bull Babe account. Right after that I will send the {broker} sign-up steps.',
-      'I will pause here for now. Whenever you want to continue, just reply with your email in this chat.',
+      'Hi, still want to continue registering your {broker} account? Just send me your full name and email and I will guide you step by step here. (Reply STOP if you do not want more reminders.)',
+      'I only need your full name and email to create your Bull Babe account. Right after that I will send the {broker} sign-up steps.',
+      'I will pause here for now. Whenever you want to continue, just reply with your full name and email in this chat.',
     ],
   },
   no_broker_signup: {

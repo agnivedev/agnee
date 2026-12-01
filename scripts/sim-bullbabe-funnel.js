@@ -324,6 +324,7 @@ async function main() {
     '- Sesudah akun dibuat, catatan funnel di prompt masih menanyakan email (disusun sebelum alat jalan). Kini hasil daftar_member membawa langkah berikutnya.',
     '- Jawaban "belum" untuk deposit/posisi membuat pertanyaan yang sama diulang. Kini Rosa memberi arahan tanpa bertanya ulang; pengingat berikutnya lewat tindak lanjut per tahap.',
     '- Pesan edukasi hanya berupa arahan dan penanda "sudah dikirim" tidak pernah ditulis. Kini catat_funnel mengembalikan teks edukasi (ID/EN, simulasi D9 + risiko) di sampaikan_dulu sekali per chat, plus satu kalimat untuk broker yang belum didukung.',
+    '- Arahan Hanny 1 Des (satu jalur, 1-2 pilihan per langkah): pertanyaan broker tanpa daftar opsi, tanggapan broker tak didukung langsung kembali ke broker pilihan, edukasi dipendekkan, link daftar hanya satu per pesan, tiap tindak lanjut berakhir dengan satu aksi (link /go/, kirim nomor akun, SUDAH DEPOSIT, SUDAH TRADING, salin link Friends), dan Rosa tidak mengirim pengingat dalam 20 jam sesudah pesan yang dipicu WordPress.',
     '- Broker ditunda (TMGM) lanjut ke tanya-jawab. Kini Rosa diminta memilih broker lain dulu. Chat @lid tidak lagi ditagih email lewat tindak lanjut.',
     '',
     'Bentuk respons WordPress palsu mengikuti bullbabe PR #95 (agnee-funnel.php, agnee-connect.php).',

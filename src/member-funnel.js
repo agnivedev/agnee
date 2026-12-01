@@ -128,16 +128,16 @@ const STEP_TEXT = {
   },
   // Tanpa sinyal, saran lot, atau dorongan menambah trading (plan 4.2). Angka rebate dibaca Rosa lewat cek_member, bukan di sini.
   first_trade: {
-    id: 'Trade pertama Kakak sudah kebaca 🎉 Rebate-nya masuk di app setelah broker mencatat komisinya, biasanya H+1. Trading tetap berisiko ya, Kak.',
-    en: 'Your first trade has been picked up 🎉 The rebate shows up in the app once the broker records the commission, usually the next day. Trading is still risky.',
+    id: `Trade pertama Kakak sudah kebaca 🎉 Rebate-nya masuk setelah broker mencatat komisinya, biasanya H+1; cek di Dashboard ${APP}. Trading tetap berisiko ya, Kak.`,
+    en: `Your first trade has been picked up 🎉 The rebate arrives once the broker records the commission, usually the next day; check it on the Dashboard at ${APP}. Trading is still risky.`,
   },
   first_rebate: {
     id: `Rebate pertama Kakak sudah masuk! Saldonya bisa dicek di Dashboard ${APP}. Belum pernah Login? Pakai Forgot password di halaman Login untuk atur password.`,
     en: `Your first rebate is in! Check the balance on the Dashboard at ${APP}. Never logged in? Use Forgot password on the Login page to set your password.`,
   },
   share_invite: {
-    id: 'Kakak bisa ajak teman lewat link undangan di menu Friends di app. Tiap teman yang Connected bikin bagian Kakak bisa naik sampai 95% dari komisi IB lewat Network Reward; rinciannya ada di menu Friends.',
-    en: 'You can invite friends with your invite link in the Friends menu of the app. Each friend who gets Connected can raise your share up to 95% of the IB commission through Network Reward; details are in the Friends menu.',
+    id: `Salin link undangan di menu Friends ${APP} dan kirim ke satu teman yang trading. Tiap teman yang Connected bikin bagian Kakak bisa naik sampai 95% dari komisi IB lewat Network Reward.`,
+    en: `Copy your invite link from the Friends menu at ${APP} and send it to one friend who trades. Each friend who gets Connected can raise your share up to 95% of the IB commission through Network Reward.`,
   },
   idle_14: {
     id: `Lama nggak kedengaran nih, Kak. Akun Kakak tetap Connected, dan rebate kembali tercatat kapan pun Kakak trading lagi. Kalau ada yang bikin bingung di app ${APP}, balas chat ini ya.`,

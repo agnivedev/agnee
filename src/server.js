@@ -90,6 +90,8 @@ const memberWaFunnelStore = require('./member-wa-funnel-store.js');
 const memberCreate = require('./member-create.js');
 const memberFollowUp = require('./member-follow-up.js');
 // Laporan deposit dari member (plan langkah 10): "SUDAH DEPOSIT", "udah depo", "deposit done".
+// "SUDAH TRADING" / "TRADING DONE" dari tindak lanjut tahap deposit_no_trade.
+const TRADE_REPORT_RE = /\b(?:sudah|udah|udh|sdh|dah)\s*(?:trading|trade|buka\s+posisi|op)\b|\btrading\s*done\b|\balready\s+(?:traded|trading|opened)/i;
 const DEPOSIT_REPORT_RE = /\b(?:sudah|udah|udh|sdh|dah)\s*(?:deposit|depo|dp)\b|\bdeposit\s*(?:done|sudah|udah)\b|\balready\s+deposit/i;
 const nervaTools = require('./nerva-tools.js');
 const nervaProactive = require('./nerva-proactive.js');
@@ -2413,6 +2415,12 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         answers.sudah_deposit = 'sudah';
         changes.answers = answers;
       }
+      // Hanya sesudah Connected: "sudah trading" di tanya-jawab awal berarti pengalaman, bukan posisi pertama.
+      if (['connected', 'rebate', 'wd'].includes(stageRow?.stage) && TRADE_REPORT_RE.test(String(text || '')) && answers.sudah_posisi !== 'sudah') {
+        answers.sudah_posisi = 'sudah';
+        if (!answers.sudah_deposit) answers.sudah_deposit = 'sudah';
+        changes.answers = answers;
+      }
       // Penanda dipasang SEBELUM kirim (pesan beruntun tidak mengirim event ganda) dan dilepas bila WP tidak menerima.
       if (!row.chatStartedSentAt && phone) { events.push('chat_started'); changes.chatStartedSentAt = new Date(); }
       if ((changes.answers || row.answers || {}).sudah_deposit === 'sudah' && !row.depositReportedSentAt && phone) {
@@ -2460,7 +2468,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         const { answers, broker } = memberWaFunnel.cleanAnswers(args);
         // Disampaikan dulu sebelum pertanyaan berikutnya: edukasi (sekali per chat) dan tanggapan broker tak didukung.
         const withPreamble = (prev, merged, out) => {
-          const before = memberWaFunnel.preambleFor(prev, merged, state.lang);
+          const before = memberWaFunnel.preambleFor(prev, merged, state.lang, scratch.broker || state.broker);
           if (before.length) {
             out.sampaikan_dulu = before;
             out.arahan = ['Sampaikan isi sampaikan_dulu di pesan ini (edukasi: kirim persis, termasuk label simulasi dan kalimat risiko), lalu ajukan pertanyaan_berikutnya.', ...(out.arahan || [])];
@@ -2471,14 +2479,14 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
           const prev = { ...scratch.answers };
           Object.assign(scratch.answers, answers);
           if (broker) scratch.broker = broker;
-          const pre = memberWaFunnel.preambleFor(prev, scratch.answers, scratch.lang);
+          const pre = memberWaFunnel.preambleFor(prev, scratch.answers, scratch.lang, scratch.broker);
           if (pre.some((t) => t.includes('90%'))) scratch.answers.edukasi = 'terkirim';
           const next = memberWaFunnel.nextStep(view(scratch));
           return withPreamble(prev, { ...prev, ...answers }, { status: 'tercatat', simulasi: dry || undefined, pertanyaan_berikutnya: next.question || null, arahan: next.guidance });
         }
         const cur = await store.get(companyId, chatId);
         const merged = { ...(cur?.answers || {}), ...answers };
-        const preamble = memberWaFunnel.preambleFor(cur?.answers || {}, merged, cur?.lang || state.lang);
+        const preamble = memberWaFunnel.preambleFor(cur?.answers || {}, merged, cur?.lang || state.lang, cur?.broker);
         // Edukasi dianggap terkirim begitu dititipkan ke balasan ini: tidak diulang di giliran atau tindak lanjut berikutnya.
         if (preamble.some((t) => t.includes('90%'))) merged.edukasi = 'terkirim';
         let next = await store.patch(companyId, chatId, { answers: merged, ...(broker ? { broker } : {}) });

@@ -208,11 +208,11 @@ test('sampaikan dulu: edukasi sekali saat paham_rebate=belum (ID/EN, simulasi D9
   assert.deepEqual(f.preambleFor({ paham_rebate: 'belum' }, { paham_rebate: 'belum' }, 'id'), [], 'tidak diulang');
   assert.deepEqual(f.preambleFor({}, { paham_rebate: 'belum', edukasi: 'terkirim' }, 'id'), [], 'sudah terkirim');
   assert.deepEqual(f.preambleFor({}, { paham_rebate: 'sudah' }, 'id'), []);
-  const octa = f.preambleFor({}, { broker_biasa: 'OctaFX' }, 'id');
-  assert.equal(octa.length, 1);
-  assert.match(octa[0], /^OctaFX belum didukung Bull Babe, Kak; yang didukung sekarang Valetax, Exness/);
-  assert.doesNotMatch(octa[0], /TMGM/);
-  assert.match(f.preambleFor({}, { broker_biasa: 'OctaFX' }, 'en')[0], /^OctaFX is not supported by Bull Babe yet/);
+  // Satu jalur: tanpa daftar broker, langsung lanjut broker pilihan.
+  const octa = f.preambleFor({}, { broker_biasa: 'OctaFX' }, 'id', 'puprime');
+  assert.deepEqual(octa, ['OctaFX belum didukung Bull Babe, Kak, jadi kita lanjut daftar PU Prime ya.']);
+  assert.deepEqual(f.preambleFor({}, { broker_biasa: 'OctaFX' }, 'en', 'puprime'), ['OctaFX is not supported by Bull Babe yet, so we will continue with PU Prime.']);
+  assert.match(f.preambleFor({}, { broker_biasa: 'OctaFX' }, 'id', 'tmgm')[0], /lanjut dengan broker yang didukung/);
   assert.deepEqual(f.preambleFor({}, { broker_biasa: 'Exness' }, 'id'), []);
   assert.deepEqual(f.preambleFor({}, { broker_biasa: 'belum_pernah' }, 'id'), []);
   // Penanda internal edukasi tidak bocor ke catatan prompt maupun event qualified.
@@ -220,4 +220,18 @@ test('sampaikan dulu: edukasi sekali saat paham_rebate=belum (ID/EN, simulasi D9
   assert.doesNotMatch(f.contextSection(st), /edukasi: terkirim/);
   assert.doesNotMatch(f.nextStep(st).guidance.join(' '), /SATU contoh simulasi/);
   assert.equal(f.qualifiedData(st).answers.edukasi, undefined);
+});
+
+test('satu langkah per pesan: pertanyaan broker tanpa daftar opsi, edukasi pendek, aturan tertulis di catatan prompt', () => {
+  assert.equal(f.QUESTION.broker.id, 'Mau daftar akun di broker mana, Kak?');
+  assert.doesNotMatch(f.QUESTION.broker.en, /Valetax|,/);
+  for (const lang of ['id', 'en']) {
+    const lines = f.EDUCATION[lang].split('\n');
+    assert.ok(lines.length <= 5, lang);
+    assert.ok(f.EDUCATION[lang].length < 520, `${lang} ${f.EDUCATION[lang].length}`);
+  }
+  assert.match(f.contextSection(base), /SATU langkah per pesan: satu link ATAU satu pertanyaan, paling banyak dua pilihan/);
+  const daftar = f.nextStep({ ...base, memberKnown: true, answers: { paham_rebate: 'sudah', broker_biasa: 'Valetax', punya_akun: 'belum', frekuensi: 'harian' } });
+  assert.equal((daftar.guidance.join(' ').match(/https?:\/\//g) || []).length, 1, 'satu link');
+  assert.match(daftar.guidance.join(' '), /SATU link saja/);
 });

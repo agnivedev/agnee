@@ -69,7 +69,7 @@ function createStore(pool) {
       if (!ready) return [];
       const r = await pool.query(`
         SELECT ${cols('f.')},
-               m.stage AS "memberStage", m.stage_at AS "memberStageAt",
+               m.stage AS "memberStage", m.stage_at AS "memberStageAt", m.last_event_at AS "memberLastEventAt",
                COALESCE((SELECT array_agg(w.step) FROM member_welcomes w WHERE w.company_id = f.company_id AND w.chat_id = f.chat_id), '{}') AS welcomes,
                COALESCE((SELECT jsonb_object_agg(u.stage_key, jsonb_build_object('count', u.sent_count, 'at', u.last_sent_at))
                            FROM member_follow_ups u WHERE u.company_id = f.company_id AND u.chat_id = f.chat_id), '{}'::jsonb) AS "followUps",
@@ -147,7 +147,7 @@ function createMemoryStore() {
           if (c === companyId && ch === r.chatId) fu[sk] = { count: v.count, at: v.at };
         }
         const x = extra[r.chatId] || {};
-        out.push({ ...clone(r), memberStage: x.memberStage || null, memberStageAt: x.memberStageAt || null, welcomes: x.welcomes || [], followUps: fu, connectSubmitted: Boolean(x.connectSubmitted) });
+        out.push({ ...clone(r), memberStage: x.memberStage || null, memberStageAt: x.memberStageAt || null, memberLastEventAt: x.memberLastEventAt || null, welcomes: x.welcomes || [], followUps: fu, connectSubmitted: Boolean(x.connectSubmitted) });
       }
       return out.slice(0, limit);
     },

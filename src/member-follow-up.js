@@ -76,6 +76,9 @@ function decide(row, now = new Date()) {
   if (count >= MAX_PER_STAGE) return { send: false, stageKey, reason: 'exhausted' };
   const lastAny = Math.max(0, ...Object.values(row.followUps || {}).map((x) => ts(x?.at)));
   if (lastAny && now.getTime() - lastAny < CHAT_GAP_MS) return { send: false, stageKey, reason: 'chat_gap' };
+  // Pesan yang dipicu WordPress (sambutan step, nudge connect, notifikasi akun) juga dihitung: Rosa tidak
+  // menyusul dengan pengingat dalam 20 jam sesudahnya, supaya member tidak menerima dua pesan berdekatan.
+  if (row.memberLastEventAt && now.getTime() - ts(row.memberLastEventAt) < CHAT_GAP_MS) return { send: false, stageKey, reason: 'wp_message_gap' };
   const anchor = Math.max(ts(row.lastInboundAt), ts(row.memberStageAt), ts(fu.at));
   if (!anchor) return { send: false, stageKey, reason: 'no_anchor' };
   const due = anchor + STAGES[stageKey].delays[count] + jitterMs(row.chatId, stageKey, count);
@@ -88,76 +91,77 @@ function decide(row, now = new Date()) {
 
 // {broker} {link}. Tanpa sinyal, janji profit, nominal deposit, kata gagal/ditolak. STOP disebut di sentuhan pertama tiap tahap.
 const TEXT = {
+  // Arahan Hanny 1 Des: satu jalur, satu aksi per pesan (satu link atau satu balasan yang diminta).
   no_email: {
     id: [
-      'Halo Kak, masih mau lanjut daftar akun {broker}? Kirim nama lengkap dan email Kakak aja, sisanya aku bantu step by step di chat ini. (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Kak, aku tinggal butuh nama lengkap dan email Kakak buat bikin akun Bull Babe-nya. Habis itu langsung aku kirim langkah daftar {broker}-nya.',
-      'Aku tutup dulu ya, Kak. Kalau nanti mau lanjut daftar, cukup balas nama lengkap dan email Kakak di chat ini.',
+      'Halo Kak, masih mau lanjut daftar akun {broker}? Balas nama lengkap dan email Kakak di sini, sisanya aku bantu. (Balas STOP kalau nggak mau dikabari lagi.)',
+      'Kak, tinggal satu langkah: balas nama lengkap sesuai KTP dan email Kakak, nanti akun Bull Babe-nya aku buatkan dari chat ini.',
+      'Ini pengingat terakhir dariku, Kak. Kapan pun mau lanjut, cukup balas nama lengkap dan email Kakak di chat ini.',
     ],
     en: [
-      'Hi, still want to continue registering your {broker} account? Just send me your full name and email and I will guide you step by step here. (Reply STOP if you do not want more reminders.)',
-      'I only need your full name and email to create your Bull Babe account. Right after that I will send the {broker} sign-up steps.',
-      'I will pause here for now. Whenever you want to continue, just reply with your full name and email in this chat.',
+      'Hi, still want to continue registering your {broker} account? Reply with your full name and email here and I will handle the rest. (Reply STOP if you do not want more reminders.)',
+      'Just one step left: reply with your full name (as on your ID) and email, and I will create your Bull Babe account from this chat.',
+      'This is my last reminder. Whenever you want to continue, just reply with your full name and email here.',
     ],
   },
   no_broker_signup: {
     id: [
-      'Kak, ini link daftar {broker} lewat Bull Babe: {link} Pakai email yang sama dengan akun Bull Babe ya. Bagian mana yang bikin bingung? (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Gimana daftar {broker}-nya, Kak? Kalau ada langkah yang macet, kirim aja screenshot atau ceritain di sini, aku bantu.',
-      'Aku nggak kirim pengingat lagi ya, Kak. Link daftar {broker}-nya tetap bisa dipakai kapan saja: {link}',
+      'Kak, daftar {broker} lewat link ini ya, pakai email yang sama dengan akun Bull Babe: {link} (Balas STOP kalau nggak mau dikabari lagi.)',
+      'Sudah selesai daftar {broker}, Kak? Kalau sudah, kirim nomor akun trading-nya ke sini. Kalau belum, linknya: {link}',
+      'Ini pengingat terakhir dariku, Kak. Link daftar {broker}-nya tetap bisa dipakai kapan saja: {link}',
     ],
     en: [
-      'Here is the link to register at {broker} through Bull Babe: {link} Please use the same email as your Bull Babe account. Which part feels confusing? (Reply STOP if you do not want more reminders.)',
-      'How is the {broker} sign-up going? If a step got stuck, tell me here and I will help.',
+      'Please register at {broker} through this link, using the same email as your Bull Babe account: {link} (Reply STOP if you do not want more reminders.)',
+      'Done registering at {broker}? If so, send your trading account number here. If not yet, here is the link: {link}',
       'This is my last reminder. The {broker} sign-up link stays valid anytime: {link}',
     ],
   },
   no_account_number: {
     id: [
-      'Kak, kalau akun {broker}-nya sudah jadi, kirim email login {broker} dan nomor akun trading-nya ke sini ya (jangan kirim password). Nomor akunnya biasanya ada di email dari {broker} setelah daftar. (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Nomor akun trading {broker} Kakak sudah ketemu? Begitu dikirim, aku ajukan Connect-nya dari chat ini.',
-      'Aku nggak kirim pengingat lagi ya, Kak. Kapan pun nomor akun {broker}-nya siap, kirim aja ke sini.',
+      'Kak, kirim email login {broker} dan nomor akun trading-nya ke sini ya (jangan kirim password), nanti aku ajukan Connect-nya. (Balas STOP kalau nggak mau dikabari lagi.)',
+      'Nomor akun trading {broker} biasanya ada di email dari {broker} setelah daftar. Kirim ke sini ya, Kak, bareng email login {broker}-nya.',
+      'Ini pengingat terakhir dariku, Kak. Kapan pun nomor akun {broker}-nya siap, kirim aja ke sini.',
     ],
     en: [
-      'Once your {broker} account is ready, send me your {broker} login email and trading account number here (never your password). The account number is usually in the email {broker} sent after sign-up. (Reply STOP if you do not want more reminders.)',
-      'Found your {broker} trading account number yet? As soon as you send it, I will submit the Connect from this chat.',
+      'Please send your {broker} login email and trading account number here (never your password), and I will submit the Connect for you. (Reply STOP if you do not want more reminders.)',
+      'Your {broker} trading account number is usually in the email {broker} sent after sign-up. Send it here together with your {broker} login email.',
       'This is my last reminder. Whenever your {broker} account number is ready, just send it here.',
     ],
   },
   connected_no_deposit: {
     id: [
-      'Kak, akun {broker}-nya sudah Connected. Kalau sudah deposit di {broker}, balas SUDAH DEPOSIT ya, nanti aku bantu tips biar rebate pertamanya cepat kelihatan. (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Sekadar mengingatkan, Kak: rebate mulai tercatat begitu ada trading di akun yang Connected. Deposit dan kapan mulai trading tetap keputusan Kakak. Kalau sudah deposit, balas SUDAH DEPOSIT.',
-      'Aku nggak kirim pengingat lagi ya, Kak. Kalau ada pertanyaan soal akun atau rebate, balas chat ini kapan saja.',
+      'Kak, akun {broker}-nya sudah Connected. Kalau sudah deposit di {broker}, balas SUDAH DEPOSIT ya. (Balas STOP kalau nggak mau dikabari lagi.)',
+      'Rebate mulai tercatat begitu ada trading di akun yang Connected; deposit tetap keputusan Kakak. Kalau sudah deposit, balas SUDAH DEPOSIT.',
+      'Ini pengingat terakhir dariku, Kak. Kalau nanti sudah deposit, cukup balas SUDAH DEPOSIT di chat ini.',
     ],
     en: [
-      'Your {broker} account is Connected. Once you have deposited at {broker}, reply DEPOSIT DONE and I will share tips so your first rebate shows up quickly. (Reply STOP if you do not want more reminders.)',
-      'Just a reminder: rebate starts being recorded once there is trading on the Connected account. Depositing and when to start trading are your decision. If you have deposited, reply DEPOSIT DONE.',
-      'This is my last reminder. If you have any questions about your account or rebate, reply here anytime.',
+      'Your {broker} account is Connected. Once you have deposited at {broker}, reply DEPOSIT DONE. (Reply STOP if you do not want more reminders.)',
+      'Rebate starts being recorded once there is trading on the Connected account; depositing is your decision. If you have deposited, reply DEPOSIT DONE.',
+      'This is my last reminder. Once you have deposited, just reply DEPOSIT DONE here.',
     ],
   },
   deposit_no_trade: {
     id: [
-      'Makasih sudah deposit, Kak. Trade pertama di akun {broker} yang Connected akan kebaca otomatis, lalu rebate-nya muncul di app setelah broker mencatat komisi. Trading sesuai rencana Kakak sendiri ya. (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Kak, kalau ada yang bikin ragu sebelum buka posisi pertama (misalnya akun mana yang dipakai), tanya aja di sini. Aku nggak kasih sinyal, tapi bantu soal akun dan rebate-nya.',
-      'Aku nggak kirim pengingat lagi ya, Kak. Rebate tercatat kapan pun Kakak mulai trading di akun itu.',
+      'Makasih sudah deposit, Kak. Trade pertama di akun {broker} yang Connected kebaca otomatis, trading sesuai rencana Kakak sendiri. Kalau sudah buka posisi, balas SUDAH TRADING ya. (Balas STOP kalau nggak mau dikabari lagi.)',
+      'Kak, pastikan trading-nya di akun {broker} yang Connected, supaya rebate-nya tercatat. Kalau sudah buka posisi, balas SUDAH TRADING.',
+      'Ini pengingat terakhir dariku, Kak. Kalau sudah buka posisi, cukup balas SUDAH TRADING di chat ini.',
     ],
     en: [
-      'Thanks for depositing. Your first trade on the Connected {broker} account is picked up automatically, and the rebate appears in the app once the broker records the commission. Trade according to your own plan. (Reply STOP if you do not want more reminders.)',
-      'If anything makes you unsure before your first position (for example which account to use), ask me here. I do not give signals, but I can help with your account and rebate.',
-      'This is my last reminder. Rebate is recorded whenever you start trading on that account.',
+      'Thanks for depositing. Your first trade on the Connected {broker} account is picked up automatically; trade according to your own plan. Once you have opened a position, reply TRADING DONE. (Reply STOP if you do not want more reminders.)',
+      'Make sure you trade on the Connected {broker} account so the rebate is recorded. Once you have opened a position, reply TRADING DONE.',
+      'This is my last reminder. Once you have opened a position, just reply TRADING DONE here.',
     ],
   },
   rebate_no_share: {
     id: [
-      'Kak, rebate Kakak sudah jalan. Mau ajak teman? Link undangannya ada di menu Friends di app; tiap teman yang Connected bikin bagian Kakak bisa naik sampai 95% dari komisi IB lewat Network Reward. (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Sekadar info, Kak: rincian Network Reward dan level Babe ada di menu Friends. Kalau bingung cara bagikan link-nya, tanya aku aja.',
-      'Aku nggak kirim pengingat lagi ya, Kak. Link undangan Kakak tetap ada di menu Friends kapan pun mau dibagikan.',
+      'Kak, rebate Kakak sudah jalan. Salin link undangan di menu Friends app.bullbabecapital.com dan kirim ke satu teman yang trading: tiap teman yang Connected bikin bagian Kakak bisa naik sampai 95% dari komisi IB. (Balas STOP kalau nggak mau dikabari lagi.)',
+      'Kak, link undangan Kakak ada di menu Friends app.bullbabecapital.com. Salin, lalu kirim ke satu teman yang trading.',
+      'Ini pengingat terakhir dariku, Kak. Link undangan Kakak tetap ada di menu Friends app.bullbabecapital.com kapan pun mau dibagikan.',
     ],
     en: [
-      'Your rebate is up and running. Want to invite friends? Your invite link is in the Friends menu of the app; each friend who gets Connected can raise your share up to 95% of the IB commission through Network Reward. (Reply STOP if you do not want more reminders.)',
-      'Just so you know: Network Reward and Babe level details are in the Friends menu. If you are not sure how to share your link, ask me.',
-      'This is my last reminder. Your invite link stays in the Friends menu whenever you want to share it.',
+      'Your rebate is up and running. Copy your invite link from the Friends menu at app.bullbabecapital.com and send it to one friend who trades: each friend who gets Connected can raise your share up to 95% of the IB commission. (Reply STOP if you do not want more reminders.)',
+      'Your invite link is in the Friends menu at app.bullbabecapital.com. Copy it and send it to one friend who trades.',
+      'This is my last reminder. Your invite link stays in the Friends menu at app.bullbabecapital.com whenever you want to share it.',
     ],
   },
 };

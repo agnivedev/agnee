@@ -130,3 +130,23 @@ test('runner: mati tanpa company, dan tidak jalan di luar jendela', async () => 
   const { tick } = runnerWith(store);
   assert.deepEqual(await tick(new Date('2026-12-01T15:00:00Z')), { skipped: 'outside_window' });
 });
+
+test('tiap sentuhan tindak lanjut: paling banyak satu link dan berakhir dengan satu aksi konkret', () => {
+  const ACTION = /(nama lengkap|full name|\/go\/|nomor akun|account number|SUDAH DEPOSIT|DEPOSIT DONE|SUDAH TRADING|TRADING DONE|menu Friends|Friends menu)/i;
+  for (const [stage, texts] of Object.entries(fu.TEXT)) {
+    for (const lang of ['id', 'en']) {
+      for (let i = 1; i <= 3; i += 1) {
+        const t = fu.messageFor(row({ lang }), stage, i);
+        assert.ok((t.match(/https?:\/\//g) || []).length <= 1, `${stage} ${lang} ${i}: maks satu link`);
+        assert.match(t, ACTION, `${stage} ${lang} ${i}: harus ada aksi`);
+        assert.ok((t.match(/\?/g) || []).length <= 1, `${stage} ${lang} ${i}: maks satu pertanyaan`);
+      }
+    }
+  }
+});
+
+test('tidak dobel dengan pesan dari WordPress: 20 jam sesudah event member (sambutan/nudge) Rosa menahan pengingat', () => {
+  const base = row({ memberStatus: 'created', lastInboundAt: at(WIB10, -100 * H) });
+  assert.equal(fu.decide({ ...base, memberLastEventAt: at(WIB10, -3 * H) }, WIB10).reason, 'wp_message_gap');
+  assert.equal(fu.decide({ ...base, memberLastEventAt: at(WIB10, -21 * H) }, WIB10).send, true);
+});

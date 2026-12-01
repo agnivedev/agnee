@@ -28,6 +28,9 @@
     tidak mengulang giliran yang sudah memanggilnya (berlaku juga untuk ajukan_connect yang sudah ada);
     jawaban "belum" (deposit/posisi) tidak ditanyakan ulang; teks edukasi dan tanggapan broker tak didukung
     dikembalikan `catat_funnel` sekali (`sampaikan_dulu`).
+  - Arahan Hanny 1 Des "satu jalur": satu link atau satu pertanyaan per pesan (maks dua pilihan), tiap
+    tindak lanjut berakhir dengan satu aksi, "SUDAH TRADING" dikenali sesudah Connected, dan pengingat
+    Rosa ditahan 20 jam sesudah pesan yang dipicu WordPress (`member_funnel.last_event_at`).
   - Env (semua kosong = mati): `MEMBER_FUNNEL_WA_ENABLED=1`, `MEMBER_FOLLOWUP_ENABLED=1`,
     `MEMBER_FUNNEL_COMPANY`, `MEMBER_EVENT_URL`, `MEMBER_CREATE_URL` (bawaan diturunkan dari
     `MEMBER_CONNECT_URL`), `MEMBER_FUNNEL_SECRET` (bawaan `MEMBER_CONNECT_SECRET`).

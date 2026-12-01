@@ -126,7 +126,8 @@ const RISK = {
 
 /** Pertanyaan per kunci (Rosa boleh mengubah kalimatnya; isinya satu pertanyaan). */
 const QUESTION = {
-  broker: { id: 'Mau daftar akun di broker mana, Kak? (Valetax, Exness, PU Prime, VT Markets, Vantage, Ultima, HFM, KVB, Dupoin, atau Mahadana)', en: 'Which broker would you like to open your account with? (Valetax, Exness, PU Prime, VT Markets, Vantage, Ultima, HFM, KVB, Dupoin, or Mahadana)' },
+  // Satu pertanyaan tanpa daftar opsi (arahan Hanny 1 Des: satu langkah per pesan). Daftar broker ada di playbook bila member bertanya.
+  broker: { id: 'Mau daftar akun di broker mana, Kak?', en: 'Which broker would you like to open your account with?' },
   paham_rebate: { id: 'Udah pernah denger soal rebate dari komisi IB belum, Kak?', en: 'Have you heard about getting rebate from the IB commission before?' },
   broker_biasa: { id: 'Biasanya Kakak trading di broker apa?', en: 'Which broker do you usually trade with?' },
   punya_akun: { id: 'Kakak udah punya akun {broker}?', en: 'Do you already have a {broker} account?' },
@@ -213,12 +214,12 @@ function nextStep(state = {}) {
   if (a.punya_akun === 'belum') {
     return {
       key: 'daftar_broker',
-      guidance: [...guidance, `Kirim link daftar resmi ${goLink(state.broker) || '(broker ini belum punya link, teruskan ke tim)'} dan langkah singkat daftar ${bk.name} dari playbook, pakai email yang sama dengan akun Bull Babe. Minta kabari nomor akun trading-nya kalau sudah jadi. Bila member bilang sudah selesai daftar, catat punya_akun=sudah.`],
+      guidance: [...guidance, `Pesan ini berisi SATU link saja: ${goLink(state.broker) || '(broker ini belum punya link, teruskan ke tim)'}, dengan satu kalimat "daftar pakai email yang sama dengan akun Bull Babe", lalu satu aksi: "kirim nomor akun trading-nya ke sini kalau sudah jadi". Jangan menempelkan langkah panjang atau link lain; langkah rinci dari playbook hanya bila member bertanya. Bila member bilang sudah selesai daftar, catat punya_akun=sudah.`],
     };
   }
   return {
     key: 'nomor_akun',
-    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Kalau akunnya dibuka di luar link Bull Babe, kirim panduan pindah IB ${bk.name} dari playbook (bila jalurnya belum tercatat: "Aku teruskan ke tim ya"). Lalu minta email login broker dan nomor akun trading (jangan password) dan ajukan dengan ajukan_connect bila alatnya ada; kalau tidak ada, "Siap kak, kami cek yah" dan teruskan ke tim.`],
+    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Satu langkah per pesan: minta email login broker dan nomor akun trading (jangan password), lalu ajukan dengan ajukan_connect bila alatnya ada (kalau tidak ada: "Siap kak, kami cek yah" dan teruskan ke tim). Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
     action: 'ajukan_connect',
   };
 }
@@ -228,17 +229,17 @@ function nextStep(state = {}) {
  * pesan edukasi (sekali per chat) dan satu kalimat tanggapan untuk broker yang belum didukung.
  * prev = jawaban sebelum dicatat, next = sesudah.
  */
-function preambleFor(prev = {}, next = {}, lang = 'id') {
+function preambleFor(prev = {}, next = {}, lang = 'id', brokerKeyChosen = null) {
   const en = lang === 'en';
+  const chosen = brokerKeyChosen && BROKERS[brokerKeyChosen] && BROKERS[brokerKeyChosen].mode !== 'hold' ? BROKERS[brokerKeyChosen].name : '';
   const out = [];
   if (next.paham_rebate === 'belum' && prev.paham_rebate !== 'belum' && next.edukasi !== 'terkirim') {
     out.push(en ? EDUCATION.en : EDUCATION.id);
   }
   if (next.broker_biasa && next.broker_biasa !== prev.broker_biasa && next.broker_biasa !== 'belum_pernah' && !brokerKey(next.broker_biasa)) {
-    const supported = Object.values(BROKERS).filter((b) => b.mode !== 'hold').map((b) => b.name).join(', ');
     out.push(en
-      ? `${next.broker_biasa} is not supported by Bull Babe yet; the supported brokers are ${supported}.`
-      : `${next.broker_biasa} belum didukung Bull Babe, Kak; yang didukung sekarang ${supported}.`);
+      ? `${next.broker_biasa} is not supported by Bull Babe yet, so we will continue with ${chosen || 'a supported broker'}.`
+      : `${next.broker_biasa} belum didukung Bull Babe, Kak, jadi kita lanjut ${chosen ? `daftar ${chosen}` : 'dengan broker yang didukung'} ya.`);
   }
   return out;
 }
@@ -246,15 +247,15 @@ function preambleFor(prev = {}, next = {}, lang = 'id') {
 const EDUCATION = {
   id: [
     'Gini bedanya, Kak 👇',
-    'Tanpa Bull Babe: tiap Kakak buka posisi, broker tetap bayar komisi ke IB. Trade-nya profit atau loss, bagian komisi itu nggak balik ke Kakak: rebate-nya 0.',
-    'Lewat Bull Babe: dari komisi IB yang sama, 90%-nya kami kasih ke Kakak. Mau trade-nya profit atau loss, rebate tetap dihitung dari tiap trade.',
+    'Tanpa Bull Babe: komisi IB dari tiap trade Kakak nggak balik ke Kakak, rebate-nya 0.',
+    'Lewat Bull Babe: 90% dari komisi IB itu balik ke Kakak, trade-nya profit atau loss.',
     SIMULATION.id,
     RISK.id,
   ].join('\n'),
   en: [
     'Here is the difference 👇',
-    'Without Bull Babe: every time you open a position, the broker still pays a commission to the IB. Whether your trade ends in profit or loss, none of that commission comes back to you: your rebate is 0.',
-    'With Bull Babe: from that same IB commission, we give 90% to you. Profit or loss, rebate is still counted on every trade.',
+    'Without Bull Babe: the IB commission from each of your trades never comes back to you, rebate 0.',
+    'With Bull Babe: 90% of that IB commission comes back to you, whether the trade ends in profit or loss.',
     SIMULATION.en,
     RISK.en,
   ].join('\n'),
@@ -284,6 +285,7 @@ function contextSection(state = {}) {
   else lines.push(`Langkah sekarang: ${step.key.replace(/_/g, ' ')}.`);
   for (const g of step.guidance || []) lines.push(`- ${g}`);
   lines.push('- Setiap kali member menjawab salah satu pertanyaan di atas, panggil catat_funnel dengan jawabannya (nilai baku). Kalau member bertanya hal lain, jawab dulu pertanyaannya, lalu kembali ke pertanyaan berikutnya.');
+  lines.push('- SATU langkah per pesan: satu link ATAU satu pertanyaan, paling banyak dua pilihan. Jangan mengirim beberapa link atau daftar opsi sekaligus. Tiap pesan berakhir dengan satu aksi jelas untuk member.');
   lines.push('- Semua dijawab AI 24 jam; jangan menulis pesan "di luar jam kerja". Tanpa sinyal, entry, saran lot/modal, janji profit, kata "gagal"/"ditolak", dan jangan pernah minta password/OTP broker.');
   return lines.join('\n');
 }

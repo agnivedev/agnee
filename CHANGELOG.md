@@ -1,5 +1,40 @@
 ## [Unreleased]
 
+- **Funnel WhatsApp Bull Babe (plan 1 Des 2026), mati bawaan (migrasi 115).** Sisi Agnee dari funnel
+  "Daftar → WA Rosa → akun dari chat → daftar/pindah IB → Connect → deposit → trading → rebate → share":
+  - Deteksi teks prefill `saya mau mendaftar akun <Broker>` / `I want to register a <Broker> account`
+    (`src/member-wa-funnel.js`): broker dicatat di percakapan (`member_chat_funnel`), bahasa EN = balasan
+    full English. Chat tanpa prefill menanyakan broker dulu.
+  - Tanya-jawab plan 9.2 sebagai catatan prompt (pertanyaan berikutnya + arahan per jawaban, satu pertanyaan
+    per pesan) dan alat `catat_funnel`; jawaban dikirim ke WP sebagai event `qualified`. Event `chat_started`
+    (pesan pertama) dan `deposit_reported` ("SUDAH DEPOSIT" atau `sudah_deposit`) ke `POST bb/v1/agnee/event`.
+  - Alat `daftar_member` (`src/member-create.js`) → `POST bb/v1/agnee/member-create`: nomor dari JID, email
+    dibacakan dan disetujui di pesan baru (ditegakkan kode), saran salah ketik domain, idempotency per
+    chat+email, maks 3 submit/hari, email mentah dibuang setelah selesai. Status created/exists/email_taken.
+    Penilai persetujuan `isApproval` kini juga mengenali jawaban Inggris ("yes, that's correct").
+  - Sambutan step baru dari WP: `first_trade`, `first_rebate`, `share_invite` (urut setelah `connected`) dan
+    `idle_14` (berdiri sendiri, sekali), ID + EN, tanpa intro pendaftaran.
+  - Tindak lanjut per tahap (`src/member-follow-up.js`): chat tanpa email, belum daftar broker, belum kirim
+    nomor akun, connected belum deposit, deposit belum trading, rebate belum share; maks 3 per tahap,
+    08.00-20.00 WIB, jeda acak stabil, jarak 20 jam antar pesan, berhenti saat STOP/dipegang manusia;
+    templat tetap ID/EN (tanpa model). Terpisah dari `FollowUpScheduler` supaya tenant lain tidak tersentuh.
+  - Playbook `bull-babe-capital/umum.md`: alur pesan prefill + tanya-jawab, pesan edukasi tanpa vs lewat
+    Bull Babe dengan satu simulasi umum (D9) ID/EN, link `/go/<broker>/`, langkah daftar dan pindah IB,
+    status proses per broker (TMGM ditunda), larangan tambahan.
+  - Perbaikan yang ditemukan simulasi (`scripts/sim-bullbabe-funnel.js`, transkrip
+    `docs/SIMULASI-FUNNEL-WA-BULLBABE.md`): selama funnel aktif, balasan pendek ("iya", "ok") tidak lagi
+    masuk jalur balasan-pendek tanpa alat (YA untuk daftar_member/ajukan_connect bisa hilang bila riwayat
+    kosong); `ajukan_connect`, `daftar_member`, `catat_funnel` masuk `SIDE_EFFECT_TOOL` sehingga eskalasi
+    tidak mengulang giliran yang sudah memanggilnya (berlaku juga untuk ajukan_connect yang sudah ada);
+    jawaban "belum" (deposit/posisi) tidak ditanyakan ulang; teks edukasi dan tanggapan broker tak didukung
+    dikembalikan `catat_funnel` sekali (`sampaikan_dulu`).
+  - Arahan Hanny 1 Des "satu jalur": satu link atau satu pertanyaan per pesan (maks dua pilihan), tiap
+    tindak lanjut berakhir dengan satu aksi, "SUDAH TRADING" dikenali sesudah Connected, dan pengingat
+    Rosa ditahan 20 jam sesudah pesan yang dipicu WordPress (`member_funnel.last_event_at`).
+  - Env (semua kosong = mati): `MEMBER_FUNNEL_WA_ENABLED=1`, `MEMBER_FOLLOWUP_ENABLED=1`,
+    `MEMBER_FUNNEL_COMPANY`, `MEMBER_EVENT_URL`, `MEMBER_CREATE_URL` (bawaan diturunkan dari
+    `MEMBER_CONNECT_URL`), `MEMBER_FUNNEL_SECRET` (bawaan `MEMBER_CONNECT_SECRET`).
+
 - **Saklar Aktif/Nonaktif per nomor WhatsApp promosi di /superhuman.** Field `active` (boolean) per entri
   `companies.promo_numbers`; data lama tanpa field ini dianggap aktif (tanpa migrasi). Nomor nonaktif tetap
   tersimpan dan terlihat di konsol (pill abu, baris memudar), tapi tidak keluar di

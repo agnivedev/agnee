@@ -85,6 +85,14 @@ const buildStage = require('./build-stage.js');
 const memberFunnel = require('./member-funnel.js');
 const memberConnect = require('./member-connect.js');
 const memberConnectStore = require('./member-connect-store.js');
+const memberWaFunnel = require('./member-wa-funnel.js');
+const memberWaFunnelStore = require('./member-wa-funnel-store.js');
+const memberCreate = require('./member-create.js');
+const memberFollowUp = require('./member-follow-up.js');
+// Laporan deposit dari member (plan langkah 10): "SUDAH DEPOSIT", "udah depo", "deposit done".
+// "SUDAH TRADING" / "TRADING DONE" dari tindak lanjut tahap deposit_no_trade.
+const TRADE_REPORT_RE = /\b(?:sudah|udah|udh|sdh|dah)\s*(?:trading|trade|buka\s+posisi|op)\b|\btrading\s*done\b|\balready\s+(?:traded|trading|opened)/i;
+const DEPOSIT_REPORT_RE = /\b(?:sudah|udah|udh|sdh|dah)\s*(?:deposit|depo|dp)\b|\bdeposit\s*(?:done|sudah|udah)\b|\balready\s+deposit/i;
 const nervaTools = require('./nerva-tools.js');
 const nervaProactive = require('./nerva-proactive.js');
 const uncertainty = require('./uncertainty-guard.js');
@@ -2369,7 +2377,167 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
    * so what a supervisor tests is what a customer actually gets. Testing
    * against a different context than production is worse than not testing.
    */
-  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, mediaOutbox = false }) {
+  // Simulator funnel: preview daftar_member di satu giliran bisa di-submit di giliran berikutnya (memori proses, tanpa WP).
+  let simFunnelStore = null;
+  /**
+   * Funnel WhatsApp Bull Babe untuk satu giliran. inbound:
+   *   'live' = pesan member sungguhan: state dibuat/diperbarui, prefill dan "SUDAH DEPOSIT" dibaca, event dikirim ke WP.
+   *   'dry'  = simulator: state dibaca (bila ada chatId) atau disusun dari pesan ini; tidak ada tulis dan tidak ada panggilan WP.
+   *   null   = konteks lain (tindak lanjut, relay): hanya membaca state.
+   * Hasil { section, tools, guides } atau null bila funnel tidak aktif untuk company ini.
+   */
+  async function memberWaFunnelContext({ companyId, slug, chatId, text, phone, stageRow, inbound, transcript, hasConnectTool }) {
+    const cfg = memberWaFunnel.readConfig();
+    if (!memberWaFunnel.enabledFor(cfg, { companyId, slug })) return null;
+    const store = database.pool ? memberWaFunnelStore.createStore(database.pool) : null;
+    const live = inbound === 'live' && Boolean(chatId) && Boolean(store);
+    const dry = inbound === 'dry';
+    const firstCustomerText = dry && Array.isArray(transcript) ? (transcript.find((turn) => turn.role === 'customer')?.text || '') : '';
+    const prefill = memberWaFunnel.detectPrefill(text) || (firstCustomerText ? memberWaFunnel.detectPrefill(firstCustomerText) : null);
+    let state = null;
+    let isFirstMessage = false;
+    const events = [];
+    if (live) {
+      const { row, created } = await store.ensure(companyId, chatId, {
+        lang: prefill?.lang || memberWaFunnel.detectLanguage(text), broker: prefill?.broker || null,
+        prefill: Boolean(prefill), prefillBrokerText: prefill?.brokerText || null,
+      });
+      isFirstMessage = created;
+      const changes = { lastInboundAt: new Date() };
+      if (prefill && !created) {
+        changes.prefill = true;
+        changes.lang = prefill.lang;
+        changes.prefillBrokerText = prefill.brokerText;
+        if (prefill.broker) changes.broker = prefill.broker;
+      }
+      const answers = { ...(row.answers || {}) };
+      if (DEPOSIT_REPORT_RE.test(String(text || '')) && answers.sudah_deposit !== 'sudah') {
+        answers.sudah_deposit = 'sudah';
+        changes.answers = answers;
+      }
+      // Hanya sesudah Connected: "sudah trading" di tanya-jawab awal berarti pengalaman, bukan posisi pertama.
+      if (['connected', 'rebate', 'wd'].includes(stageRow?.stage) && TRADE_REPORT_RE.test(String(text || '')) && answers.sudah_posisi !== 'sudah') {
+        answers.sudah_posisi = 'sudah';
+        if (!answers.sudah_deposit) answers.sudah_deposit = 'sudah';
+        changes.answers = answers;
+      }
+      // Penanda dipasang SEBELUM kirim (pesan beruntun tidak mengirim event ganda) dan dilepas bila WP tidak menerima.
+      if (!row.chatStartedSentAt && phone) { events.push('chat_started'); changes.chatStartedSentAt = new Date(); }
+      if ((changes.answers || row.answers || {}).sudah_deposit === 'sudah' && !row.depositReportedSentAt && phone) {
+        events.push('deposit_reported'); changes.depositReportedSentAt = new Date();
+      }
+      state = await store.patch(companyId, chatId, changes);
+    } else if (chatId && store) {
+      state = await store.get(companyId, chatId).catch(() => null);
+    }
+    if (!state) {
+      state = {
+        lang: prefill?.lang || memberWaFunnel.detectLanguage(firstCustomerText || text), broker: prefill?.broker || null,
+        prefill: Boolean(prefill), prefillBrokerText: prefill?.brokerText || null, answers: {}, memberStatus: 'unknown',
+      };
+      isFirstMessage = dry && !(Array.isArray(transcript) && transcript.length);
+    }
+    // Event dikirim tanpa menahan balasan; penanda sudah dipasang di atas dan dilepas bila WP tidak menjawab ok.
+    for (const type of events) {
+      const data = type === 'chat_started'
+        ? { broker: state.broker ? memberWaFunnel.BROKERS[state.broker].name : undefined, prefill: Boolean(state.prefill), lang: state.lang }
+        : { broker: state.broker ? memberWaFunnel.BROKERS[state.broker].name : undefined };
+      memberWaFunnel.sendEvent(cfg, { type, phone, chatId, data })
+        .then((ok) => (ok ? null : store.patch(companyId, chatId, type === 'chat_started' ? { chatStartedSentAt: null } : { depositReportedSentAt: null })))
+        .catch(() => {});
+    }
+    const connectSubmitted = chatId && database.pool
+      ? await database.pool.query(
+        "SELECT EXISTS (SELECT 1 FROM member_connect_requests WHERE company_id = $1 AND chat_id = $2 AND status = 'submitted') AS x",
+        [companyId, chatId]).then((r) => Boolean(r.rows[0]?.x)).catch(() => false)
+      : false;
+    const view = (s) => ({
+      ...s, memberStage: stageRow?.stage || null, hasPhone: dry ? true : Boolean(phone), connectSubmitted, isFirstMessage,
+      memberKnown: s.memberStatus === 'created' || s.memberStatus === 'exists' || Boolean(stageRow?.stage),
+    });
+    let section = memberWaFunnel.contextSection(view(state));
+    if (dry && !chatId) section += '\n- (Simulasi: jawaban member dibaca dari riwayat chat di atas; jangan menanyakan ulang yang sudah dijawab di riwayat.)';
+    if (!hasConnectTool) section += '\n- Alat ajukan_connect belum aktif: untuk email login broker dan nomor akun, jawab "Siap kak, kami cek yah" dan teruskan ke tim.';
+
+    const tools = [];
+    const guides = [memberWaFunnel.GUIDE];
+    // State giliran ini untuk simulasi (tidak disimpan).
+    const scratch = JSON.parse(JSON.stringify(state));
+    tools.push(memberWaFunnel.toolSpec({
+      run: async (args = {}) => {
+        const { answers, broker } = memberWaFunnel.cleanAnswers(args);
+        // Disampaikan dulu sebelum pertanyaan berikutnya: edukasi (sekali per chat) dan tanggapan broker tak didukung.
+        const withPreamble = (prev, merged, out) => {
+          const before = memberWaFunnel.preambleFor(prev, merged, state.lang, scratch.broker || state.broker);
+          if (before.length) {
+            out.sampaikan_dulu = before;
+            out.arahan = ['Sampaikan isi sampaikan_dulu di pesan ini (edukasi: kirim persis, termasuk label simulasi dan kalimat risiko), lalu ajukan pertanyaan_berikutnya.', ...(out.arahan || [])];
+          }
+          return out;
+        };
+        if (!live) {
+          const prev = { ...scratch.answers };
+          Object.assign(scratch.answers, answers);
+          if (broker) scratch.broker = broker;
+          const pre = memberWaFunnel.preambleFor(prev, scratch.answers, scratch.lang, scratch.broker);
+          if (pre.some((t) => t.includes('90%'))) scratch.answers.edukasi = 'terkirim';
+          const next = memberWaFunnel.nextStep(view(scratch));
+          return withPreamble(prev, { ...prev, ...answers }, { status: 'tercatat', simulasi: dry || undefined, pertanyaan_berikutnya: next.question || null, arahan: next.guidance });
+        }
+        const cur = await store.get(companyId, chatId);
+        const merged = { ...(cur?.answers || {}), ...answers };
+        const preamble = memberWaFunnel.preambleFor(cur?.answers || {}, merged, cur?.lang || state.lang, cur?.broker);
+        // Edukasi dianggap terkirim begitu dititipkan ke balasan ini: tidak diulang di giliran atau tindak lanjut berikutnya.
+        if (preamble.some((t) => t.includes('90%'))) merged.edukasi = 'terkirim';
+        let next = await store.patch(companyId, chatId, { answers: merged, ...(broker ? { broker } : {}) });
+        if (memberWaFunnel.preConnectComplete(next) && phone) {
+          const data = memberWaFunnel.qualifiedData(next);
+          const hash = crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
+          if (hash !== next.qualifiedHash && await memberWaFunnel.sendEvent(cfg, { type: 'qualified', phone, chatId, data })) {
+            next = await store.patch(companyId, chatId, { qualifiedHash: hash, qualifiedSentAt: new Date() });
+          }
+        }
+        if (answers.sudah_deposit === 'sudah' && !next.depositReportedSentAt && phone) {
+          next = await store.patch(companyId, chatId, { depositReportedSentAt: new Date() });
+          const ok = await memberWaFunnel.sendEvent(cfg, { type: 'deposit_reported', phone, chatId, data: { broker: next.broker ? memberWaFunnel.BROKERS[next.broker].name : undefined } });
+          if (!ok) next = await store.patch(companyId, chatId, { depositReportedSentAt: null });
+        }
+        const step = memberWaFunnel.nextStep(view(next));
+        return withPreamble(cur?.answers || {}, { ...(cur?.answers || {}), ...answers }, { status: 'tercatat', pertanyaan_berikutnya: step.question || null, arahan: step.guidance });
+      },
+    }));
+    if (memberWaFunnel.createReady(cfg) || dry) {
+      const createCtx = { companyId, chatId: chatId || 'simulasi', phone: dry ? (phone || '620000000000') : phone, text, lang: state.lang, broker: state.broker };
+      if (live) {
+        tools.push(memberCreate.toolSpec({
+          run: async (args) => {
+            const out = await memberCreate.run({ cfg, store }, createCtx, args);
+            // Catatan funnel di prompt disusun sebelum alat jalan: langkah sesudah akun jadi dikirim lewat hasil alat.
+            if (out.status === 'dibuat' || out.status === 'sudah_member') {
+              const fresh = await store.get(companyId, chatId).catch(() => null);
+              if (fresh) {
+                const step = memberWaFunnel.nextStep(view(fresh));
+                out.pertanyaan_berikutnya = step.question || null;
+                out.arahan = step.guidance;
+              }
+            }
+            return out;
+          },
+        }));
+      } else if (dry) {
+        // Simulator: tanpa panggilan WP; submit yang lolos semua penjaga dianggap "created".
+        simFunnelStore ||= memberWaFunnelStore.createMemoryStore();
+        const simStore = simFunnelStore;
+        await simStore.ensure(createCtx.companyId, createCtx.chatId, { lang: state.lang, broker: state.broker });
+        const fakeFetch = async () => ({ status: 200, json: async () => ({ ok: true, status: 'created', first_name: '', stage: 'signup' }) });
+        tools.push(memberCreate.toolSpec({ run: (args) => memberCreate.run({ cfg: { ...cfg, createUrl: 'http://localhost/sim', secret: 'sim' }, store: simStore, fetchImpl: fakeFetch }, createCtx, args) }));
+      }
+      guides.push(memberCreate.GUIDE);
+    }
+    return { section, tools, guides };
+  }
+
+  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, mediaOutbox = false, funnelInbound = null, funnelTranscript = null }) {
     const mode = agentModes.normalizeMode(agentMode);
     const ops = mode === 'internal_ops';
     const kb = await getKnowledgeBase(companyId);
@@ -2602,8 +2770,10 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     let memberSection = '';
     let memberTools = [];
     let memberConnectGuide = '';
+    let memberPhone = '';
+    let memberStageRow = null;
     if (!ops && !ks && chatId && dbLive) {
-      let memberPhone = memberFunnel.phoneOf(chatId);
+      memberPhone = memberFunnel.phoneOf(chatId);
       if (!memberPhone && String(chatId).endsWith('@lid') && canCall('phoneForLid')) {
         memberPhone = memberFunnel.phoneOf(`${String(await database.phoneForLid(companyId, chatId).catch(() => '') || '').replace(/\D/g, '')}@c.us`);
       }
@@ -2612,6 +2782,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         let row = null;
         for (const id of ids) { row = await database.getMemberStage(companyId, id).catch(() => null); if (row) break; }
         memberSection = memberFunnel.contextSection(row);
+        memberStageRow = row;
       }
       const memberCfg = memberFunnel.readConfig();
       if (memberFunnel.enabledFor(memberCfg, { companyId, slug: companyConfig?.slug })) {
@@ -2626,6 +2797,16 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         }
       }
     }
+    // Funnel WhatsApp Bull Babe (prefill, tanya-jawab, daftar_member). Mati bawaan (MEMBER_FUNNEL_WA_ENABLED).
+    const waFunnel = !ops && !ks && dbLive
+      ? await memberWaFunnelContext({
+        companyId, slug: companyConfig?.slug, chatId, text, phone: memberPhone, stageRow: memberStageRow,
+        inbound: funnelInbound, transcript: funnelTranscript,
+        hasConnectTool: memberTools.some((tool) => tool.name === 'ajukan_connect'),
+      }).catch((error) => { app.log.warn({ err: error, companyId }, 'Konteks funnel WhatsApp member gagal disusun'); return null; })
+      : null;
+    if (waFunnel) memberTools.push(...waFunnel.tools);
+    const memberFunnelActive = Boolean(waFunnel);
     // Departemen hanya dipakai pada chat nyata (ada chatId): simulator Coach
     // tidak boleh membangunkan anggota departemen sungguhan.
     let departmentTools = [];
@@ -2705,8 +2886,10 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       addressTools.length ? addressCheck.GUIDE : '',
       calcTools.length ? materialCalc.GUIDE : '',
       memberSection,
-      memberTools.length ? memberFunnel.GUIDE : '',
+      memberTools.some((tool) => tool.name === 'cek_member') ? memberFunnel.GUIDE : '',
       memberConnectGuide,
+      waFunnel?.section || '',
+      ...(waFunnel?.guides || []),
       promoRules.section(promos),
       // Mode agent: blok peran + panduan tambahan company. 'standard' kosong,
       // jadi nomor lama persis seperti sebelum ada mode.
@@ -2735,6 +2918,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       relevantFaqs,
       product,
       ks: ksInstalls.length > 0,
+      memberFunnelActive,
       // Chat NERVA: owner bertanya susulan ("yang Bandung?", "per brand-nya?"), jadi butuh riwayat sepanjang KS.
       nerva: nervaToolList.length > 0,
       playbookContext,
@@ -3013,9 +3197,10 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     });
   }
 
-  // Alat yang mengubah dunia nyata (pesanan, kurir, pertanyaan ke departemen):
-  // giliran yang sudah memanggilnya tidak boleh diulang oleh eskalasi.
-  const SIDE_EFFECT_TOOL = /proforma|invoice|order|pesan|kurir|dispatch|ask_|handoff|serah/i;
+  // Alat yang mengubah dunia nyata (pesanan, kurir, pertanyaan ke departemen, akun member,
+  // pengajuan connect, jawaban funnel yang dikirim ke WP): giliran yang sudah memanggilnya
+  // tidak boleh diulang oleh eskalasi.
+  const SIDE_EFFECT_TOOL = /proforma|invoice|order|pesan|kurir|dispatch|ask_|handoff|serah|ajukan_connect|daftar_member|catat_funnel/i;
 
   /**
    * Model utama menjawab; bila penjaga menilai jawabannya bermasalah, giliran
@@ -3348,7 +3533,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
 
     // Use this company's own knowledge client from DB — never another tenant's
-    const ctx = await buildReplyContext({ companyId, text: customerText, chatId: message.from, allowDepartments: true, allowOrders: true, agentMode, sender: opsSender, mediaOutbox: true });
+    const ctx = await buildReplyContext({ companyId, text: customerText, chatId: message.from, allowDepartments: true, allowOrders: true, agentMode, sender: opsSender, mediaOutbox: true, funnelInbound: 'live' });
 
     // Fetch recent conversation history so the AI knows what was already said.
     //
@@ -3424,7 +3609,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
 
     ctx.systemPrompt = staffContext.withStaffContext(ctx.systemPrompt, conversationHistory);
 
-    const jenisBalasanPendek = classifyShortReply(message.body, conversationHistory);
+    // Funnel WA member: "iya"/"ok"/"belum" adalah jawaban atau persetujuan (daftar_member, ajukan_connect)
+    // yang hanya bisa diproses di jalur normal yang membawa alat. Jalur balasan pendek tidak membawa alat.
+    const jenisBalasanPendek = ctx.memberFunnelActive ? 'none' : classifyShortReply(message.body, conversationHistory);
 
     // Customer hanya mengiyakan sesuatu yang sudah selesai — jadwal call yang
     // baru disepakati, misalnya. Balasannya adalah ucapan terima kasih, dan
@@ -5369,10 +5556,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
   /** Pesan klaim sambutan satu langkah: { claimed, first }. Melempar bila database gagal. */
   async function claimWelcomeStep(ctx, companyId, chatId, step) {
     if (database.enabled && database.connected && typeof database.claimMemberWelcome === 'function') {
-      return database.claimMemberWelcome(companyId, chatId, step, memberFunnel.STEPS);
+      return database.claimMemberWelcome(companyId, chatId, step, memberFunnel.stepChain(step));
     }
     const key = (st) => `${ctx.scope}|${chatId}|${st}`;
-    const later = memberFunnel.STEPS.slice(memberFunnel.stepRank(step)).some((st) => memberWelcomeClaims.has(key(st)));
+    const chain = memberFunnel.stepChain(step);
+    const later = chain.slice(chain.indexOf(step)).some((st) => memberWelcomeClaims.has(key(st)));
     const first = !memberFunnel.STEPS.some((st) => memberWelcomeClaims.has(key(st)));
     if (!later) memberWelcomeClaims.add(key(step));
     return { claimed: !later, first };
@@ -8044,7 +8232,7 @@ Aturan:
     const simulatedQuestions = [];
     const ctx = await buildReplyContext({
       companyId, text: customerRead, chatId: request.body.chatId || null, productId: request.body.productId || null,
-      agentMode: request.body.agentMode || 'standard', simulatedQuestions,
+      agentMode: request.body.agentMode || 'standard', simulatedQuestions, funnelInbound: 'dry', funnelTranscript: transcript,
     });
     // role 'staff' = pesan manusia dari tim di tengah percakapan (diketik di
     // Agnee atau HP); diberi penanda yang sama dengan chat sungguhan.
@@ -15749,6 +15937,27 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     },
   });
   app.decorate('followUpScheduler', followUpScheduler);
+
+  // Tindak lanjut per tahap funnel member Bull Babe (member-follow-up.js). Mati bawaan:
+  // butuh MEMBER_FUNNEL_WA_ENABLED=1 dan MEMBER_FOLLOWUP_ENABLED=1, hanya untuk company funnel.
+  const memberFollowUpRunner = memberFollowUp.createRunner({
+    get store() { return memberWaFunnelStore.createStore(database.pool || null); },
+    logger: app.log,
+    resolveCompanyId: async () => {
+      const cfg = memberWaFunnel.readConfig();
+      if (!cfg.enabled || !cfg.followUp || !cfg.company || !database.pool) return null;
+      return /^[0-9a-f-]{36}$/i.test(cfg.company) ? cfg.company : database.resolveCompanyId(cfg.company).catch(() => null);
+    },
+    optedOut: async (companyId, chatId) => isOptedOut(await database.listBroadcastOptOuts(companyId), chatId),
+    isHumanHandled: async (companyId, chatId) => (await getRouting(chatId, companyId).catch(() => null))?.mode === 'human',
+    sendMessage: async (companyId, chatId, text) => {
+      const sent = await sendOutbound(companyId, chatId, text);
+      await database.recordOutboundReply({
+        chatId, messageId: sent?.messageId || null, author: 'ai', body: text, inReplyTo: null,
+      }, companyId).catch(() => {});
+    },
+  });
+  app.decorate('memberFollowUpRunner', memberFollowUpRunner);
   app.decorate('handleInboundMessage', handleInboundMessage);
   app.decorate('askDepartment', askDepartment);
   app.decorate('relayDepartmentAnswerForTest', relayDepartmentAnswer);
@@ -15795,6 +16004,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
 
   app.addHook('onClose', async () => {
     followUpScheduler.stop();
+    memberFollowUpRunner.stop();
     costAlertMonitor.stop();
     if (oneDriveTimer) clearInterval(oneDriveTimer);
     oneDriveTimer = null;
@@ -16092,6 +16302,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     // Only in a real run: tests build the app with startupEnabled false and
     // must not get a live timer sending WhatsApp messages.
     if (database.enabled && database.connected) followUpScheduler.start();
+    if (database.enabled && database.connected && database.pool) memberFollowUpRunner.start();
     if (database.enabled && database.connected) costAlertMonitor.start();
     if (database.enabled && database.connected) startOneDriveSyncLoop();
     if (database.enabled && database.connected) startAutoAssignSweeper();

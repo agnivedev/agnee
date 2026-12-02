@@ -1,0 +1,420 @@
+'use strict';
+
+const crypto = require('node:crypto');
+
+/*
+ * Funnel WhatsApp Bull Babe (plan 1 Des 2026, bagian 9-10):
+ *   iklan/situs -> WA dengan teks prefill "saya mau mendaftar akun <Broker>" /
+ *   "I want to register a <Broker> account" -> Rosa tanya-jawab (satu pertanyaan per pesan)
+ *   -> akun member dibuat dari chat (member-create.js) -> daftar/pindah IB -> ajukan_connect
+ *   -> deposit -> trading -> rebate pertama -> share link.
+ *
+ * Modul ini murni (tanpa database): daftar broker, deteksi prefill dan bahasa, mesin
+ * tanya-jawab (pertanyaan berikutnya + arahan per jawaban), catatan untuk prompt, alat
+ * catat_funnel, dan klien event `bb/v1/agnee/event`. Penyimpanan ada di
+ * member-wa-funnel-store.js.
+ *
+ * Konfigurasi (env), mati bawaan:
+ *   MEMBER_FUNNEL_WA_ENABLED  harus "1": deteksi prefill, catatan funnel, alat catat_funnel
+ *   MEMBER_FUNNEL_COMPANY     slug/id company (bawaan MEMBER_CONNECT_COMPANY / MEMBER_LOOKUP_COMPANY)
+ *   MEMBER_EVENT_URL          https://…/wp-json/bb/v1/agnee/event (kosong = event tidak dikirim)
+ *   MEMBER_CREATE_URL         https://…/wp-json/bb/v1/agnee/member-create (kosong = alat daftar_member tidak ada)
+ *   MEMBER_FUNNEL_SECRET      secret tulis (bawaan MEMBER_CONNECT_SECRET = opsi WP bb_agnee_connect_secret)
+ *
+ * Nomor WhatsApp selalu dari JID chat, tidak pernah dari argumen model.
+ */
+
+const TIMEOUT_MS = 8000;
+
+/* ── Broker ──────────────────────────────────────────────────────────── */
+
+// mode: auto = dicek otomatis (proven); guided = terpandu tim; hold = ditunda.
+// Link /go/<slug>/ = redirect resmi situs ke link IB (dicek 1 Des 2026, semuanya 302 ke link IB).
+const BROKERS = {
+  valetax: { name: 'Valetax', slug: 'valetax', mode: 'auto', aliases: ['valetax', 'valetax indonesia'] },
+  exness: { name: 'Exness', slug: 'exness', mode: 'auto', aliases: ['exness', 'exnes'] },
+  puprime: { name: 'PU Prime', slug: 'pu-prime', mode: 'auto', aliases: ['pu prime', 'puprime', 'pu-prime', 'pu'] },
+  vtmarkets: { name: 'VT Markets', slug: 'vt-markets', mode: 'auto', aliases: ['vt markets', 'vtmarkets', 'vt market', 'vt-markets', 'vt'] },
+  vantage: { name: 'Vantage', slug: 'vantage', mode: 'auto', aliases: ['vantage', 'vantage markets', 'vantage fx'] },
+  ultima: { name: 'Ultima', slug: 'ultima', mode: 'auto', aliases: ['ultima', 'ultima markets', 'ultimamarkets'] },
+  hfm: { name: 'HFM', slug: 'hfm', mode: 'auto', aliases: ['hfm', 'hf markets', 'hfmarkets', 'hotforex', 'hot forex'] },
+  kvb: { name: 'KVB', slug: 'kvb', mode: 'guided', aliases: ['kvb', 'kvb prime', 'kvb kunlun'] },
+  dupoin: { name: 'Dupoin', slug: 'dupoin', mode: 'guided', aliases: ['dupoin', 'dupoin futures'] },
+  mahadana: { name: 'Mahadana', slug: 'mahadana', mode: 'guided', aliases: ['mahadana', 'mahadana asta berjangka', 'mahadana online'] },
+  tmgm: { name: 'TMGM', slug: null, mode: 'hold', aliases: ['tmgm'] },
+};
+
+const SITE = 'https://bullbabecapital.com';
+
+function normBrokerText(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Teks bebas -> kunci broker, atau null. Cocok utuh dengan alias (bukan substring sembarang). */
+function brokerKey(text) {
+  const t = normBrokerText(text);
+  if (!t) return null;
+  for (const [key, b] of Object.entries(BROKERS)) {
+    if (b.aliases.some((a) => t === a)) return key;
+  }
+  // "akun valetax mt5", "exness standard": alias sebagai kata utuh di awal.
+  for (const [key, b] of Object.entries(BROKERS)) {
+    if (b.aliases.some((a) => a.length >= 3 && new RegExp(`(^| )${a}( |$)`).test(t))) return key;
+  }
+  return null;
+}
+
+function goLink(key) {
+  const b = BROKERS[key];
+  return b?.slug ? `${SITE}/go/${b.slug}/` : null;
+}
+
+/* ── Prefill dan bahasa ──────────────────────────────────────────────── */
+
+// Teks prefill dikunci di situs (plan 2.2, D2). Toleran terhadap huruf besar, spasi ganda,
+// tanda baca di ujung, dan "daftar" vs "mendaftar".
+const PREFILL_ID = /^\s*(?:halo|hai|hi|min|kak)?[\s,!]*saya\s+(?:mau|ingin|pengen)\s+(?:mendaftar|daftar)\s+akun\s+(.{2,40}?)\s*[.!?]*\s*$/i;
+const PREFILL_EN = /^\s*(?:hi|hello|hey)?[\s,!]*i\s+(?:want|would\s+like|wanna)\s+to\s+register\s+(?:an?\s+)?(.{2,40}?)\s+account\s*[.!?]*\s*$/i;
+
+/**
+ * Pesan pertama dari tombol Daftar di situs. Hasil { lang, broker (kunci atau null), brokerText }
+ * atau null bila bukan teks prefill. Broker yang tidak dikenal tetap prefill (broker ditanya ulang).
+ */
+function detectPrefill(text) {
+  const line = String(text || '').split(/\r?\n/)[0].slice(0, 120);
+  let m = line.match(PREFILL_EN);
+  let lang = 'en';
+  if (!m) { m = line.match(PREFILL_ID); lang = 'id'; }
+  if (!m) return null;
+  const brokerText = m[1].replace(/\s+/g, ' ').trim();
+  return { lang, broker: brokerKey(brokerText), brokerText: brokerText.slice(0, 40) };
+}
+
+const EN_WORDS = /\b(i|i'm|im|you|your|want|register|account|how|what|please|thanks|thank|hello|yes|no|already|have|my|is|are|the|do|does|can)\b/gi;
+const ID_WORDS = /\b(saya|aku|kak|mau|daftar|akun|bagaimana|gimana|apa|tolong|terima|kasih|sudah|udah|belum|ya|iya|nggak|gak|tidak|bisa|dong|nih|yg|yang)\b/gi;
+
+/** Tebakan kasar bahasa pesan untuk chat tanpa prefill. Ragu = Indonesia. */
+function detectLanguage(text) {
+  const t = String(text || '');
+  const en = (t.match(EN_WORDS) || []).length;
+  const id = (t.match(ID_WORDS) || []).length;
+  return en >= 2 && en > id * 1.5 ? 'en' : 'id';
+}
+
+/* ── Tanya-jawab (plan 9.2) ──────────────────────────────────────────── */
+
+const ANSWER_VALUES = {
+  paham_rebate: ['sudah', 'belum'],
+  punya_akun: ['sudah', 'belum'],
+  frekuensi: ['harian', 'mingguan', 'jarang', 'baru_mulai'],
+  sudah_deposit: ['sudah', 'belum'],
+  sudah_posisi: ['sudah', 'belum'],
+  sudah_share: ['sudah', 'belum'],
+};
+const PRE_CONNECT = ['paham_rebate', 'broker_biasa', 'punya_akun', 'frekuensi'];
+
+const STAGE_RANK = { signup: 0, processing: 1, connected: 2, rebate: 3, wd: 4 };
+
+const SIMULATION = {
+  id: 'Contoh simulasi: komisi IB $20 per lot, Kakak trading 10 lot sebulan → komisi $200 → Bull Babe kasih 90% = $180 balik ke Kakak, mau trade-nya profit atau loss. Tanpa Bull Babe: $0.',
+  en: 'Simulation example: IB commission $20 per lot, you trade 10 lots a month → $200 commission → Bull Babe gives you 90% = $180 back, whether your trades end in profit or loss. Without Bull Babe: $0.',
+};
+const RISK = {
+  id: 'Trading tetap berisiko. Rebate bukan jaminan profit atau pengganti loss.',
+  en: 'Trading is still risky. Rebate is not a guarantee of profit or a replacement for losses.',
+};
+
+/** Pertanyaan per kunci (Rosa boleh mengubah kalimatnya; isinya satu pertanyaan). */
+const QUESTION = {
+  // Satu pertanyaan tanpa daftar opsi (arahan Hanny 1 Des: satu langkah per pesan). Daftar broker ada di playbook bila member bertanya.
+  broker: { id: 'Mau daftar akun di broker mana, Kak?', en: 'Which broker would you like to open your account with?' },
+  paham_rebate: { id: 'Udah pernah denger soal rebate dari komisi IB belum, Kak?', en: 'Have you heard about getting rebate from the IB commission before?' },
+  broker_biasa: { id: 'Biasanya Kakak trading di broker apa?', en: 'Which broker do you usually trade with?' },
+  punya_akun: { id: 'Kakak udah punya akun {broker}?', en: 'Do you already have a {broker} account?' },
+  frekuensi: { id: 'Seberapa sering Kakak trading? Harian, mingguan, atau baru mau mulai?', en: 'How often do you trade? Daily, weekly, or just getting started?' },
+  email: { id: 'Biar rebatenya tercatat atas nama Kakak, boleh kirim nama lengkap sesuai KTP dan email yang mau dipakai? Sebaiknya email yang sama dengan akun {broker} nanti.', en: 'So the rebate is recorded under your name, could you send your full name (as on your ID) and the email you want to use? Ideally the same email as your {broker} account.' },
+  sudah_deposit: { id: 'Akun Kakak sudah Connected. Udah deposit di {broker}?', en: 'Your account is Connected. Have you made a deposit at {broker} yet?' },
+  sudah_posisi: { id: 'Udah buka posisi pertama di akun itu, Kak?', en: 'Have you opened your first position on that account yet?' },
+};
+
+function fill(text, vars) {
+  return String(text || '').replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ''));
+}
+
+/** Arahan per jawaban, dibaca Rosa (instruksi internal, bukan teks untuk dikutip). */
+function guidanceFor(state) {
+  const a = state.answers || {};
+  const out = [];
+  const bk = state.broker ? BROKERS[state.broker] : null;
+  if (a.paham_rebate === 'belum' && a.edukasi !== 'terkirim') {
+    out.push('Member belum paham rebate: jelaskan singkat bedanya (tanpa Bull Babe rebate-nya 0; lewat Bull Babe tiap trade, profit atau loss, tetap dapat 90% dari komisi IB) dengan SATU contoh simulasi dan kalimat risiko, lalu lanjut ke pertanyaan berikutnya. Kirim edukasi ini sekali saja.');
+  }
+  if (a.broker_biasa) {
+    const usual = brokerKey(a.broker_biasa);
+    if (a.broker_biasa === 'belum_pernah') out.push('Member belum pernah trading: tekankan mulai dari akun kecil/Cent sesuai kemampuan sendiri dan risikonya; jangan menyebut nominal deposit.');
+    else if (usual && state.broker && usual !== state.broker) {
+      out.push(`Member biasa trading di ${BROKERS[usual].name}, beda dari pilihan ${bk?.name || 'sekarang'}. Tanyakan mau lanjut ${bk?.name || 'pilihan itu'} atau pakai ${BROKERS[usual].name} lewat Bull Babe (pindah IB bila jalurnya ada di panduan). Keputusan di member; jangan merekomendasikan broker.`);
+    } else if (!usual) {
+      out.push('Broker yang biasa dipakai member belum didukung Bull Babe. Sebut broker yang didukung, tanpa menilai broker mana pun, dan tanya mau lanjut dengan broker pilihannya.');
+    }
+  }
+  if (a.frekuensi === 'baru_mulai') out.push('Member baru mau mulai: tekankan akun kecil/Cent dan risiko trading. Tanpa saran lot, entry, atau nominal modal.');
+  else if (a.frekuensi === 'harian' || a.frekuensi === 'mingguan') out.push('Member trading aktif: tekankan rebate dihitung dari tiap trade di akun yang Connected.');
+  if (bk && bk.mode === 'hold') out.push(`${bk.name} sedang ditunda: belum bisa didaftarkan sekarang. Tawarkan broker lain yang didukung tanpa merekomendasikan satu broker, atau "Aku teruskan ke tim ya".`);
+  if (bk && bk.mode === 'guided') out.push(`${bk.name} diproses terpandu tim (tidak otomatis): kirim link daftar, minta email login broker dan nomor akun, lalu "Aku teruskan ke tim ya". Jangan menjanjikan Connected otomatis.`);
+  return out;
+}
+
+/**
+ * Langkah berikutnya untuk chat ini. state: { broker, lang, answers, memberKnown, memberStage, hasPhone, connectSubmitted }.
+ * Hasil { key, question?, guidance[] , action? }.
+ */
+function nextStep(state = {}) {
+  const lang = state.lang === 'en' ? 'en' : 'id';
+  const a = state.answers || {};
+  const bk = state.broker ? BROKERS[state.broker] : null;
+  const vars = { broker: bk?.name || (lang === 'en' ? 'the broker' : 'broker itu') };
+  const q = (key) => fill(QUESTION[key][lang], vars);
+  const guidance = guidanceFor(state);
+  const stage = state.memberStage || null;
+  const rank = stage ? STAGE_RANK[stage] ?? -1 : -1;
+
+  if (rank >= STAGE_RANK.rebate) {
+    if (a.sudah_share !== 'sudah') {
+      return { key: 'share', guidance: [...guidance, 'Rebate sudah masuk. Ajak share link undangan dari menu Friends di app: teman yang Connected membuat bagian member bisa naik sampai 95% dari komisi IB lewat Network Reward. Rincian angka per level ada di menu Friends. Catat sudah_share bila member bilang sudah membagikan.'] };
+    }
+    return { key: 'done', guidance };
+  }
+  if (rank >= STAGE_RANK.connected) {
+    // Jawaban "belum" tidak ditanyakan ulang di chat: Rosa memberi arahan, pengingat berikutnya urusan tindak lanjut per tahap.
+    if (!a.sudah_deposit) return { key: 'sudah_deposit', question: q('sudah_deposit'), guidance: [...guidance, 'Pesan edukasi "tanpa vs lewat Bull Babe" boleh sekali bila belum pernah dikirim.'] };
+    if (a.sudah_deposit === 'belum') {
+      return { key: 'belum_deposit', guidance: [...guidance, 'Member belum deposit: JANGAN menanyakan deposit lagi di chat ini. Sampaikan bahwa deposit di broker itu keputusan member (jangan menyebut nominal), rebate mulai tercatat begitu ada trading di akun yang Connected, dan kalau sudah deposit cukup balas SUDAH DEPOSIT.'] };
+    }
+    if (!a.sudah_posisi) return { key: 'sudah_posisi', question: q('sudah_posisi'), guidance: [...guidance, 'Tanpa sinyal, entry, lot, atau arah market. "Trading sesuai rencana Kakak sendiri."'] };
+    if (a.sudah_posisi === 'belum') {
+      return { key: 'belum_posisi', guidance: [...guidance, 'Member belum buka posisi: JANGAN menanyakan posisi lagi. Sampaikan bahwa trade pertama di akun yang Connected akan kebaca otomatis dan rebate-nya muncul di app setelah broker mencatat komisi; trading sesuai rencana Kakak sendiri. Tanpa sinyal, entry, lot, arah market, atau dorongan menambah trading.'] };
+    }
+    return { key: 'tunggu_trade', guidance: [...guidance, 'Sudah buka posisi: trade pertama dibaca sistem otomatis (berkala); rebate muncul di app setelah broker mencatat komisi. Jangan menjanjikan jam pasti.'] };
+  }
+  // Broker ditunda (TMGM) belum bisa didaftarkan: minta pilih broker lain dulu.
+  if (!bk || bk.mode === 'hold') return { key: 'broker', question: q('broker'), guidance };
+  for (const key of PRE_CONNECT) {
+    if (a[key] === undefined || a[key] === null || a[key] === '') return { key, question: q(key), guidance };
+  }
+  if (!state.memberKnown) {
+    if (!state.hasPhone) {
+      return { key: 'no_phone', guidance: [...guidance, 'Nomor WhatsApp chat ini tidak terbaca, jadi akun belum bisa dibuat dari chat. Minta member menulis nomor WhatsApp-nya atau daftar lewat form di bullbabecapital.com, dan "Aku teruskan ke tim ya".'] };
+    }
+    return { key: 'email', question: q('email'), guidance: [...guidance, 'Setelah member mengirim nama dan email, panggil daftar_member mode preview; bacakan nama dan email itu persis dan minta balas YA. Baru setelah YA di pesan berikutnya, panggil mode submit.'], action: 'daftar_member' };
+  }
+  if (rank >= STAGE_RANK.processing || state.connectSubmitted) {
+    return { key: 'processing', guidance: [...guidance, 'Akun sudah diajukan dan sedang dicek. Jangan bilang Connected sebelum sistem mengabari; jawab status dari cek_member.'] };
+  }
+  if (a.punya_akun === 'belum') {
+    return {
+      key: 'daftar_broker',
+      guidance: [...guidance, `Pesan ini berisi SATU link saja: ${goLink(state.broker) || '(broker ini belum punya link, teruskan ke tim)'}, dengan satu kalimat "daftar pakai email yang sama dengan akun Bull Babe", lalu satu aksi: "kirim nomor akun trading-nya ke sini kalau sudah jadi". Jangan menempelkan langkah panjang atau link lain; langkah rinci dari playbook hanya bila member bertanya. Bila member bilang sudah selesai daftar, catat punya_akun=sudah.`],
+    };
+  }
+  return {
+    key: 'nomor_akun',
+    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Satu langkah per pesan: minta email login broker dan nomor akun trading (jangan password), lalu ajukan dengan ajukan_connect bila alatnya ada (kalau tidak ada: "Siap kak, kami cek yah" dan teruskan ke tim). Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
+    action: 'ajukan_connect',
+  };
+}
+
+/**
+ * Kalimat yang WAJIB disampaikan sebelum pertanyaan berikutnya, karena jawaban yang BARU dicatat:
+ * pesan edukasi (sekali per chat) dan satu kalimat tanggapan untuk broker yang belum didukung.
+ * prev = jawaban sebelum dicatat, next = sesudah.
+ */
+function preambleFor(prev = {}, next = {}, lang = 'id', brokerKeyChosen = null) {
+  const en = lang === 'en';
+  const chosen = brokerKeyChosen && BROKERS[brokerKeyChosen] && BROKERS[brokerKeyChosen].mode !== 'hold' ? BROKERS[brokerKeyChosen].name : '';
+  const out = [];
+  if (next.paham_rebate === 'belum' && prev.paham_rebate !== 'belum' && next.edukasi !== 'terkirim') {
+    out.push(en ? EDUCATION.en : EDUCATION.id);
+  }
+  if (next.broker_biasa && next.broker_biasa !== prev.broker_biasa && next.broker_biasa !== 'belum_pernah' && !brokerKey(next.broker_biasa)) {
+    out.push(en
+      ? `${next.broker_biasa} is not supported by Bull Babe yet, so we will continue with ${chosen || 'a supported broker'}.`
+      : `${next.broker_biasa} belum didukung Bull Babe, Kak, jadi kita lanjut ${chosen ? `daftar ${chosen}` : 'dengan broker yang didukung'} ya.`);
+  }
+  return out;
+}
+
+const EDUCATION = {
+  id: [
+    'Gini bedanya, Kak 👇',
+    'Tanpa Bull Babe: komisi IB dari tiap trade Kakak nggak balik ke Kakak, rebate-nya 0.',
+    'Lewat Bull Babe: 90% dari komisi IB itu balik ke Kakak, trade-nya profit atau loss.',
+    SIMULATION.id,
+    RISK.id,
+  ].join('\n'),
+  en: [
+    'Here is the difference 👇',
+    'Without Bull Babe: the IB commission from each of your trades never comes back to you, rebate 0.',
+    'With Bull Babe: 90% of that IB commission comes back to you, whether the trade ends in profit or loss.',
+    SIMULATION.en,
+    RISK.en,
+  ].join('\n'),
+};
+
+const ANSWER_LABEL = {
+  paham_rebate: 'paham rebate', broker_biasa: 'broker yang biasa dipakai', punya_akun: 'punya akun broker pilihan',
+  frekuensi: 'frekuensi trading', sudah_deposit: 'sudah deposit', sudah_posisi: 'sudah buka posisi', sudah_share: 'sudah share link',
+};
+
+/** Catatan internal untuk prompt. */
+function contextSection(state = {}) {
+  const lang = state.lang === 'en' ? 'en' : 'id';
+  const bk = state.broker ? BROKERS[state.broker] : null;
+  const step = nextStep(state);
+  const a = state.answers || {};
+  const known = Object.entries(a).filter(([k, v]) => ANSWER_LABEL[k] && v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${ANSWER_LABEL[k]}: ${String(v).replace(/_/g, ' ')}`);
+  const lines = ['## FUNNEL WHATSAPP BULL BABE (catatan internal, jangan dikutip mentah)'];
+  if (lang === 'en') lines.push('BAHASA: member menulis dalam bahasa Inggris. Balas SELURUHNYA dalam bahasa Inggris (full English), termasuk sapaan, langkah, dan kalimat risiko. Jangan mencampur bahasa Indonesia. Sapa dengan nama depan atau tanpa sapaan, bukan "Kak".');
+  if (state.prefill) lines.push(`Member datang dari tombol Daftar di situs (teks prefill) untuk broker ${bk ? bk.name : `"${state.prefillBrokerText || '?'}" (belum dikenal, tanyakan broker mana)`}. Jangan bertanya ulang broker pilihannya.`);
+  else if (bk) lines.push(`Broker pilihan member: ${bk.name}.`);
+  if (state.isFirstMessage && state.prefill) lines.push('Ini pesan pertama: sapa satu kalimat ("Halo Kak, Rosa dari Bull Babe 🐂"), sebut dia mau daftar akun broker itu, lalu ajukan pertanyaan berikutnya. Jangan langsung mengirim link.');
+  if (known.length) lines.push(`Jawaban yang sudah tercatat: ${known.join('; ')}. Jangan menanyakan ulang.`);
+  if (state.memberKnown) lines.push('Nomor ini sudah terdaftar sebagai member: jangan membuat akun lagi; pakai cek_member untuk status dan lanjutkan dari tahap terakhirnya.');
+  if (step.question) lines.push(`Pertanyaan berikutnya (SATU pertanyaan saja di pesan ini, kalimat boleh disesuaikan): "${step.question}"`);
+  else lines.push(`Langkah sekarang: ${step.key.replace(/_/g, ' ')}.`);
+  for (const g of step.guidance || []) lines.push(`- ${g}`);
+  lines.push('- Setiap kali member menjawab salah satu pertanyaan di atas, panggil catat_funnel dengan jawabannya (nilai baku). Kalau member bertanya hal lain, jawab dulu pertanyaannya, lalu kembali ke pertanyaan berikutnya.');
+  lines.push('- SATU langkah per pesan: satu link ATAU satu pertanyaan, paling banyak dua pilihan. Jangan mengirim beberapa link atau daftar opsi sekaligus. Tiap pesan berakhir dengan satu aksi jelas untuk member.');
+  lines.push('- Semua dijawab AI 24 jam; jangan menulis pesan "di luar jam kerja". Tanpa sinyal, entry, saran lot/modal, janji profit, kata "gagal"/"ditolak", dan jangan pernah minta password/OTP broker.');
+  return lines.join('\n');
+}
+
+/* ── Alat catat_funnel ───────────────────────────────────────────────── */
+
+/** Rapikan argumen model menjadi jawaban baku. Nilai di luar daftar dibuang. */
+function cleanAnswers(args = {}) {
+  const out = {};
+  for (const [k, allowed] of Object.entries(ANSWER_VALUES)) {
+    if (allowed.includes(args[k])) out[k] = args[k];
+  }
+  if (typeof args.broker_biasa === 'string' && args.broker_biasa.trim()) {
+    const raw = args.broker_biasa.trim().slice(0, 40);
+    const key = brokerKey(raw);
+    out.broker_biasa = /^(belum|belum pernah|belum_pernah|tidak ada|none|never)$/i.test(raw) ? 'belum_pernah' : (key ? BROKERS[key].name : raw.replace(/[\r\n\t]+/g, ' '));
+  }
+  let broker = null;
+  if (typeof args.broker_pilihan === 'string' && args.broker_pilihan.trim()) broker = brokerKey(args.broker_pilihan);
+  return { answers: out, broker };
+}
+
+function toolSpec({ run }) {
+  return {
+    name: 'catat_funnel',
+    description: 'Catat jawaban member di funnel pendaftaran (satu atau beberapa sekaligus). Panggil setiap kali member menjawab pertanyaan funnel. Hasilnya pertanyaan berikutnya dan arahan.',
+    parameters: {
+      type: 'object',
+      properties: {
+        broker_pilihan: { type: 'string', description: 'Broker yang mau didaftarkan member (bila baru disebut).' },
+        paham_rebate: { type: 'string', enum: ANSWER_VALUES.paham_rebate },
+        broker_biasa: { type: 'string', description: 'Broker yang biasa dipakai trading; "belum_pernah" bila belum pernah trading.' },
+        punya_akun: { type: 'string', enum: ANSWER_VALUES.punya_akun, description: 'Sudah punya akun di broker pilihan (atau sudah selesai daftar lewat link).' },
+        frekuensi: { type: 'string', enum: ANSWER_VALUES.frekuensi },
+        sudah_deposit: { type: 'string', enum: ANSWER_VALUES.sudah_deposit },
+        sudah_posisi: { type: 'string', enum: ANSWER_VALUES.sudah_posisi },
+        sudah_share: { type: 'string', enum: ANSWER_VALUES.sudah_share },
+      },
+      additionalProperties: false,
+    },
+    run,
+  };
+}
+
+/* ── Event ke WordPress ──────────────────────────────────────────────── */
+
+function readConfig(env = process.env) {
+  const connectUrl = String(env.MEMBER_CONNECT_URL || '').trim();
+  const derive = (name) => (/\/agnee\/connect\/?$/.test(connectUrl) ? connectUrl.replace(/\/connect\/?$/, `/${name}`) : '');
+  return {
+    enabled: String(env.MEMBER_FUNNEL_WA_ENABLED || '') === '1',
+    company: String(env.MEMBER_FUNNEL_COMPANY || env.MEMBER_CONNECT_COMPANY || env.MEMBER_LOOKUP_COMPANY || env.LEAD_WEBHOOK_COMPANY || '').trim(),
+    eventUrl: String(env.MEMBER_EVENT_URL || derive('event')).trim(),
+    createUrl: String(env.MEMBER_CREATE_URL || derive('member-create')).trim(),
+    secret: String(env.MEMBER_FUNNEL_SECRET || env.MEMBER_CONNECT_SECRET || '').trim(),
+    followUp: String(env.MEMBER_FOLLOWUP_ENABLED || '') === '1',
+  };
+}
+
+const safeUrl = (u) => /^https:\/\//i.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(u);
+
+function enabledFor(cfg, { companyId, slug } = {}) {
+  if (!cfg?.enabled || !cfg.company) return false;
+  return cfg.company === companyId || (Boolean(slug) && cfg.company === slug);
+}
+const eventsReady = (cfg) => Boolean(cfg?.eventUrl && cfg.secret && safeUrl(cfg.eventUrl));
+const createReady = (cfg) => Boolean(cfg?.createUrl && cfg.secret && safeUrl(cfg.createUrl));
+
+const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+
+/** Kontrak bagian 10: HMAC-SHA256(secret, "{ts}.POST.<nama>." + sha256(body mentah)). */
+function sign(secret, ts, name, bodyText) {
+  return 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.POST.${name}.${sha(bodyText)}`).digest('hex');
+}
+
+async function postSigned(url, secret, name, payload, { fetchImpl = fetch, now = Date.now(), timeoutMs = TIMEOUT_MS } = {}) {
+  const bodyText = JSON.stringify(payload);
+  const ts = String(now);
+  const res = await fetchImpl(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json', 'x-agnive-timestamp': ts, 'x-agnive-signature': sign(secret, ts, name, bodyText) },
+    body: bodyText,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  let body = null;
+  try { body = await res.json(); } catch { body = null; }
+  return { httpStatus: res.status, body };
+}
+
+const EVENT_TYPES = ['chat_started', 'qualified', 'deposit_reported'];
+
+/** Kirim satu event. Tidak pernah melempar; hasil true hanya bila WP menjawab ok. */
+async function sendEvent(cfg, { type, phone, chatId, data = {} }, opts = {}) {
+  if (!eventsReady(cfg) || !EVENT_TYPES.includes(type) || !phone) return false;
+  try {
+    const res = await postSigned(cfg.eventUrl, cfg.secret, 'event', {
+      whatsapp: phone, type, data, chat_ref: String(chatId || '').slice(0, 80),
+    }, opts);
+    // Kontrak WP (bullbabe PR #95): {ok:true, status:'recorded', member, stage}.
+    return res.httpStatus < 300 && res.body?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Data event qualified: jawaban baku + broker. */
+function qualifiedData(state) {
+  const a = state.answers || {};
+  const answers = {};
+  for (const k of Object.keys(ANSWER_LABEL)) if (a[k]) answers[k] = a[k];
+  return { broker: state.broker ? BROKERS[state.broker].name : undefined, answers };
+}
+
+function preConnectComplete(state) {
+  const a = state.answers || {};
+  return Boolean(state.broker) && PRE_CONNECT.every((k) => a[k]);
+}
+
+const GUIDE = [
+  '## FUNNEL PENDAFTARAN LEWAT CHAT (alat catat_funnel)',
+  '- Ikuti "Pertanyaan berikutnya" di catatan funnel: satu pertanyaan per pesan, casual. Jawaban member dicatat dengan catat_funnel, lalu ikuti arahan yang kembali.',
+  '- Urutan sebelum connect: paham rebate? → biasa trading di broker apa? → sudah punya akun broker pilihan? → seberapa sering trading? → email untuk akun Bull Babe (daftar_member) → link daftar atau panduan pindah IB → email login broker + nomor akun (ajukan_connect).',
+  '- Sesudah Connected: sudah deposit? → sudah buka posisi pertama? Deposit dilaporkan member sendiri: catat sudah_deposit=sudah bila member bilang sudah deposit (termasuk balasan "SUDAH DEPOSIT").',
+  '- Jangan menanyakan ulang yang sudah tercatat. Kalau member menjawab beberapa sekaligus, catat semuanya dan lompat ke pertanyaan yang belum.',
+].join('\n');
+
+module.exports = {
+  BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
+  ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
+  cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
+  readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
+};

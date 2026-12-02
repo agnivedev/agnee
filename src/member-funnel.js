@@ -67,6 +67,10 @@ const EVENT_LABEL = {
   welcome_connect: 'sambutan Rosa: Connect account',
   welcome_processing: 'sambutan Rosa: akun sedang dicek',
   welcome_connected: 'sambutan Rosa: selamat Connected',
+  welcome_first_trade: 'sambutan Rosa: trade pertama kebaca',
+  welcome_first_rebate: 'sambutan Rosa: rebate pertama masuk',
+  welcome_share_invite: 'sambutan Rosa: ajak teman lewat menu Friends',
+  welcome_idle_14: 'sambutan Rosa: sapaan setelah 14 hari tanpa trading',
   generic: 'pemberitahuan akun',
   lead: 'daftar lewat website',
 };
@@ -74,10 +78,22 @@ const EVENT_LABEL = {
 /* ── Sambutan per langkah ────────────────────────────────────────────── */
 
 // Urutan langkah yang dialami member baru. Tiap langkah punya satu sambutan dari Rosa dan hanya satu kali per member.
-const STEPS = ['otp', 'password', 'broker', 'connect', 'processing', 'connected'];
-const stepRank = (step) => STEPS.indexOf(step);
-// Tahap funnel yang dicatat untuk tiap langkah (tahap hanya maju).
-const STAGE_BY_STEP = { otp: 'signup', password: 'signup', broker: 'signup', connect: 'signup', processing: 'processing', connected: 'connected' };
+// Funnel WA 1 Des: setelah connected ada first_trade, first_rebate, share_invite (urut, tidak mundur).
+// idle_14 berdiri sendiri: boleh datang kapan saja setelah member berhenti trading 14 hari, sekali per member,
+// dan tidak menghalangi langkah urut (rebate pertama sesudah jeda tetap disambut).
+const ORDERED_STEPS = ['otp', 'password', 'broker', 'connect', 'processing', 'connected', 'first_trade', 'first_rebate', 'share_invite'];
+const INDEPENDENT_STEPS = ['idle_14'];
+const STEPS = [...ORDERED_STEPS, ...INDEPENDENT_STEPS];
+const stepRank = (step) => ORDERED_STEPS.indexOf(step);
+/** Rantai urutan untuk klaim sambutan: langkah urut memakai ORDERED_STEPS, langkah mandiri hanya dirinya. */
+const stepChain = (step) => (INDEPENDENT_STEPS.includes(step) ? [step] : ORDERED_STEPS);
+// Penjelasan singkat Bull Babe hanya pantas di langkah pendaftaran, bukan di sapaan member lama.
+const INTRO_STEPS = new Set(['otp', 'password', 'broker', 'connect', 'processing', 'connected']);
+// Tahap funnel yang dicatat untuk tiap langkah (tahap hanya maju). idle_14 tidak menggeser tahap.
+const STAGE_BY_STEP = {
+  otp: 'signup', password: 'signup', broker: 'signup', connect: 'signup', processing: 'processing', connected: 'connected',
+  first_trade: 'connected', first_rebate: 'rebate', share_invite: 'rebate',
+};
 
 const APP = 'app.bullbabecapital.com';
 const INTRO = {
@@ -110,6 +126,23 @@ const STEP_TEXT = {
     id: 'Selamat, akun broker Kakak sudah Connected! Rebate muncul setelah posisi pertama ditutup, dan bisa dicek di Dashboard.',
     en: 'Congratulations, your broker account is Connected! Rebate shows up after your first position is closed, and you can check it on the Dashboard.',
   },
+  // Tanpa sinyal, saran lot, atau dorongan menambah trading (plan 4.2). Angka rebate dibaca Rosa lewat cek_member, bukan di sini.
+  first_trade: {
+    id: `Trade pertama Kakak sudah kebaca 🎉 Rebate-nya masuk setelah broker mencatat komisinya, biasanya H+1; cek di Dashboard ${APP}. Trading tetap berisiko ya, Kak.`,
+    en: `Your first trade has been picked up 🎉 The rebate arrives once the broker records the commission, usually the next day; check it on the Dashboard at ${APP}. Trading is still risky.`,
+  },
+  first_rebate: {
+    id: `Rebate pertama Kakak sudah masuk! Saldonya bisa dicek di Dashboard ${APP}. Belum pernah Login? Pakai Forgot password di halaman Login untuk atur password.`,
+    en: `Your first rebate is in! Check the balance on the Dashboard at ${APP}. Never logged in? Use Forgot password on the Login page to set your password.`,
+  },
+  share_invite: {
+    id: `Salin link undangan di menu Friends ${APP} dan kirim ke satu teman yang trading. Tiap teman yang Connected bikin bagian Kakak bisa naik sampai 95% dari komisi IB lewat Network Reward.`,
+    en: `Copy your invite link from the Friends menu at ${APP} and send it to one friend who trades. Each friend who gets Connected can raise your share up to 95% of the IB commission through Network Reward.`,
+  },
+  idle_14: {
+    id: `Lama nggak kedengaran nih, Kak. Akun Kakak tetap Connected, dan rebate kembali tercatat kapan pun Kakak trading lagi. Kalau ada yang bikin bingung di app ${APP}, balas chat ini ya.`,
+    en: `It's been a while! Your account is still Connected, and rebate is recorded again whenever you trade. If anything in the app at ${APP} is unclear, just reply here.`,
+  },
 };
 
 function firstName(name) {
@@ -124,7 +157,7 @@ function welcomeText({ step, name = '', language = 'id', intro = true } = {}) {
   const first = firstName(name);
   const hi = en ? `Hi${first ? ` ${first}` : ''}, I'm Rosa from Bull Babe Capital.` : `Halo${first ? ` Kak ${first}` : ' Kak'}, aku Rosa dari Bull Babe Capital.`;
   // Sapaan memakai "Kak"; teks langkah sudah memakai "Kakak".
-  return [hi, intro ? INTRO[lang] : '', STEP_TEXT[step][lang]].filter(Boolean).join(' ');
+  return [hi, intro && INTRO_STEPS.has(step) ? INTRO[lang] : '', STEP_TEXT[step][lang]].filter(Boolean).join(' ');
 }
 
 /** Catatan internal untuk prompt. Kosong bila chat ini belum punya tahap member. */
@@ -303,7 +336,7 @@ const GUIDE = [
 ].join('\n');
 
 module.exports = {
-  STAGES, STEPS, stepRank, STAGE_BY_STEP, welcomeText, rank, stageForEvent, pipelineFor, contextSection,
+  STAGES, STEPS, ORDERED_STEPS, INDEPENDENT_STEPS, stepRank, stepChain, STAGE_BY_STEP, welcomeText, rank, stageForEvent, pipelineFor, contextSection,
   readConfig, enabledFor, phoneOf, shapeResult, lookup, check, toolSpec, GUIDE,
   _cache: cache,
 };

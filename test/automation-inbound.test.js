@@ -157,3 +157,24 @@ test('chat yang diserahkan aturan tidak dijawab AI pada pesan yang sama; tanpa a
   assert.equal(handed.database.routing.get(`${COMPANY}:62833`).mode, 'human');
   assert.equal(withRule.length, 0, 'AI tidak menyiapkan balasan untuk chat yang sudah dipegang orang');
 });
+
+test('webhook pesan masuk yang gagal tidak membatalkan balasan AI (audit 4 Des)', async (t) => {
+  const calls = [];
+  const database = fakeDatabase([]);
+  const realFetch = global.fetch;
+  const hookUrl = 'https://hook.invalid/inbound';
+  global.fetch = async (url, opts) => (String(url) === hookUrl
+    ? new Response('rusak', { status: 502 })
+    : realFetch(url, opts));
+  t.after(() => { global.fetch = realFetch; });
+  const app = await buildApp({
+    logger: false, startupEnabled: false, demoMode: true, sessionSecret: 'automation-inbound',
+    llmEnabled: true, openrouterApiKey: 'kunci-uji', webhookUrl: hookUrl,
+    database,
+    llmService: { enabled: true, model: 'tiruan', async generateReply(m) { calls.push(m); return { text: 'balasan AI', model: 'tiruan' }; } },
+  });
+  t.after(() => app.close());
+  await signedWebhook(app, 'halo kak', '62844');
+  await settle();
+  assert.ok(calls.length > 0, 'AI tetap menyiapkan balasan walau webhook 502');
+});

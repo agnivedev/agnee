@@ -1282,7 +1282,11 @@ async function buildApp(overrides = {}) {
       await database.markFollowUpReplied(message.from, companyId).catch(() => {});
       await database.stopFollowUpSequence(message.from, companyId, 'replied').catch(() => {});
     }
-    await deliverInboundWebhook(message, companyId);
+    // Tidak ditunggu dan tidak boleh melempar: dulu webhook yang 5xx/timeout
+    // (10 dtk) menggagalkan seluruh handleInboundMessage sebelum paceReply,
+    // jadi customer tidak dibalas AI sama sekali (audit 4 Des 2026).
+    deliverInboundWebhook(message, companyId)
+      .catch((error) => app.log.warn({ err: error, companyId }, 'Webhook pesan masuk gagal'));
     // Aturan otomasi company ini, sebelum AI menyiapkan balasan: chat yang
     // diserahkan ke seseorang oleh aturan tidak lagi dijawab AI pada pesan ini.
     // Tidak pernah melempar; lihat src/automation.js.

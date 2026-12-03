@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+- **AI tidak lagi membalas Saluran WhatsApp (`@newsletter`), siaran (`@broadcast`), dan Status.** 21 Nov sampai
+  2 Des 2026 AI `agnive-hanny` mengirim 328 balasan ke Saluran yang diikuti nomornya (1.414 pesan masuk) dan
+  menghabiskan saldo OpenRouter semua company. Pesan dari pengirim itu kini dibuang di pendengar pesan
+  (`isNonConversationSender`, `src/whatsapp-manager.js`) sebelum dicatat atau dijawab. Tes:
+  `test/whatsapp-non-conversation.test.js`. Audit lengkap: `docs/AUDIT-PRODUKSI-2026-12-03.md`.
+
 - **Pagar "chat duluan": pesan otomatis tidak memulai chat ke nomor yang belum pernah menulis (semua company).**
   Aturan Hanny 3 Des 2026, supaya nomor WhatsApp tidak mudah diblokir. Sambutan lead dari form, notifikasi/sambutan
   member dari WordPress (`/webhook/event`), dan tindak lanjut funnel member ditahan (`reason: 'no_inbound'`) bila

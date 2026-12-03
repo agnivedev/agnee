@@ -181,6 +181,15 @@ async function repairListeners(wa, { log, connectionId } = {}) {
 const TRANSIENT_RUNTIME_ERROR = /page crashed|browser whatsapp berhenti|browser (?:terputus|died)|halaman (?:tertutup|crash)|auth timeout|timed out|timeout|waiting failed|protocolerror|protocol error|callfunctionon|target closed|session closed|execution context was destroyed|tidak (?:siap|selesai tersambung)|helper halaman|ws endpoint|failed to launch/i;
 const MAX_KEPT_SESSION_RETRIES = 3;
 
+// Pengirim yang bukan percakapan: Saluran WhatsApp (`@newsletter`), siaran
+// (`@broadcast`), dan Status. 21 Nov - 2 Des 2026 AI agnive-hanny membalas 328
+// pesan Saluran yang diikuti nomornya ("Saya tidak membalas pesan yang tidak
+// masuk cakupan...") dan menghabiskan saldo OpenRouter semua company.
+function isNonConversationSender(from) {
+  const id = String(from || '');
+  return !id || id.endsWith('@newsletter') || id.endsWith('@broadcast') || id.startsWith('status@');
+}
+
 function isTransientRuntimeError(message) {
   return TRANSIENT_RUNTIME_ERROR.test(String(message || ''));
 }
@@ -827,7 +836,7 @@ class WhatsappManager {
     });
 
     wa.on('message', async (message) => {
-      if (message.fromMe || message.from === 'status@broadcast') return;
+      if (message.fromMe || isNonConversationSender(message.from)) return;
       try {
         // Objek, bukan string: penerimanya membaca `meta.connectionId`. Selama
         // ini string yang dikirim, jadi `inbound_messages.connection_id`
@@ -1220,4 +1229,4 @@ function pairingBusyBody(holder, companyId) {
   };
 }
 
-module.exports = { WhatsappManager, isTransientRuntimeError, MAX_KEPT_SESSION_RETRIES, pairingBusyBody, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };
+module.exports = { WhatsappManager, isNonConversationSender, isTransientRuntimeError, MAX_KEPT_SESSION_RETRIES, pairingBusyBody, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };

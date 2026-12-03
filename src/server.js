@@ -10407,7 +10407,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     });
     // Berurutan, bukan paralel: urutan pesan di ponsel harus sama dengan urutan baca.
     // sendLeadMessage = sendOutbound, dan mode demo menulis ke riwayat demo.
-    for (const text of messages) await sendLeadMessage(row.companyId, chatId, text);
+    await supervisorReport.sendInOrder(messages, (text) => sendLeadMessage(row.companyId, chatId, text));
   }
 
   // ── Laporan performa (JSON): ringkasan chat dan kinerja per agent ───────────
@@ -10619,6 +10619,14 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
             await sendSupervisorReport(row);
             await database.markSupervisorReportSent(row.companyId, row.userId, now);
           } catch (error) {
+            if (supervisorReport.deliveredPartially(error)) {
+              // Sebagian pesan sudah di ponsel supervisor: jangan diulang utuh.
+              await database.markSupervisorReportSent(row.companyId, row.userId, now)
+                .catch((dbError) => app.log.warn({ err: dbError }, 'Laporan sebagian terkirim tidak tercatat'));
+              app.log.warn({ err: error, companyId: row.companyId, userId: row.userId, partialSent: error.partialSent },
+                'Laporan supervisor hanya terkirim sebagian; tidak diulang');
+              continue;
+            }
             // Tidak ditandai terkirim. Nomor terputus: dicek lagi putaran berikutnya
             // tanpa menyusun laporan. Gagal lain: jeda sejam (lihat supervisor-report.js).
             const failure = supervisorReport.failureRecord(error, now);

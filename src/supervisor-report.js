@@ -384,7 +384,33 @@ function failureRecord(error, now = new Date()) {
   return { message, retryAfter };
 }
 
+/**
+ * Kirim pesan laporan berurutan. Bila gagal SETELAH sebagian terkirim, galat
+ * diberi `partialSent`: penyapu menandai laporan terkirim alih-alih mengulang.
+ * Dulu laporan diulang utuh tiap jam: supervisor menerima bagian awal berkali-
+ * kali dan tiap ulangan menyusun ulang ringkasan (±5 panggilan model) (audit 4 Des 2026).
+ */
+async function sendInOrder(messages, send) {
+  let sent = 0;
+  for (const text of messages) {
+    try {
+      await send(text);
+    } catch (error) {
+      if (sent > 0 && error && typeof error === 'object') error.partialSent = sent;
+      throw error;
+    }
+    sent += 1;
+  }
+  return sent;
+}
+
+/** Galat kirim yang sudah sebagian sampai dianggap selesai untuk periode ini. */
+function deliveredPartially(error) {
+  return Number(error?.partialSent) > 0;
+}
+
 module.exports = {
+  sendInOrder, deliveredPartially,
   WA_NOT_READY, RETRY_AFTER_FAILURE_MS, retryAllowed, failureRecord,
   FREQUENCIES, SEND_HOUR, latestSlot, previousSlot, dueWindow, buildReport, parseHighlights, periodLabel, zonedToUtc,
   DEFAULT_TEMPLATE, PLACEHOLDERS, MAX_TEMPLATE_LENGTH, validateTemplate,

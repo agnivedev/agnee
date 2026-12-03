@@ -257,3 +257,17 @@ test('gagal kirim: nomor terputus dicek lagi tiap putaran, gagal lain dijeda sej
   assert.equal(r.retryAllowed({ retryAfter: other.retryAfter }, now), false);
   assert.equal(r.retryAllowed({ retryAfter: other.retryAfter }, new Date(+other.retryAfter)), true);
 });
+
+test('sendInOrder: gagal setelah sebagian terkirim ditandai partialSent; gagal di pesan pertama tidak', async () => {
+  const { sendInOrder, deliveredPartially } = require('../src/supervisor-report.js');
+  const sent = [];
+  let n = 0;
+  const send = async (t) => { n += 1; if (n === 3) throw new Error('WA menolak'); sent.push(t); };
+  const err = await sendInOrder(['a', 'b', 'c', 'd'], send).catch((e) => e);
+  assert.equal(err.partialSent, 2);
+  assert.equal(deliveredPartially(err), true);
+  assert.deepEqual(sent, ['a', 'b']);
+  const first = await sendInOrder(['a'], async () => { throw new Error('putus'); }).catch((e) => e);
+  assert.equal(deliveredPartially(first), false);
+  assert.equal(await sendInOrder(['x', 'y'], async () => {}), 2);
+});

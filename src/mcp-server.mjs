@@ -225,21 +225,27 @@ export function buildMcpServer() {
 
   server.registerTool('send_whatsapp_message', {
     title: 'Send WhatsApp message',
-    description: 'Send a plain-text WhatsApp message to an existing chat or phone number.',
+    description: 'Send a plain-text WhatsApp message to an existing chat or phone number. An existing chat is answered from the number that holds it (the connectionId shown by list_conversations); if that number is not connected the send is refused, never moved to another number. Pass connectionId to state the sending number explicitly; it is refused if the chat belongs to a different number.',
     inputSchema: z.object({
       chatId: z.string().min(1).max(128).optional(),
       to: z.string().min(1).max(128).optional(),
+      connectionId: z.string().min(1).max(64).optional().describe('Sending WhatsApp number (connectionId from list_conversations or whatsapp_status). Optional.'),
       text: z.string().min(1).max(4096),
       clientRequestId: z.string().min(8).max(100).optional().describe('Stable idempotency key to safely retry the same send.'),
     }).refine((value) => value.chatId || value.to, { message: 'chatId or to is required' }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-  }, async ({ chatId, to, text, clientRequestId }) => {
+  }, async ({ chatId, to, connectionId, text, clientRequestId }) => {
     if (!canWrite()) {
       return { isError: true, content: [{ type: 'text', text: 'This connection may only read. Reconnect and allow sending (whatsapp:write) to send messages.' }] };
     }
     return result(await agneeApi('/v1/messages/send', {
       method: 'POST',
-      body: JSON.stringify({ ...(chatId ? { chatId } : { to }), text, clientRequestId: clientRequestId || crypto.randomUUID() }),
+      body: JSON.stringify({
+        ...(chatId ? { chatId } : { to }),
+        ...(connectionId ? { connectionId } : {}),
+        text,
+        clientRequestId: clientRequestId || crypto.randomUUID(),
+      }),
     }));
   });
 

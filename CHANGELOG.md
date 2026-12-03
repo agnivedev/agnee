@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- **Balasan keluar dari nomor yang memegang chat, bukan nomor utama (insiden Bull Babe 3 Des 2026 23.40).**
+  Pesan masuk lewat whatsapp-web.js tidak pernah menempelkan chat ke nomor penerimanya, jadi kiriman pertama
+  (MCP, staf, atau AI) untuk chat di nomor kedua dipilih rotasi dan keluar dari nomor utama; `read_conversation`
+  juga membaca nomor utama dan kembali kosong. Kini: pesan masuk menempelkan chat ke nomor penerima (idempoten);
+  chat yang belum menempel memakai pemiliknya (nomor pesan masuk terakhir di `inbound_messages`, atau satu-satunya
+  nomor yang memuat chat itu di daftar chatnya) untuk kirim dan baca; pemilik yang tidak siap ditolak 503 dengan
+  namanya, tidak pindah ke nomor utama. `POST /v1/messages/send` dan alat MCP `send_whatsapp_message` menerima
+  `connectionId` opsional (404 bila bukan milik company, 409 bila bertentangan dengan pemilik chat) dan respons
+  menyebut `connectionId` pengirim. Nomor baru (`to`) tanpa `connectionId`: rotasi seperti dulu. Tempelan yang
+  sudah salah di produksi tidak diubah otomatis.
+
 - **Error yang dulu hilang tanpa jejak kini tercatat dan tidak mematikan alur (audit produksi 3 Des 2026).**
   Log "Inbound message handling failed" kini memuat company, nomor, chat, dan tipe pesan. Balasan AI ditandai
   sebagai kiriman Agnee sebelum dikirim, jadi galat setelah pesan keluar tidak lagi membuatnya terbaca sebagai

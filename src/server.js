@@ -869,7 +869,40 @@ async function buildApp(overrides = {}) {
       const attached = await database.getWhatsappChatNumber(companyId, chatId).catch(() => null);
       if (attached) return attached;
     }
+    // Chat yang belum menempel tetapi pemiliknya diketahui dibaca dari
+    // pemiliknya. Dulu langsung jatuh ke nomor utama: 3 Des chat yang masuk
+    // lewat nomor kedua Bull Babe terbaca KOSONG lewat MCP, karena yang ditanya
+    // nomor utama yang tidak pernah punya chat itu.
+    if (chatId) {
+      const owner = await waOwnerOfUnattachedChat(companyId, chatId);
+      if (owner) return owner;
+    }
     return primaryOrReadyWaConn(companyId);
+  }
+
+  /**
+   * Pemilik chat yang belum menempel di whatsapp_chat_numbers, atau null bila
+   * tidak diketahui. Urutannya:
+   *   1. nomor yang terakhir menerima pesan dari chat ini (inbound_messages);
+   *   2. satu-satunya nomor yang memuat chat ini di daftar chat terakhirnya.
+   * Bila dua nomor sama-sama memuatnya, tidak ada yang dipilih di sini
+   * (pemanggil memakai aturan lama atau `connectionId` yang disebut).
+   * Tidak menulis apa pun.
+   */
+  async function waOwnerOfUnattachedChat(companyId, chatId) {
+    if (!chatId) return null;
+    const rows = await listWaConns(companyId);
+    if (canCall('lastInboundConnectionId')) {
+      const id = await database.lastInboundConnectionId(companyId, chatId).catch(() => null);
+      const hit = id ? rows.find((row) => row.id === id) : null;
+      if (hit) return hit;
+    }
+    const holders = rows.filter((row) => {
+      const client = row.id ? manager.getClient(row.id) : null;
+      const cached = client ? lastChatRows.get(client) : null;
+      return Array.isArray(cached) && cached.some((chat) => chat?.id === chatId);
+    });
+    return holders.length === 1 ? holders[0] : null;
   }
 
   /**
@@ -955,6 +988,20 @@ async function buildApp(overrides = {}) {
     const attached = await database.getWhatsappChatNumber(companyId, chatId).catch(() => null);
     if (attached) return attached;
 
+    // Chat yang belum menempel tetapi sudah pernah ditulis customer ke nomor
+    // tertentu adalah milik nomor itu, bukan percakapan baru. Rotasi di bawah
+    // hanya untuk nomor yang benar-benar baru. 3 Des: balasan untuk chat di
+    // nomor kedua Bull Babe keluar dari nomor utama karena langkah ini belum
+    // ada — di sisi customer itu chat dari nomor asing. Bila pemiliknya tidak
+    // siap, pemanggil menolak dengan nama nomornya; tidak pindah diam-diam.
+    const owner = await waOwnerOfUnattachedChat(companyId, chatId);
+    if (owner?.id) {
+      if (canCall('assignWhatsappChatNumber')) {
+        await database.assignWhatsappChatNumber(companyId, chatId, owner.id).catch(() => {});
+      }
+      return (await database.getWhatsappChatNumber(companyId, chatId).catch(() => null)) || owner;
+    }
+
     const rows = await listWaConns(companyId);
     const utama = await primaryWaConn(companyId);
 
@@ -984,6 +1031,45 @@ async function buildApp(overrides = {}) {
     // Dua pengiriman bersamaan ke percakapan baru yang sama bisa memilih nomor
     // berbeda; INSERT pertama menang. Baca ulang supaya keduanya sepakat.
     return (await database.getWhatsappChatNumber(companyId, chatId).catch(() => null)) || chosen;
+  }
+
+  /**
+   * Nomor untuk kiriman manual (/v1/messages/send, termasuk MCP).
+   *
+   * - `connectionId` disebut: harus milik company ini, dan tidak boleh
+   *   bertentangan dengan nomor yang memegang chat (tempelan atau pemilik yang
+   *   diketahui). Chat yang belum punya pemilik menempel ke nomor itu.
+   * - Tidak disebut: aturan waConnForOutbound (tempelan, lalu pemilik yang
+   *   diketahui, lalu rotasi untuk nomor baru).
+   *
+   * Mengembalikan `{ conn }` atau `{ status, body }` untuk ditolak. Kesiapan
+   * nomor diperiksa pemanggil; tidak ada jatuh ke nomor utama di sini.
+   */
+  async function waConnForManualSend(companyId, chatId, requestedConnectionId = null) {
+    if (!requestedConnectionId) return { conn: await waConnForOutbound(companyId, chatId) };
+    const rows = await listWaConns(companyId);
+    const requested = rows.find((row) => row.id === requestedConnectionId);
+    if (!requested) {
+      return { status: 404, body: { error: 'connectionId tidak dikenal untuk company ini.', connectionId: requestedConnectionId } };
+    }
+    const attached = canCall('getWhatsappChatNumber')
+      ? await database.getWhatsappChatNumber(companyId, chatId).catch(() => null)
+      : null;
+    const holder = attached || await waOwnerOfUnattachedChat(companyId, chatId);
+    if (holder?.id && holder.id !== requested.id) {
+      return {
+        status: 409,
+        body: {
+          error: `Percakapan ini milik nomor "${holder.label || holder.id}", bukan "${requested.label || requested.id}". Balasan dari nomor lain terlihat sebagai chat dari nomor asing di sisi customer.`,
+          connectionId: requested.id,
+          ownerConnectionId: holder.id,
+        },
+      };
+    }
+    if (!attached && waSiapKirim(requested.id) && canCall('assignWhatsappChatNumber')) {
+      await database.assignWhatsappChatNumber(companyId, chatId, requested.id).catch(() => {});
+    }
+    return { conn: requested };
   }
 
   /** Nomor yang diminta pemanggil QR, atau nomor utama kalau tidak disebut. */
@@ -1165,6 +1251,15 @@ async function buildApp(overrides = {}) {
         messageType: message.type || 'text',
         timestamp: message.timestamp || Math.floor(Date.now() / 1000),
       }).catch((error) => app.log.warn({ err: error }, 'Could not record inbound message'));
+    }
+    // Percakapan menempel ke nomor yang MENERIMA pesannya. Tanpa ini chat yang
+    // masuk lewat nomor kedua belum punya tempelan, dan balasan pertamanya
+    // (AI, staf, atau MCP) dipilih rotasi — bisa keluar dari nomor lain.
+    // Idempoten: yang sudah menempel tidak dipindah.
+    if (meta.connectionId && (meta.provider || 'whatsapp_web') === 'whatsapp_web'
+      && canCall('assignWhatsappChatNumber')) {
+      await database.assignWhatsappChatNumber(companyId, message.from, meta.connectionId)
+        .catch((error) => app.log.warn({ err: error }, 'Could not attach chat to receiving number'));
     }
     void notifyMemberChatStarted(companyId, message.from, message.body);
     // Nama tampilan customer. Grup dilewati: nama grup bukan nama orang, dan
@@ -15500,6 +15595,9 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
         properties: {
           to: { type: 'string', minLength: 1, maxLength: 128 },
           chatId: { type: 'string', minLength: 1, maxLength: 128 },
+          // Nomor pengirim. Opsional: tanpa ini chat dibalas dari nomor yang
+          // memegangnya; untuk nomor baru, rotasi seperti biasa.
+          connectionId: { type: 'string', minLength: 1, maxLength: 64 },
           text: { type: 'string', minLength: 0, maxLength: 4096 },
           clientRequestId: { type: 'string', minLength: 8, maxLength: 100 },
           quotedMessageId: { type: 'string', minLength: 1, maxLength: 256 },
@@ -15588,16 +15686,27 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       }
       return result;
     }
-    const outboundConn = await waConnForOutbound(companyId, chatId);
+    const pilihan = await waConnForManualSend(companyId, chatId, request.body.connectionId || null);
+    if (pilihan.body) return reply.code(pilihan.status).send(pilihan.body);
+    const outboundConn = pilihan.conn;
     const wa = manager.getClient(outboundConn?.id);
     const waState = outboundConn?.id ? manager.getState(outboundConn.id) : { phase: 'disabled' };
-    if (waState.phase !== 'ready') return reply.code(503).send({ error: 'WhatsApp is not ready', phase: waState.phase });
+    if (waState.phase !== 'ready') {
+      // Nomor pemegang chat tidak siap: tolak dengan namanya. Tidak pindah ke
+      // nomor utama — di sisi customer itu chat dari nomor asing.
+      const nama = outboundConn?.label || outboundConn?.id || null;
+      return reply.code(503).send({
+        error: nama ? `WhatsApp is not ready: nomor "${nama}" yang memegang percakapan ini sedang tidak tersambung.` : 'WhatsApp is not ready',
+        phase: waState.phase,
+        connectionId: outboundConn?.id || null,
+      });
+    }
     if (!request.body.chatId && !(await wa.isRegisteredUser(chatId))) return reply.code(422).send({ error: 'Recipient is not on WhatsApp' });
     const sent = await sendTextForUi(wa, chatId, text, {
       quotedMessageId: request.body.quotedMessageId || null,
       attachment,
     });
-    const result = { ok: true, messageId: sent.messageId, timestamp: sent.timestamp, to: chatId };
+    const result = { ok: true, messageId: sent.messageId, timestamp: sent.timestamp, to: chatId, connectionId: outboundConn.id };
     // Attribute the reply so it can be graded later in review mode. Text only:
     // an attachment on its own has no wording to assess.
     if ((text || attachment) && database.enabled && database.connected) {

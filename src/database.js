@@ -5370,6 +5370,24 @@ class Database {
     return result.rows[0] || null;
   }
 
+  /**
+   * Nomor yang terakhir MENERIMA pesan dari percakapan ini (jalur
+   * whatsapp-web.js), atau null. Dipakai untuk chat yang belum menempel:
+   * customer yang menulis ke nomor X harus dibalas dari nomor X.
+   */
+  async lastInboundConnectionId(companyId, chatId) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(`
+      SELECT connection_id AS "connectionId"
+      FROM inbound_messages
+      WHERE company_id = $1 AND chat_id = $2 AND connection_id IS NOT NULL
+        AND provider = 'whatsapp_web'
+      ORDER BY timestamp DESC, id DESC
+      LIMIT 1
+    `, [companyId, chatId]);
+    return result.rows[0]?.connectionId || null;
+  }
+
   /** Idempotent: percakapan yang sudah punya nomor tidak dipindahkan. */
   async assignWhatsappChatNumber(companyId, chatId, connectionId) {
     if (!this.enabled) return null;

@@ -49,6 +49,7 @@ const {
   DEFAULT_USD_IDR_RATE, DEFAULT_THRESHOLDS_IDR,
 } = require('./cost-alerts.js');
 const { createSilentChatWatch } = require('./silent-chat-watch.js');
+const { createWaErrorRecovery } = require('./wa-error-recovery.js');
 const onedrive = require('./onedrive-sync.js');
 const gsheets = require('./gsheets-sync.js');
 const { HUB_REPLY_WORKING_DAYS, addWorkingDays, workingDaysSince } = require('./hub-followup.js');
@@ -16433,6 +16434,33 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     timer.unref?.();
   }
 
+  // Nomor yang watchdog-nya menyerah tersimpan 'error' dan dulu tidak pernah
+  // dicoba lagi (boot hanya melanjutkan 'ready'/'authenticated'). Lihat
+  // src/wa-error-recovery.js untuk aturan jeda dan satu-nomor-per-putaran.
+  function startWaErrorRecovery() {
+    const recovery = createWaErrorRecovery({
+      listConnections: () => database.listAllWhatsappConnections({ statuses: ['ready', 'authenticated', 'error'] }),
+      getPhase: (connectionId) => manager.peekPhase(connectionId),
+      restart: async (conn) => {
+        // destroy() Chromium yang macet bisa tak pernah selesai; jangan sampai
+        // putaran pemulih ikut tertahan selamanya.
+        const stop = manager.stopClient(conn.id).catch(() => {});
+        await Promise.race([stop, new Promise((resolve) => setTimeout(resolve, 30_000).unref?.())]);
+        await manager.startFor(conn.id, {
+          companyId: conn.companyId,
+          clientId: conn.clientId,
+          sessionPath: conn.sessionPath || config.sessionPath,
+        }, makeWaCallbacks());
+      },
+      log: app.log,
+    });
+    const jalankan = () => recovery.tick().catch((error) => app.log.warn({ err: error }, 'Pemulih nomor WhatsApp error gagal'));
+    // Putaran pertama setelah resume boot selesai tersambung.
+    setTimeout(jalankan, 3 * 60_000).unref?.();
+    const timer = setInterval(jalankan, 2 * 60_000);
+    timer.unref?.();
+  }
+
   // Customer menulis tapi tak seorang pun membalas: penyebabnya bisa paket
   // berhenti, credit habis, nomor tuli, atau model gagal. Lihat silent-chat-watch.js.
   function startSilentChatWatch() {
@@ -16620,6 +16648,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     if (canCall('listEnabledMayarConnections') && canCall('syncPosCatalog')) startMayarCatalogRefresher();
     if (database.enabled && database.connected) startBroadcastSender();
     if (database.enabled && database.connected) startWedgeWatch();
+    if (database.enabled && database.connected) startWaErrorRecovery();
     if (database.enabled && database.connected && canCall('listUnansweredCustomerChats')) startSilentChatWatch();
     if (database.enabled && database.connected) startNervaProactive();
 

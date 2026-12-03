@@ -5489,7 +5489,11 @@ class Database {
     return result.rows;
   }
 
-  async listAllWhatsappConnections() {
+  /**
+   * Bawaan: koneksi yang terakhir hidup ('ready'/'authenticated'), dipakai
+   * resume saat boot. Pemulih nomor error meminta `['ready','authenticated','error']`.
+   */
+  async listAllWhatsappConnections({ statuses = ['ready', 'authenticated'] } = {}) {
     if (!this.enabled) return [];
     const result = await this.pool.query(`
       SELECT wc.id, wc.company_id AS "companyId", wc.connection_key AS "connectionKey",
@@ -5497,9 +5501,9 @@ class Database {
              wc.status, wc.phone_number AS "phoneNumber", c.slug AS "companySlug"
       FROM whatsapp_connections wc
       JOIN companies c ON c.id = wc.company_id
-      WHERE wc.status IN ('ready', 'authenticated')
+      WHERE wc.status = ANY($1::text[])
       ORDER BY wc.created_at ASC
-    `);
+    `, [statuses]);
     return result.rows;
   }
 

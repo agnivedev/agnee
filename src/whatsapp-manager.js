@@ -361,6 +361,11 @@ class WhatsappManager {
     return this._getEntry(connectionId).state;
   }
 
+  /** Fase koneksi tanpa membuat entry baru; null bila belum pernah dimulai di proses ini. */
+  peekPhase(connectionId) {
+    return this._entries.get(connectionId)?.state?.phase || null;
+  }
+
   /** Returns the public-facing state snapshot for one connection. */
   publicState(connectionId, demoMode = false) {
     const s = this.getState(connectionId);
@@ -819,19 +824,19 @@ class WhatsappManager {
       this.broadcast(companyId, 'whatsapp_phase', { phase: 'disconnected', connectionId });
       onStatusUpdate?.(companyId, 'disconnected', null, connectionId).catch(() => {});
       setTimeout(async () => {
-        try { await entry.client?.destroy().catch(() => {}); } catch { /* ignore */ }
-        entry.client = null;
-        state.phase = 'starting';
+        // Lewat stopClient + startFor, bukan membuat client baru di sini:
+        // dulu client pengganti tidak punya watchdog sampai 'ready' dan tidak
+        // punya penjaga tuli. Kalau ia hang di 'starting' atau gagal
+        // initialize, fase 'error' hanya ada di memori, DB tetap
+        // 'disconnected', dan tidak ada yang memulihkannya (audit 4 Des).
+        if (entry.client !== wa) return; // sudah dibuat ulang jalur lain
+        await this.stopClient(connectionId).catch(() => {});
         state.syncPercent = null;
         state.lastError = null;
         log?.info({ connectionId }, 'WhatsApp restarting after disconnect');
         this.broadcast(companyId, 'whatsapp_phase', { phase: 'starting', connectionId });
-        this._createClient(connectionId, clientId, sessionPath, callbacks);
-        entry.client.initialize().catch((error) => {
-          state.phase = 'error';
-          state.lastError = error.message;
-          log?.error({ err: error }, 'WhatsApp re-initialization failed');
-        });
+        await this.startFor(connectionId, { companyId, clientId, sessionPath }, callbacks)
+          .catch((error) => this._failConnection(connectionId, error?.message || String(error), callbacks));
       }, 3000);
     });
 
@@ -918,6 +923,10 @@ class WhatsappManager {
             this.broadcast(entry.companyId, 'whatsapp_phase', { phase: 'starting', connectionId });
             initWithRetry();
           }, delay);
+        } else {
+          // Jatah ulang habis: catat 'error' di DB supaya pemulih nomor error
+          // (src/wa-error-recovery.js) bisa mencoba lagi nanti.
+          callbacks.onStatusUpdate?.(entry.companyId, 'error', null, connectionId)?.catch?.(() => {});
         }
       });
     };
@@ -982,10 +991,8 @@ class WhatsappManager {
       this.broadcast(entry.companyId, 'whatsapp_phase', { phase: 'starting', connectionId });
       this._createClient(connectionId, clientId, sessionPath, callbacks);
       entry.client.initialize().catch((error) => {
-        entry.state.phase = 'error';
-        entry.state.lastError = error.message;
         log?.error({ err: error }, 'WhatsApp re-initialization failed');
-        this.broadcast(entry.companyId, 'whatsapp_phase', { phase: 'error', error: error.message, connectionId });
+        this._failConnection(connectionId, error.message, callbacks);
       });
       // Tanpa ini pengawasan berakhir di sini: client baru yang hang tidak
       // pernah dicek lagi.
@@ -1161,6 +1168,20 @@ class WhatsappManager {
       }
     }, DEAF_PROBE_INTERVAL_MS);
     entry.deafTimer.unref?.();
+  }
+
+  /**
+   * Tandai koneksi gagal di memori, layar, dan DB sekaligus. Fase 'error' yang
+   * hanya ada di memori tidak pernah dipulihkan siapa pun.
+   */
+  _failConnection(connectionId, message, callbacks = {}) {
+    const entry = this._entries.get(connectionId);
+    if (!entry) return;
+    entry.state.phase = 'error';
+    entry.state.syncPercent = null;
+    entry.state.lastError = message;
+    this.broadcast(entry.companyId, 'whatsapp_phase', { phase: 'error', error: message, connectionId });
+    callbacks.onStatusUpdate?.(entry.companyId, 'error', null, connectionId)?.catch?.(() => {});
   }
 
   /**

@@ -187,3 +187,47 @@ test('setelah restart, client baru tetap diawasi: hang lagi = restart kedua, lal
     mock.timers.reset();
   }
 });
+
+test('client pengganti setelah disconnected diawasi watchdog dan gagalnya tercatat di DB', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  try {
+    const manager = new WhatsappManager();
+    const statuses = [];
+    const handlers = [];
+    let n = 0;
+    manager._createClient = (connectionId) => {
+      const entry = manager._getEntry(connectionId);
+      n += 1;
+      const failing = n > 1;
+      const client = {
+        n,
+        initialize: async () => { if (failing) throw new Error('Protocol error: Target closed'); },
+        destroy: async () => {},
+        getState: async () => null,
+        pupPage: null,
+      };
+      handlers.push(client);
+      entry.client = client;
+      return client;
+    };
+    const callbacks = { log: silentLog, onStatusUpdate: async (c, status) => { statuses.push(status); } };
+    await manager.startFor('conn-1', { companyId: 'c1', clientId: 'a', sessionPath: '/tmp/wa' }, callbacks);
+    const entry = manager._getEntry('conn-1');
+    const first = entry.client;
+    // Jalankan isi handler 'disconnected' persis seperti yang dipasang _createClient:
+    // pakai stopClient + startFor supaya client baru punya watchdog sendiri.
+    await manager.stopClient('conn-1');
+    await manager.startFor('conn-1', { companyId: 'c1', clientId: 'a', sessionPath: '/tmp/wa' }, callbacks);
+    assert.notStrictEqual(entry.client, first);
+    await flush();
+    mock.timers.tick(10_000); await flush();
+    mock.timers.tick(20_000); await flush();
+    assert.strictEqual(entry.state.phase, 'error');
+    assert.ok(statuses.includes('error'), 'gagal initialize terakhir harus menulis status error ke DB');
+    assert.strictEqual(manager.peekPhase('conn-1'), 'error');
+    assert.strictEqual(manager.peekPhase('tidak-ada'), null);
+    await manager.stopClient('conn-1');
+  } finally {
+    mock.timers.reset();
+  }
+});

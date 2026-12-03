@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+- **Batas CPU app diturunkan ke 1.0 di `compose.yml` (sementara).** Host produksi (kontainer LXC) turun ke 1 vCPU
+  pada 3 Des 2026; `cpus: 1.75` membuat `docker compose up` gagal (`Range of CPUs is from 0.01 to 1.00`) setelah
+  app lama dihentikan, sehingga run deploy 47060398499 gagal dan app mati sampai dinaikkan manual. Kembalikan 1.75
+  bila host kembali >= 2 vCPU.
+
 - **Batas Chromium pairing WhatsApp (insiden 3 Des 2026).** Membuka dialog QR Bull Babe menyalakan Chromium
   Rosa dan XL sekaligus; tidak ada yang scan, keduanya terus di-restart, host tersumbat (load 255) dan Chromium
   tenant lain crash. Sekarang:

@@ -64,7 +64,8 @@ services:
     # Server punya 2 CPU / 3,9 GB. Diterapkan live dengan `docker update`.
     mem_limit: 2560m
     memswap_limit: 5120m
-    cpus: 1.75
+    # Sementara 1.0: host LXC turun ke 1 vCPU (3 Des 2026) dan Docker menolak cpus > jumlah CPU host. Kembalikan 1.75 bila host >= 2 vCPU.
+    cpus: 1.0
     # Chromium memecah diri jadi banyak proses; 256 terlalu dekat dengan
     # pemakaian nyata (136 PID hanya untuk satu company).
     pids_limit: 1024

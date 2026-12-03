@@ -346,3 +346,14 @@ test('monitor: hanya WhatsApp yang dikonfigurasi sudah cukup', async () => {
   assert.equal(state.sendAttempts, 0, 'email yang belum dikonfigurasi tidak dicoba');
   assert.ok(state.rows[0].notifiedAt);
 });
+
+test('monitor: cek saldo yang melempar tidak mematikan pemantau selamanya (audit 4 Des 2026)', async () => {
+  const { state, monitor } = monitorHarness({ rows: [row({ costUsd30d: 150 })] });
+  monitor.checkBalance = async () => { throw new Error('OpenRouter 500'); };
+  const first = await monitor.check(NOW);
+  assert.equal(first.sent, true, 'alert per tenant tetap jalan');
+  assert.equal(monitor.running, false);
+  const second = await monitor.check(new Date(NOW.getTime() + 60_000));
+  assert.notEqual(second.skipped, 'already_running');
+  assert.equal(state.sent.length, 1);
+});

@@ -377,9 +377,11 @@ class CostAlertMonitor {
   async check(now = new Date()) {
     if (this.running) return { skipped: 'already_running' };
     this.running = true;
-    // Saldo penyedia diperiksa terpisah: gagalnya tidak menghentikan alert per tenant.
-    await this.checkBalance();
     try {
+      // Saldo penyedia diperiksa terpisah: gagalnya tidak menghentikan alert per
+      // tenant. Dulu di luar try: satu lemparan di sini membiarkan `running`
+      // true selamanya dan pemantau biaya mati diam-diam (audit 4 Des 2026).
+      await this.checkBalance().catch(() => {});
       const rows = await this.database.listCostAlertCandidates();
       const { alerts, rearm } = evaluate(rows, { rate: this.rate, thresholds: this.thresholds, now });
 

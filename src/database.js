@@ -106,6 +106,11 @@ class Database {
         max: Number(process.env.DATABASE_POOL_MAX || 10),
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 10_000,
+        // Tanpa batas, satu query yang macet (disk penuh, lock) menahan
+        // koneksinya selamanya; 10 koneksi habis dan semua pembacaan di jalur
+        // balasan jatuh ke `.catch(() => [])`: AI menjawab tanpa katalog atau
+        // lokasi tanpa ada yang tahu (audit 4 Des 2026). Migrasi melepasnya.
+        statement_timeout: Number(process.env.DATABASE_STATEMENT_TIMEOUT_MS || 60_000),
       };
       if (this.connectionString) poolOptions.connectionString = this.connectionString;
       if (process.env.DATABASE_SSL === 'true') poolOptions.ssl = { rejectUnauthorized: true };
@@ -182,6 +187,9 @@ class Database {
     // schema_migrations — connect() melempar dan prosesnya mati.
     const client = await this.pool.connect();
     try {
+      // Menunggu lock migrasi proses lain dan migrasi besar boleh lebih lama
+      // dari batas query biasa.
+      await client.query('SET statement_timeout = 0');
       await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
       await client.query(`
         CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -205,6 +213,7 @@ class Database {
       }
     } finally {
       await client.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]).catch(() => {});
+      await client.query('RESET statement_timeout').catch(() => {});
       client.release();
     }
   }

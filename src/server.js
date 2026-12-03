@@ -11203,7 +11203,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       const holder = manager.pairingSlotHolder(connConfig.id);
       if (holder) return reply.code(409).send(pairingBusyBody(holder, companyId));
       if (waState.phase === 'error') {
-        const backupName = manager.quarantineProfile(connConfig.id, connConfig.sessionPath, connConfig.clientId, app.log);
+        const backupName = manager.quarantineIfCorrupt(connConfig.id, connConfig.sessionPath, connConfig.clientId, waState.lastError, app.log);
         await manager.stopClient(connConfig.id);
         waState.lastError = null;
         app.log.info({ companyId, connectionId: connConfig.id, previousSessionBackedUp: Boolean(backupName) }, 'Restarting WhatsApp client after error');

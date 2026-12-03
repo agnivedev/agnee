@@ -175,6 +175,16 @@ async function repairListeners(wa, { log, connectionId } = {}) {
   return after;
 }
 
+// Galat yang lahir dari server sesak (Chromium crash, timeout, helper tak
+// dimuat), bukan dari sesi yang rusak. Teks berasal dari puppeteer,
+// whatsapp-web.js, dan pesan giveUp di file ini.
+const TRANSIENT_RUNTIME_ERROR = /page crashed|browser whatsapp berhenti|browser (?:terputus|died)|halaman (?:tertutup|crash)|auth timeout|timed out|timeout|waiting failed|protocolerror|protocol error|callfunctionon|target closed|session closed|execution context was destroyed|tidak (?:siap|selesai tersambung)|helper halaman|ws endpoint|failed to launch/i;
+const MAX_KEPT_SESSION_RETRIES = 3;
+
+function isTransientRuntimeError(message) {
+  return TRANSIENT_RUNTIME_ERROR.test(String(message || ''));
+}
+
 class WhatsappManager {
   // Satu aliran per tab peramban (satu `EventSource` dipakai bersama di dalam
   // tab, lihat web/src/lib/live-events.ts), jadi 25 sudah longgar untuk tim
@@ -386,6 +396,7 @@ class WhatsappManager {
     clearTimeout(entry.restoredSessionTimer);
     entry.restoredSessionTimer = null;
     state.phase = 'ready';
+    state.keptSessionRetries = 0;
     state.connectedAt = new Date().toISOString();
     state.account = resolved;
     state.qrDataUrl = null;
@@ -651,6 +662,29 @@ class WhatsappManager {
   }
 
   // ── Session quarantine ─────────────────────────────────────────────────────
+
+  /**
+   * Dipanggil saat pengguna memulai ulang nomor yang `error`. Profil yang
+   * masih memegang sesi login TIDAK boleh disingkirkan hanya karena Chromium
+   * kehabisan CPU/RAM: 3 Des 2026 sesi XL Bull Babe dipindahkan 6 kali (juga
+   * Citilux) tiap dialog dibuka saat server sesak, padahal sesinya sehat, dan
+   * tiap kali nomor harus scan QR ulang (WhatsApp membatasi tautan baru).
+   * Kegagalan sementara -> profil dipakai lagi; sesudah MAX_KEPT_RETRIES kali
+   * gagal beruntun tanpa pernah `ready`, barulah dianggap korup.
+   */
+  quarantineIfCorrupt(connectionId, sessionPath, clientId, lastError, log) {
+    const state = this._getEntry(connectionId).state;
+    if (isTransientRuntimeError(lastError)) {
+      state.keptSessionRetries = (state.keptSessionRetries || 0) + 1;
+      if (state.keptSessionRetries <= MAX_KEPT_SESSION_RETRIES) {
+        log?.warn({ connectionId, lastError, attempt: state.keptSessionRetries },
+          'WhatsApp error sementara (resource); sesi login dipertahankan');
+        return null;
+      }
+    }
+    state.keptSessionRetries = 0;
+    return this.quarantineProfile(connectionId, sessionPath, clientId, log);
+  }
 
   quarantineProfile(connectionId, sessionPath, clientId, log) {
     const profilePath = path.join(sessionPath, `session-${clientId}`);
@@ -1186,4 +1220,4 @@ function pairingBusyBody(holder, companyId) {
   };
 }
 
-module.exports = { WhatsappManager, pairingBusyBody, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };
+module.exports = { WhatsappManager, isTransientRuntimeError, MAX_KEPT_SESSION_RETRIES, pairingBusyBody, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };

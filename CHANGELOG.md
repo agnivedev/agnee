@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- **Sesi login WhatsApp tidak lagi dibuang karena server sesak.** Sebelumnya tiap nomor berstatus `error` yang dibuka
+  ulang lewat dialog QR langsung dipindahkan ke folder `-stale-`, walau errornya hanya Chromium kehabisan CPU/RAM
+  ("Page crashed!", "auth timeout", timeout WS endpoint). 3 Des 2026 sesi XL Bull Babe terbuang 6 kali dan Citilux
+  sekali; tiap kali nomor minta scan QR ulang. Kini `quarantineIfCorrupt` mempertahankan profil untuk galat sementara
+  (maks 3 percobaan beruntun tanpa `ready`, penghitung direset saat `ready`); galat lain tetap dikarantina seperti
+  dulu. Tes: `test/whatsapp-karantina-sesi.test.js`.
+
 - **Dialog QR: "Menunggu giliran" menggantikan pesan error saat nomor lain sedang pairing.** Server tetap menyiapkan
   satu QR sekaligus (RAM), tapi dialog tidak lagi berhenti dengan teks error. Ia menampilkan antrean dengan
   perkiraan waktu (hitung mundur), mencoba lagi otomatis tiap 15 detik, dan langsung menampilkan QR begitu giliran

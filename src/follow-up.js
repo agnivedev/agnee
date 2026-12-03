@@ -74,6 +74,15 @@ const SNOOZE_MINUTES = {
   nothing_worth_sending: 2 * 60,
   // Nomor WhatsApp chat ini terputus: tunggu, jangan hentikan rangkaian.
   wa_not_ready: 30,
+  // Empat alasan di bawah dulu tidak di-snooze. listDueFollowUps mengambil 25
+  // baris urut last_sent_at NULLS FIRST, jadi 25 chat yang belum jatuh tempo
+  // (jadwal H+0, di luar jam kirim, plafon hari penuh) mengisi batch yang sama
+  // tiap 5 menit dan chat lain yang sudah jatuh tempo tidak pernah terambil
+  // (audit 4 Des 2026). Tunda pendek: paling telat 30–60 menit dari jadwal.
+  not_yet: 30,
+  outside_send_window: 30,
+  day_cap_reached: 60,
+  clock_skew: 30,
 };
 
 /**

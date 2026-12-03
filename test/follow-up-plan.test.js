@@ -159,3 +159,30 @@ test('nomor terputus: follow-up ditunda 30 menit tanpa menyusun pesan, rangkaian
   assert.equal(calls.snooze.length, 1);
   assert.equal(calls.snooze[0].until.getTime() - now.getTime(), 30 * 60_000);
 });
+
+test('chat yang belum boleh dikirim di-snooze supaya tidak menyumbat batch 25 baris (audit 4 Des 2026)', async () => {
+  const snoozed = [];
+  const scheduler = new FollowUpScheduler({
+    database: {
+      snoozeFollowUp: async (chatId, companyId, until) => { snoozed.push(until); },
+      stopFollowUpSequence: async () => {},
+    },
+    logger: {},
+    deps: { isHumanHandled: async () => false, generate: async () => 'x', sendMessage: async () => {} },
+  });
+  const base = {
+    chatId: 'c1@c.us', companyId: 'co', sequenceStartedAt: wib(10, 9), sentTotal: 0,
+    minGapMinutes: 60, sendFromHour: 8, sendToHour: 21, timezone: TZ, schedule: [],
+  };
+  // Di luar jam kirim (23.00 WIB).
+  const night = wib(10, 23);
+  const r1 = await scheduler.draft({ ...base, dayCaps: [2, 2], sentPerDay: [] }, night);
+  assert.equal(r1.reason, 'outside_send_window');
+  assert.equal(snoozed.at(-1).getTime() - night.getTime(), 30 * 60_000);
+  // Plafon hari ini penuh.
+  const noon = wib(10, 14);
+  const r2 = await scheduler.draft({ ...base, dayCaps: [1, 1], sentPerDay: [1], lastSentAt: wib(10, 10) }, noon);
+  assert.equal(r2.reason, 'day_cap_reached');
+  assert.equal(snoozed.at(-1).getTime() - noon.getTime(), 60 * 60_000);
+  assert.equal(snoozed.length, 2);
+});

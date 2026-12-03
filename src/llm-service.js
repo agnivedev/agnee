@@ -116,8 +116,10 @@ class LlmService {
     });
 
     if (!response.ok) {
-      const error = await response.json();
-      throw new Error(`OpenRouter API error (${model}): ${error.error?.message || response.statusText}`);
+      // Gateway 502/524 menjawab HTML: tanpa catch, status HTTP hilang dan log
+      // hanya berisi "Unexpected token '<'" (audit 3 Des 2026).
+      const error = await response.json().catch(() => ({}));
+      throw new Error(`OpenRouter API error (${model}): HTTP ${response.status} ${error.error?.message || response.statusText || ''}`.trim());
     }
 
     const data = await response.json();

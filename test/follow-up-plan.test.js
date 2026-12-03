@@ -134,3 +134,28 @@ test('draft: slot manual dikirim tanpa model, slot AI membawa tujuannya ke promp
   assert.match(prompts[0], /TUJUAN PESAN INI/);
   assert.match(prompts[0], /pengalaman atau hasil customer lain/);
 });
+
+test('nomor terputus: follow-up ditunda 30 menit tanpa menyusun pesan, rangkaian tidak dihentikan (audit 3 Des 2026)', async () => {
+  const calls = { snooze: [], stop: 0, generate: 0, send: 0 };
+  const scheduler = new FollowUpScheduler({
+    database: {
+      snoozeFollowUp: async (chatId, companyId, until) => { calls.snooze.push({ chatId, companyId, until }); },
+      stopFollowUpSequence: async () => { calls.stop += 1; },
+    },
+    logger: {},
+    deps: {
+      notReady: async () => Object.assign(new Error('Nomor WhatsApp "Utama" sedang tidak tersambung.'), { statusCode: 409 }),
+      isHumanHandled: async () => false,
+      generate: async () => { calls.generate += 1; return 'x'; },
+      sendMessage: async () => { calls.send += 1; },
+    },
+  });
+  const now = new Date('2026-12-03T03:00:00Z');
+  const result = await scheduler.processOne({ chatId: 'c1@c.us', companyId: 'co-1' }, now);
+  assert.deepEqual(result, { skipped: 'wa_not_ready' });
+  assert.equal(calls.generate, 0);
+  assert.equal(calls.send, 0);
+  assert.equal(calls.stop, 0);
+  assert.equal(calls.snooze.length, 1);
+  assert.equal(calls.snooze[0].until.getTime() - now.getTime(), 30 * 60_000);
+});

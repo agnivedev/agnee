@@ -1305,6 +1305,11 @@ async function buildApp(overrides = {}) {
       // agent; kalimat serah-terima justru harus sampai.
       canRelease: async (payload) => payload.kind === 'handoff' || (await readMode()) !== 'human',
       send: async ({ kind, text }) => {
+        // Ditandai SEBELUM mengirim: bila reply melempar setelah pesan keluar
+        // (galat serialisasi) atau recordOutboundReply gagal, handleOwnMessage
+        // tetap mengenalinya sebagai kiriman Agnee, bukan balasan staf dari HP
+        // yang memindahkan chat ke mode manusia (audit 3 Des 2026, K8).
+        noteAgneeSend(message.from, text);
         const sent = await message.reply(text);
         // Semua jalur otomatis tercatat (termasuk konfirmasi STOP dan ack):
         // pesan keluar yang tak tercatat dianggap diketik manusia di ponsel.
@@ -16094,6 +16099,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
         const routing = await getRouting(chatId, companyId).catch(() => null);
         return routing?.mode === 'human';
       },
+      notReady: (companyId, chatId) => outboundNotReadyError(companyId, chatId),
       generate: async (companyId, chatId, prompt) => {
         const companyAi = await getCompanyAi(companyId);
         if (!companyAi.enabled) return null;

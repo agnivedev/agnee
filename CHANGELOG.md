@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+- **Error yang dulu hilang tanpa jejak kini tercatat dan tidak mematikan alur (audit produksi 3 Des 2026).**
+  Log "Inbound message handling failed" kini memuat company, nomor, chat, dan tipe pesan. Balasan AI ditandai
+  sebagai kiriman Agnee sebelum dikirim, jadi galat setelah pesan keluar tidak lagi membuatnya terbaca sebagai
+  balasan staf dari HP yang memindahkan chat ke mode manusia. Follow-up ke chat yang nomornya terputus ditunda
+  30 menit (tanpa memanggil model), tidak lagi dihentikan permanen sebagai `undeliverable`; galat tick penjadwal
+  follow-up dicatat. Galat OpenRouter menyertakan status HTTP (halaman HTML 502/524 tidak lagi jadi
+  "Unexpected token"). Saldo OpenRouter yang tidak terbaca dicatat, dan 3 kali beruntun dikirim sebagai alert
+  "tidak terbaca" (dulu dianggap aman). Tes `nerva-tools` dan `non-customer-inbound` mematikan jeda balasan
+  (dulu 5-60 dtk acak per pesan, >2 menit dan flaky).
+
 - **AI tidak lagi membalas Saluran WhatsApp (`@newsletter`), siaran (`@broadcast`), dan Status.** 21 Nov sampai
   2 Des 2026 AI `agnive-hanny` mengirim 328 balasan ke Saluran yang diikuti nomornya (1.414 pesan masuk) dan
   menghabiskan saldo OpenRouter semua company. Pesan dari pengirim itu kini dibuang di pendengar pesan

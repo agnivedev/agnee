@@ -443,6 +443,8 @@ async function setup(t, { slug = 'beweix-digital', llmTool = null } = {}) {
     async incrementAiMessageCount() { return { exceeded: false, count: 1, limit: 0 }; },
     async recordOutboundReply() { return true; },
     async getFollowUpSettings() { return { enabled: false }; },
+    // Tanpa ini jeda balasan bawaan (5-60 dtk acak) menyala dan tes jadi lambat/flaky.
+    async getReplyDelaySettings() { return { replyDelayEnabled: false }; },
     async recordInboundMessage() { return true; },
     async markFollowUpReplied() {}, async stopFollowUpSequence() {}, async upsertContactName() {},
     async phoneForLid(_c, id) { return id === '99887766554433@lid' ? '6281234567890' : null; },

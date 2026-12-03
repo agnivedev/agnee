@@ -21,7 +21,7 @@ async function harness(t, { reply = 'Ada yang bisa saya bantu terkait bahan bang
     status() { return { driver: 'postgresql', connected: true }; },
     async getAiSettings() { return { enabled: true, modelChain: [], identity: 'team_member' }; },
     async getCompanyConfig() { return { planStatus: 'active', status: 'active', knowledgeClient: 'bzone', aiMessageLimit: 0, aiMessageCount: 0, timezone: 'Asia/Jakarta' }; },
-    async getReplyDelaySettings() { return { enabled: false }; },
+    async getReplyDelaySettings() { return { replyDelayEnabled: false }; },
     async incrementAiMessageCount() { return { exceeded: false }; },
     async getHandoffNotifyNumbers() { return []; },
     async listTeamMembers() { return [OWNER]; },

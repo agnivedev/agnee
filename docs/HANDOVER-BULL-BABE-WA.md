@@ -3,7 +3,7 @@
 Diperbarui: 3 Des 2026 malam (WIB). Ditulis agar bisa dilanjutkan LLM / akun Claude lain tanpa konteks percakapan. Versi 27 Nov diganti; yang masih berlaku dipertahankan di sini.
 
 ## Istilah: Rosa dan Rose
-Hanny (3 Des) menulis "bull babe rosa dan rose". Di kode, playbook, dan DB tidak ada persona bernama Rose. Yang ada adalah dua nomor WhatsApp yang sama-sama dipanggil Rosa (PR WP bullbabe #42 memetakannya per bahasa): ID = XL +62 877 8072 8233 (`whatsapp-2`), EN = Filipina +63 955 822 4733 (`whatsapp-main`). Dokumen ini membaca "Rosa dan Rose" sebagai kedua nomor itu. Bila Hanny memang ingin nama persona terpisah untuk EN, itu perubahan playbook (`playbooks/bull-babe-capital/umum.md`) dan setelan identitas AI company, belum dikerjakan.
+Hanny (3 Des) menulis "bull babe rosa dan rose". Di kode, playbook, dan DB tidak ada persona bernama Rose. Yang ada adalah dua nomor WhatsApp yang sama-sama dipanggil Rosa (PR WP bullbabe #42 memetakannya per bahasa): ID = XL +62 877 8072 8233 (`whatsapp-2`), EN = Filipina +63 955 822 4733 (`whatsapp-main`). Dokumen ini membaca "Rosa dan Rose" sebagai kedua nomor itu. Hanny mengonfirmasi (3 Des): Rose = nomor Filipina (EN), Rosa = nomor XL (ID), bukan persona baru. Nama persona terpisah di playbook (`playbooks/bull-babe-capital/umum.md`) TIDAK dikerjakan.
 
 ## Sistem
 - Repo: `/Users/hannysetiawan/Code/agnive/agnee` (Node/Fastify, whatsapp-web.js 1.34.8 yang DIPATCH, Postgres, React di `web/`). Checkout ini dipakai bersama sesi lain dan sering di cabang lama: baca kode dengan `git show origin/main:<path>`, ubah kode di worktree dari `origin/main`.

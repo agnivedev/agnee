@@ -48,7 +48,7 @@ Sesi di sidebar app: section **Agnee** (dibuat 28 Nov) untuk semua sesi folder A
 - [ ] Kunci Lalamove production, rekening ESBEJE, alamat toko Cisauk.
 - [ ] **Hanny: urutan aman menyambungkan Rosa Filipina.** Buka `?connect=676caf20-e6c2-4d3c-a7c4-ab59c0811855` HANYA satu dialog pada satu waktu dan hanya saat RAM server longgar (dialog koneksi bisa menyalakan Chromium dua nomor sekaligus; itu pemicu insiden 3 Des). Setelah `ready`: cek `ai_enabled` Bull Babe (pairing baru mematikannya otomatis).
 - [ ] Hanny/orang server: bila host dikembalikan ≥ 2 vCPU, naikkan lagi `cpus` app di `compose.yml` ke 1.75 (sekarang 1.0).
-- [ ] Hanny: nama/persona untuk nomor EN. "Rose" belum ada di kode; sebut nama persona bila berbeda dari Rosa.
+- [x] Hanny (3 Des): Rose = nomor Filipina (EN, +63 955 822 4733, `whatsapp-main`); Rosa = nomor XL (ID). Bukan persona baru; playbook tetap satu persona Rosa.
 - [ ] Hanny: nyalakan tindak lanjut per tahap Bull Babe (`MEMBER_FOLLOWUP_ENABLED=1`) hanya setelah uji model asli; sekarang MATI.
 - [ ] Login di panel Browser sebagai anggota `agnive-hanny` supaya sesi pinjol bisa menjalankan uji chat.
 - [ ] Uji tahap 3 (ajukan Connect dari chat) dengan member asli; flag sudah nyala, endpoint WP `bb/v1/agnee/connect` sudah di main bullbabe (PR #95).

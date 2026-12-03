@@ -235,3 +235,105 @@ test('satu langkah per pesan: pertanyaan broker tanpa daftar opsi, edukasi pende
   assert.equal((daftar.guidance.join(' ').match(/https?:\/\//g) || []).length, 1, 'satu link');
   assert.match(daftar.guidance.join(' '), /SATU link saja/);
 });
+
+/* ── broker_signup: pendaftar baru sesudah OTP (4 Des 2026) ─────────────── */
+
+const fresh = { broker: 'valetax', lang: 'id', answers: {}, hasPhone: true, prefill: true, memberKnown: true, isFirstMessage: true };
+
+test('broker_signup: WP bilang broker_signup -> balasan pertama template T1 (link broker, wizard, video), tanpa pertanyaan edukasi', () => {
+  const state = { ...fresh, firstName: 'Tes', wp: { stage: 'broker_signup', broker: 'valetax', broker_url: 'https://bullbabecapital.com/go/valetax/' } };
+  const step = f.nextStep(state);
+  assert.equal(step.key, 'broker_signup');
+  assert.equal(step.question, undefined);
+  assert.equal(step.message, [
+    'Halo Kak Tes, akun Bull Babe kamu sudah jadi. Tinggal 2 langkah:',
+    '1. Daftar akun Valetax lewat link ini (pakai email yang sama): https://bullbabecapital.com/go/valetax/',
+    '2. Buka app dan ikuti wizard Hubungkan broker: app.bullbabecapital.com/#connect',
+    '',
+    'Kalau bingung, ada videonya: youtu.be/EHt2E3863M4',
+    'Langkah lengkapnya juga kami kirim ke email kamu. Masih ada pertanyaan?',
+  ].join('\n'));
+  assert.doesNotMatch(step.message, /Processing|gagal|cashback|jangan bingung|\$/i);
+  assert.match(f.contextSection(state), /pengecualian aturan satu link per pesan/);
+  const section = f.contextSection(state);
+  assert.match(section, /Ini pesan pertama dari pendaftar baru/);
+  assert.ok(section.includes(step.message));
+  assert.doesNotMatch(section, /Pertanyaan berikutnya/);
+  assert.doesNotMatch(section, /Udah pernah denger soal rebate/);
+  assert.doesNotMatch(section, /Jangan langsung mengirim link/);
+  assert.ok(step.guidance.some((g) => /Jangan pernah menyebut "Processing"/.test(g)));
+});
+
+test('broker_signup EN: padanan Inggris, nama depan tanpa "Kak"', () => {
+  const step = f.nextStep({ ...fresh, lang: 'en', broker: 'puprime', wp: { stage: 'broker_signup' } });
+  assert.equal(step.key, 'broker_signup');
+  assert.equal(step.message, [
+    'Hi, your Bull Babe account is ready. Two steps left:',
+    '1. Open your PU Prime account with this link (same email): https://bullbabecapital.com/go/pu-prime/',
+    '2. Open the app and follow the Connect broker wizard: app.bullbabecapital.com/#connect',
+    '',
+    'Stuck? Watch the video: youtu.be/EHt2E3863M4',
+    'We also sent the full steps to your email. Any questions?',
+  ].join('\n'));
+  assert.doesNotMatch(step.message, /Kak|Processing/);
+});
+
+test('kasus 3 Des 23.57: tahap pending + teks terkunci, belum ada nomor akun -> sama dengan broker_signup (link dari nama broker)', () => {
+  const prefill = f.detectPrefill('saya mau mendaftar akun Valetax');
+  const state = { ...fresh, broker: prefill.broker, lang: prefill.lang, prefill: true, memberStage: 'processing', wp: { stage: 'pending' } };
+  const step = f.nextStep(state);
+  assert.equal(step.key, 'broker_signup');
+  assert.match(step.message, /https:\/\/bullbabecapital\.com\/go\/valetax\/$/m);
+  // Sebelum WP ter-deploy dan tanpa kabar WP: member dari situs (tahap Agnee signup) atau ketemu lewat cek_member.
+  assert.equal(f.nextStep({ ...fresh, memberStage: 'signup' }).key, 'broker_signup');
+  assert.equal(f.nextStep({ ...fresh, lookupFound: true }).key, 'broker_signup');
+  assert.equal(f.nextStep({ ...fresh, memberStatus: 'exists' }).key, 'broker_signup');
+  assert.equal(f.nextStep({ ...fresh, wp: { stage: 'no_account' } }).key, 'broker_signup');
+});
+
+test('broker_signup tidak berlaku: sudah ada nomor akun/pengajuan, connected, akun dibuat di chat, atau tanpa teks terkunci', () => {
+  // pending hasil Hubungkan akun (ada nomor akun / pengajuan) -> alur lama, bukan link daftar.
+  assert.notEqual(f.nextStep({ ...fresh, wp: { stage: 'pending' }, hasAccountNumber: true }).key, 'broker_signup');
+  assert.notEqual(f.nextStep({ ...fresh, wp: { stage: 'pending' }, connectSubmitted: true }).key, 'broker_signup');
+  assert.equal(f.nextStep({ ...fresh, memberStage: 'processing' }).key, 'paham_rebate');
+  // connected / trading tidak berubah.
+  assert.equal(f.nextStep({ ...fresh, memberStage: 'connected', wp: { stage: 'broker_signup' } }).key, 'sudah_deposit');
+  assert.equal(f.nextStep({ ...fresh, wp: { stage: 'trading' } }).key, 'paham_rebate');
+  // Akun dibuat dari chat ini: tanya-jawab lama tetap.
+  assert.equal(f.nextStep({ ...fresh, memberStatus: 'created' }).key, 'paham_rebate');
+  // Tanpa teks terkunci dan tanpa kabar WP: alur lama.
+  assert.equal(f.nextStep({ ...fresh, prefill: false, memberStage: 'signup' }).key, 'paham_rebate');
+  // Bukan member (iklan langsung ke WA): tanya-jawab lama sampai daftar_member.
+  assert.equal(f.nextStep({ ...base, prefill: true }).key, 'paham_rebate');
+  // TMGM ditunda: tetap minta broker lain.
+  assert.equal(f.nextStep({ ...fresh, broker: 'tmgm', wp: { stage: 'broker_signup' } }).key, 'broker');
+});
+
+test('broker_signup: sesudah member bilang sudah daftar -> wizard Hubungkan broker di #connect (+ video)', () => {
+  const step = f.nextStep({ ...fresh, wp: { stage: 'broker_signup' }, answers: { punya_akun: 'sudah' } });
+  assert.equal(step.key, 'hubungkan');
+  assert.ok(step.guidance.some((g) => g.includes('https://app.bullbabecapital.com/#connect') && g.includes('https://youtu.be/EHt2E3863M4')));
+  const later = f.contextSection({ ...fresh, isFirstMessage: false, wp: { stage: 'broker_signup' } });
+  assert.match(later, /Bila pesan ini belum terkirim di chat ini/);
+  // Pesan lain tetap satu langkah per pesan.
+  assert.match(f.contextSection({ ...base, prefill: true }), /SATU langkah per pesan/);
+});
+
+test('wpStageInfo: hanya tahap dikenal, broker dinormalkan, link selain /go/ resmi dibuang', () => {
+  assert.deepEqual(f.wpStageInfo({ ok: true, stage: 'broker_signup', broker: 'Valetax', broker_url: 'https://bullbabecapital.com/go/valetax/' }),
+    { stage: 'broker_signup', broker: 'valetax', broker_url: 'https://bullbabecapital.com/go/valetax/' });
+  assert.deepEqual(f.wpStageInfo({ stage: 'pending', broker_url: 'https://evil.test/go/valetax/' }), { stage: 'pending' });
+  assert.equal(f.wpStageInfo({ stage: 'not_member' }), null);
+  assert.equal(f.wpStageInfo(null), null);
+  assert.equal(f.brokerSignupUrl({ broker: 'vtmarkets' }), 'https://bullbabecapital.com/go/vt-markets/');
+});
+
+test('sendEventDetail: tahap dari respons WP dibaca; sendEvent tetap boolean', async () => {
+  const cfg = { eventUrl: 'https://wp.test/wp-json/bb/v1/agnee/event', secret: 's' };
+  const fetchImpl = async () => ({ status: 200, json: async () => ({ ok: true, status: 'recorded', member: true, stage: 'broker_signup', broker: 'Exness', broker_url: 'https://bullbabecapital.com/go/exness/' }) });
+  const out = await f.sendEventDetail(cfg, { type: 'chat_started', phone: '628123', chatId: '628123@c.us' }, { fetchImpl });
+  assert.deepEqual(out, { ok: true, wp: { stage: 'broker_signup', broker: 'exness', broker_url: 'https://bullbabecapital.com/go/exness/' } });
+  assert.equal(await f.sendEvent(cfg, { type: 'chat_started', phone: '628123', chatId: '628123@c.us' }, { fetchImpl }), true);
+  const bad = await f.sendEventDetail(cfg, { type: 'chat_started', phone: '628123' }, { fetchImpl: async () => { throw new Error('x'); } });
+  assert.deepEqual(bad, { ok: false, wp: null });
+});

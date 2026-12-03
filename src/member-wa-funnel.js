@@ -69,6 +69,26 @@ function goLink(key) {
   return b?.slug ? `${SITE}/go/${b.slug}/` : null;
 }
 
+const GO_LINK_RE = /^https:\/\/bullbabecapital\.com\/go\/[a-z0-9-]+\/$/;
+const APP_CONNECT = 'https://app.bullbabecapital.com/#connect';
+const CONNECT_VIDEO = 'https://youtu.be/EHt2E3863M4'; // video cara hubungkan akun (YouTube Bull Babe, 4 langkah)
+
+/* ── Tahap dari WordPress (kontrak 4 Des 2026) ───────────────────────── */
+
+// WP mengirim tahap ringkas member di respons event/member-create, di cek_member, dan di sinkron tahap:
+// broker_signup (akun Bull Babe jadi, akun broker belum dibuat) | no_account | pending | connected | trading.
+const WP_STAGES = ['broker_signup', 'no_account', 'pending', 'connected', 'trading'];
+
+/** Rapikan {stage, broker, broker_url} dari WP. broker_url hanya link /go/ resmi; selain itu dibuang. */
+function wpStageInfo(body) {
+  if (!body || typeof body !== 'object') return null;
+  const stage = WP_STAGES.includes(body.stage) ? body.stage : null;
+  if (!stage) return null;
+  const broker = typeof body.broker === 'string' ? brokerKey(body.broker.slice(0, 40)) : null;
+  const url = typeof body.broker_url === 'string' && GO_LINK_RE.test(body.broker_url) ? body.broker_url : null;
+  return { stage, ...(broker ? { broker } : {}), ...(url ? { broker_url: url } : {}) };
+}
+
 /* ── Prefill dan bahasa ──────────────────────────────────────────────── */
 
 // Teks prefill dikunci di situs (plan 2.2, D2). Toleran terhadap huruf besar, spasi ganda,
@@ -166,6 +186,64 @@ function guidanceFor(state) {
 }
 
 /**
+ * Pendaftar baru sesudah OTP: akun Bull Babe sudah jadi, akun broker belum dibuat. Balasan pertama
+ * langsung satu aksi (daftar broker lewat link), tanpa pertanyaan edukasi dan tanpa kata Processing.
+ *   - WP bilang broker_signup (respons event, cek_member, atau sinkron tahap), atau
+ *   - kompatibilitas sebelum WP ter-deploy: teks terkunci pendaftaran + member sudah ada di WP
+ *     (tahap pending/no_account, atau cek_member menemukan member) + belum ada nomor akun/bukti.
+ * Member yang akunnya dibuat dari chat ini (memberStatus created) tetap memakai alur tanya-jawab lama.
+ */
+function brokerSignupMode(state = {}) {
+  const rank = state.memberStage ? STAGE_RANK[state.memberStage] ?? -1 : -1;
+  if (rank >= STAGE_RANK.connected || state.connectSubmitted || state.hasAccountNumber) return false;
+  if (state.memberStatus === 'created') return false;
+  const wp = state.wp?.stage || null;
+  if (wp === 'connected' || wp === 'trading') return false;
+  if (wp === 'broker_signup') return true;
+  if (!state.prefill) return false;
+  if (wp === 'pending' || wp === 'no_account') return true;
+  if (state.memberStatus === 'exists' || state.lookupFound) return true;
+  // Tahap Agnee 'signup' datang dari pendaftaran situs; 'processing' bisa berarti nomor akun sudah diajukan.
+  return state.memberStage === 'signup';
+}
+
+/** Link daftar broker: dari WP bila ada, selain itu dibangun dari nama broker. */
+function brokerSignupUrl(state = {}) {
+  if (state.wp?.broker_url && GO_LINK_RE.test(state.wp.broker_url)) return state.wp.broker_url;
+  const key = state.broker || state.wp?.broker || null;
+  return key ? goLink(key) : null;
+}
+
+/**
+ * Pesan pertama untuk pendaftar baru: template T1 (marketing/campaign/2026-11-rebate-90/TEMPLATE-ALUR-FUNNEL-20261204.md
+ * di repo bullbabe, arahan Hanny 4 Des 2026). Isinya sama dengan email "Akun jadi"; untuk pesan ini aturan
+ * "satu link per pesan" diganti: link daftar broker, link wizard Hubungkan broker, dan video bila bingung.
+ */
+function brokerSignupText({ lang = 'id', name = '', broker = '', url = '' } = {}) {
+  const first = String(name || '').trim().split(/\s+/)[0].slice(0, 40);
+  const app = APP_CONNECT.replace(/^https:\/\//, '');
+  const video = CONNECT_VIDEO.replace(/^https:\/\//, '');
+  if (lang === 'en') {
+    return [
+      `Hi${first ? ` ${first}` : ''}, your Bull Babe account is ready. Two steps left:`,
+      `1. Open your ${broker} account with this link (same email): ${url}`,
+      `2. Open the app and follow the Connect broker wizard: ${app}`,
+      '',
+      `Stuck? Watch the video: ${video}`,
+      'We also sent the full steps to your email. Any questions?',
+    ].join('\n');
+  }
+  return [
+    `Halo Kak${first ? ` ${first}` : ''}, akun Bull Babe kamu sudah jadi. Tinggal 2 langkah:`,
+    `1. Daftar akun ${broker} lewat link ini (pakai email yang sama): ${url}`,
+    `2. Buka app dan ikuti wizard Hubungkan broker: ${app}`,
+    '',
+    `Kalau bingung, ada videonya: ${video}`,
+    'Langkah lengkapnya juga kami kirim ke email kamu. Masih ada pertanyaan?',
+  ].join('\n');
+}
+
+/**
  * Langkah berikutnya untuk chat ini. state: { broker, lang, answers, memberKnown, memberStage, hasPhone, connectSubmitted }.
  * Hasil { key, question?, guidance[] , action? }.
  */
@@ -199,6 +277,28 @@ function nextStep(state = {}) {
   }
   // Broker ditunda (TMGM) belum bisa didaftarkan: minta pilih broker lain dulu.
   if (!bk || bk.mode === 'hold') return { key: 'broker', question: q('broker'), guidance };
+  if (brokerSignupMode(state)) {
+    const url = brokerSignupUrl(state);
+    if (a.punya_akun !== 'sudah') {
+      return {
+        key: 'broker_signup',
+        message: url ? brokerSignupText({ lang, name: state.firstName, broker: bk.name, url }) : null,
+        guidance: [
+          ...guidance,
+          `Pendaftar baru: akun Bull Babe SUDAH jadi, akun ${bk.name} BELUM dibuat. Jangan pernah menyebut "Processing", "sedang dicek", atau "masih diproses" untuk akun broker member ini; status pending di cek_member hanya tempat kosong, bukan akun yang sedang dicek.`,
+          url
+            ? `Balasan pertama di tahap ini memakai template T1 (pengecualian aturan satu link per pesan): link daftar ${bk.name} ${url} pakai email yang sama, link wizard Hubungkan broker ${APP_CONNECT}, video ${CONNECT_VIDEO} kalau bingung, dan kalimat bahwa langkah lengkapnya juga dikirim ke email. Tanpa pertanyaan edukasi atau tanya-jawab sebelumnya, tanpa janji angka, tanpa kalimat "jangan bingung".`
+            : `${bk.name} belum punya link daftar: "Aku teruskan ke tim ya".`,
+          'Kalau pesan itu sudah terkirim di chat ini, jangan kirim ulang kecuali diminta: jawab pertanyaan member singkat dan arahkan ke langkah yang belum (daftar broker, lalu wizard Hubungkan broker). Begitu member bilang sudah daftar, panggil catat_funnel punya_akun=sudah.',
+        ],
+      };
+    }
+    return {
+      key: 'hubungkan',
+      guidance: [...guidance, `Member sudah daftar akun ${bk.name}. Langkah berikutnya: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (email login broker dan nomor akun trading; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. Bila alat ajukan_connect aktif dan member lebih suka lewat chat, minta email login broker dan nomor akun di sini.`],
+      action: 'ajukan_connect',
+    };
+  }
   for (const key of PRE_CONNECT) {
     if (a[key] === undefined || a[key] === null || a[key] === '') return { key, question: q(key), guidance };
   }
@@ -278,14 +378,18 @@ function contextSection(state = {}) {
   if (lang === 'en') lines.push('BAHASA: member menulis dalam bahasa Inggris. Balas SELURUHNYA dalam bahasa Inggris (full English), termasuk sapaan, langkah, dan kalimat risiko. Jangan mencampur bahasa Indonesia. Sapa dengan nama depan atau tanpa sapaan, bukan "Kak".');
   if (state.prefill) lines.push(`Member datang dari tombol Daftar di situs (teks prefill) untuk broker ${bk ? bk.name : `"${state.prefillBrokerText || '?'}" (belum dikenal, tanyakan broker mana)`}. Jangan bertanya ulang broker pilihannya.`);
   else if (bk) lines.push(`Broker pilihan member: ${bk.name}.`);
-  if (state.isFirstMessage && state.prefill) lines.push('Ini pesan pertama: sapa satu kalimat ("Halo Kak, Rosa dari Bull Babe 🐂"), sebut dia mau daftar akun broker itu, lalu ajukan pertanyaan berikutnya. Jangan langsung mengirim link.');
+  if (step.key === 'broker_signup' && step.message) {
+    lines.push(`${state.isFirstMessage ? 'Ini pesan pertama dari pendaftar baru. Kirim' : 'Bila pesan ini belum terkirim di chat ini, kirim'} pesan ini apa adanya (link dan baris persis, tanpa tambahan pertanyaan): "${step.message}"`);
+  } else if (state.isFirstMessage && state.prefill) lines.push('Ini pesan pertama: sapa satu kalimat ("Halo Kak, Rosa dari Bull Babe 🐂"), sebut dia mau daftar akun broker itu, lalu ajukan pertanyaan berikutnya. Jangan langsung mengirim link.');
   if (known.length) lines.push(`Jawaban yang sudah tercatat: ${known.join('; ')}. Jangan menanyakan ulang.`);
   if (state.memberKnown) lines.push('Nomor ini sudah terdaftar sebagai member: jangan membuat akun lagi; pakai cek_member untuk status dan lanjutkan dari tahap terakhirnya.');
   if (step.question) lines.push(`Pertanyaan berikutnya (SATU pertanyaan saja di pesan ini, kalimat boleh disesuaikan): "${step.question}"`);
   else lines.push(`Langkah sekarang: ${step.key.replace(/_/g, ' ')}.`);
   for (const g of step.guidance || []) lines.push(`- ${g}`);
   lines.push('- Setiap kali member menjawab salah satu pertanyaan di atas, panggil catat_funnel dengan jawabannya (nilai baku). Kalau member bertanya hal lain, jawab dulu pertanyaannya, lalu kembali ke pertanyaan berikutnya.');
-  lines.push('- SATU langkah per pesan: satu link ATAU satu pertanyaan, paling banyak dua pilihan. Jangan mengirim beberapa link atau daftar opsi sekaligus. Tiap pesan berakhir dengan satu aksi jelas untuk member.');
+  lines.push(step.key === 'broker_signup'
+    ? '- Pesan template pendaftar baru di atas adalah pengecualian aturan satu link per pesan. Pesan lain tetap SATU langkah per pesan: satu link ATAU satu pertanyaan.'
+    : '- SATU langkah per pesan: satu link ATAU satu pertanyaan, paling banyak dua pilihan. Jangan mengirim beberapa link atau daftar opsi sekaligus. Tiap pesan berakhir dengan satu aksi jelas untuk member.');
   lines.push('- Semua dijawab AI 24 jam; jangan menulis pesan "di luar jam kerja". Tanpa sinyal, entry, saran lot/modal, janji profit, kata "gagal"/"ditolak", dan jangan pernah minta password/OTP broker.');
   return lines.join('\n');
 }
@@ -377,18 +481,27 @@ async function postSigned(url, secret, name, payload, { fetchImpl = fetch, now =
 
 const EVENT_TYPES = ['chat_started', 'qualified', 'deposit_reported'];
 
-/** Kirim satu event. Tidak pernah melempar; hasil true hanya bila WP menjawab ok. */
-async function sendEvent(cfg, { type, phone, chatId, data = {} }, opts = {}) {
-  if (!eventsReady(cfg) || !EVENT_TYPES.includes(type) || !phone) return false;
+/**
+ * Kirim satu event. Tidak pernah melempar. Hasil { ok, wp }: ok true hanya bila WP menjawab ok;
+ * wp = tahap member dari respons (wpStageInfo) atau null.
+ */
+async function sendEventDetail(cfg, { type, phone, chatId, data = {} }, opts = {}) {
+  if (!eventsReady(cfg) || !EVENT_TYPES.includes(type) || !phone) return { ok: false, wp: null };
   try {
     const res = await postSigned(cfg.eventUrl, cfg.secret, 'event', {
       whatsapp: phone, type, data, chat_ref: String(chatId || '').slice(0, 80),
     }, opts);
-    // Kontrak WP (bullbabe PR #95): {ok:true, status:'recorded', member, stage}.
-    return res.httpStatus < 300 && res.body?.ok === true;
+    // Kontrak WP (bullbabe PR #95): {ok:true, status:'recorded', member, stage}; sejak 4 Des juga broker + broker_url.
+    const ok = res.httpStatus < 300 && res.body?.ok === true;
+    return { ok, wp: ok ? wpStageInfo(res.body) : null };
   } catch {
-    return false;
+    return { ok: false, wp: null };
   }
+}
+
+/** Kirim satu event. Tidak pernah melempar; hasil true hanya bila WP menjawab ok. */
+async function sendEvent(cfg, event, opts = {}) {
+  return (await sendEventDetail(cfg, event, opts)).ok;
 }
 
 /** Data event qualified: jawaban baku + broker. */
@@ -410,11 +523,13 @@ const GUIDE = [
   '- Urutan sebelum connect: paham rebate? → biasa trading di broker apa? → sudah punya akun broker pilihan? → seberapa sering trading? → email untuk akun Bull Babe (daftar_member) → link daftar atau panduan pindah IB → email login broker + nomor akun (ajukan_connect).',
   '- Sesudah Connected: sudah deposit? → sudah buka posisi pertama? Deposit dilaporkan member sendiri: catat sudah_deposit=sudah bila member bilang sudah deposit (termasuk balasan "SUDAH DEPOSIT").',
   '- Jangan menanyakan ulang yang sudah tercatat. Kalau member menjawab beberapa sekaligus, catat semuanya dan lompat ke pertanyaan yang belum.',
+  '- Pengecualian: pendaftar baru yang akun Bull Babe-nya sudah jadi lewat situs (langkah broker signup di catatan funnel) TIDAK melewati tanya-jawab. Balasan pertama langsung template 2 langkah (link daftar broker, wizard Hubungkan broker, video); pertanyaan dijawab sesudahnya.',
 ].join('\n');
 
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
+  WP_STAGES, wpStageInfo, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

@@ -84,7 +84,7 @@ test('sambutan: tiap langkah satu langkah berikutnya, sapaan Kak, tanpa kata ter
     broker: [/pilih broker/i, /sudah punya akun broker/, /link daftarnya/],
     connect: [/Connect account/, /email login broker/, /nomor akun/, /Password broker tidak perlu/],
     processing: [/sedang kami cek/, /Connected/],
-    connected: [/Selamat/, /Connected/, /setelah posisi pertama ditutup/],
+    connected: [/Selamat/, /Connected/, /tinggal trading seperti biasa/],
   };
   for (const step of mf.STEPS.slice(0, 6)) {
     const text = mf.welcomeText({ step, name: 'Budi Santoso' });

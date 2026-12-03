@@ -1,5 +1,21 @@
 ## [Unreleased]
 
+- **Bull Babe: pendaftar baru sesudah OTP langsung diberi link daftar broker, bukan "Processing" (kasus 3 Des 2026 23.57).**
+  Pendaftar yang menekan Kirim teks terkunci "saya mau mendaftar akun Valetax" dibalas "Akun Valetax Kakak masih
+  Processing" lalu ditanya soal rebate, padahal akun brokernya belum ada (sign up di situs membuat baris akun
+  placeholder berstatus pending). Kini funnel WA punya langkah `broker_signup`: balasan pertama memakai template
+  T1 (arahan Hanny 4 Des, `TEMPLATE-ALUR-FUNNEL-20261204.md` di repo bullbabe): "Tinggal 2 langkah", link daftar
+  `/go/<broker>/` pakai email yang sama, wizard Hubungkan broker `app.bullbabecapital.com/#connect`, video cara
+  hubungkan, dan kalimat bahwa langkah lengkap juga dikirim ke email; tanpa tanya-jawab edukasi. Pesan ini
+  pengecualian aturan satu link per pesan. Sambutan Connected kini "tinggal trading seperti biasa, rebate dari
+  tiap lot dicatat otomatis" (Tahap 3). Kontrak dengan WordPress: tahap `broker_signup` (+ `broker`, `broker_url`)
+  diterima di sinkron tahap (`/webhook/event`, dicatat sebagai `signup`), di respons event (disimpan di
+  `member_chat_funnel.answers.wp`, tanpa migrasi), dan di cek_member. Sebelum WP ter-deploy: tahap `pending` +
+  teks terkunci + tanpa nomor akun diperlakukan sama (Agnee membaca cek_member sekali, cache 60 detik). Akun
+  pending tanpa nomor di cek_member tidak lagi berlabel Processing. Tahap lain (`no_account` tanpa teks terkunci,
+  `pending` hasil Hubungkan akun, `connected`, `trading`) tidak berubah. Playbook `bull-babe-capital/umum.md`
+  disesuaikan (perlu dimuat ulang di produksi).
+
 - **Audit stuck/lambat 4 Des 2026: 13 perbaikan** (detail, bukti, dan yang sengaja tidak diperbaiki:
   `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md`).
   Stuck: nomor WhatsApp berstatus `error` kini dicoba lagi otomatis (`src/wa-error-recovery.js`: satu nomor per

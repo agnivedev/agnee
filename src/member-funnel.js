@@ -44,8 +44,14 @@ const STAGE_BY_TYPE = {
 
 const PIPELINE_BY_STAGE = { signup: 'warm', processing: 'hot', connected: 'closing', rebate: 'closing', wd: 'closing' };
 
+// Tahap WordPress yang tidak punya padanan sendiri di tabel member_funnel. broker_signup (4 Des 2026):
+// akun Bull Babe jadi, akun broker belum dibuat -> tetap 'signup' di sini; rinciannya disimpan funnel WA.
+const STAGE_ALIAS = { broker_signup: 'signup' };
+const knownStage = (stage) => STAGES.includes(stage) || Object.hasOwn(STAGE_ALIAS, stage);
+
 function stageForEvent(type, explicit) {
   if (STAGES.includes(explicit)) return explicit;
+  if (Object.hasOwn(STAGE_ALIAS, explicit || '')) return STAGE_ALIAS[explicit];
   return STAGE_BY_TYPE[type] || null;
 }
 
@@ -123,8 +129,9 @@ const STEP_TEXT = {
     en: 'We have received your broker account and are checking it. We will let you know once it is Connected. Nothing you need to do for now.',
   },
   connected: {
-    id: 'Selamat, akun broker Kakak sudah Connected! Rebate muncul setelah posisi pertama ditutup, dan bisa dicek di Dashboard.',
-    en: 'Congratulations, your broker account is Connected! Rebate shows up after your first position is closed, and you can check it on the Dashboard.',
+    // Tahap 3 template alur funnel 4 Des 2026: selamat + tinggal trading seperti biasa.
+    id: 'Selamat, akun broker Kakak sudah terhubung (Connected). Sekarang tinggal trading seperti biasa, rebate dari tiap lot kami catat otomatis dan bisa dicek di Dashboard.',
+    en: 'Congratulations, your broker account is now connected. Just trade as usual; rebate from every lot is recorded automatically and shows on your Dashboard.',
   },
   // Tanpa sinyal, saran lot, atau dorongan menambah trading (plan 4.2). Angka rebate dibaca Rosa lewat cek_member, bukan di sini.
   first_trade: {
@@ -161,7 +168,7 @@ function welcomeText({ step, name = '', language = 'id', intro = true } = {}) {
 }
 
 /** Catatan internal untuk prompt. Kosong bila chat ini belum punya tahap member. */
-function contextSection(row, { now = new Date() } = {}) {
+function contextSection(row, { now = new Date(), brokerSignup = false } = {}) {
   if (!row?.stage || !STAGE_LABEL[row.stage]) return '';
   const when = (at) => {
     const t = at ? new Date(at) : null;
@@ -171,7 +178,8 @@ function contextSection(row, { now = new Date() } = {}) {
   };
   const lines = [
     '## STATUS MEMBER (catatan internal dari sistem member, jangan dikutip mentah ke customer)',
-    `Tahap member: ${STAGE_LABEL[row.stage]}${when(row.stageAt) ? `, sejak ${when(row.stageAt)}` : ''}.`,
+    // Pendaftar baru (broker_signup): label Processing menyesatkan, akun broker memang belum ada.
+    `Tahap member: ${brokerSignup ? 'Sign up (akun Bull Babe sudah jadi, akun broker belum dibuat)' : STAGE_LABEL[row.stage]}${when(row.stageAt) ? `, sejak ${when(row.stageAt)}` : ''}.`,
   ];
   if (row.lastEvent && EVENT_LABEL[row.lastEvent]) {
     lines.push(`Kabar terakhir dari sistem: ${EVENT_LABEL[row.lastEvent]}${when(row.lastEventAt) ? ` (${when(row.lastEventAt)})` : ''}. Pesan otomatisnya sudah terkirim di chat ini; jangan diulang.`);
@@ -235,7 +243,8 @@ function shapeResult(body) {
   const accounts = (Array.isArray(m.accounts) ? m.accounts : []).slice(0, 10).map((a) => ({
     broker: text(a?.broker, 40),
     // Status dalam kalimat aman untuk customer (playbook melarang "gagal"/"ditolak"); kode mentah tidak sampai ke model.
-    status: ACCOUNT_STATUS[a?.status] || 'status belum jelas, perlu dicek tim',
+    // Sign up di situs membuat baris akun pending tanpa nomor: itu tempat kosong, bukan akun yang sedang dicek.
+    status: a?.status === 'pending' && !mask(a?.account) ? ACCOUNT_STATUS.placeholder : (ACCOUNT_STATUS[a?.status] || 'status belum jelas, perlu dicek tim'),
     akun: mask(a?.account),
     terhubung_sejak: text(a?.connected_at, 10) || null,
     catatan: text(a?.note, 160) || null,
@@ -243,8 +252,13 @@ function shapeResult(body) {
   const r = m.rebate || {};
   const w = m.wd || {};
   const last = w.last && typeof w.last === 'object' ? w.last : null;
+  const stage = ['broker_signup', 'no_account', 'pending', 'connected', 'trading'].includes(m.stage) ? m.stage : null;
+  const brokerUrl = typeof m.broker_url === 'string' && /^https:\/\/bullbabecapital\.com\/go\/[a-z0-9-]+\/$/.test(m.broker_url) ? m.broker_url : null;
   return {
     status: 'ok',
+    ...(stage ? { tahap: stage } : {}),
+    ...(stage === 'broker_signup' ? { arahan_tahap: 'Akun Bull Babe sudah jadi, akun broker belum dibuat. Jangan sebut Processing; langkahnya daftar akun broker lewat link daftar (satu link), lalu hubungkan.' } : {}),
+    ...(brokerUrl ? { link_daftar_broker: brokerUrl } : {}),
     nama_depan: text(m.first_name, 40) || null,
     bergabung: text(m.joined, 10) || null,
     akun_broker: accounts,
@@ -269,6 +283,7 @@ function shapeResult(body) {
 }
 
 const ACCOUNT_STATUS = {
+  placeholder: 'belum ada akun broker: member perlu daftar akun broker dulu lewat link daftar, lalu hubungkan (bukan sedang dicek)',
   pending: 'Processing (sedang dicek)',
   connected: 'Connected (sudah terhubung)',
   rejected: 'belum bisa terhubung otomatis, perlu langkah tambahan',
@@ -336,7 +351,7 @@ const GUIDE = [
 ].join('\n');
 
 module.exports = {
-  STAGES, STEPS, ORDERED_STEPS, INDEPENDENT_STEPS, stepRank, stepChain, STAGE_BY_STEP, welcomeText, rank, stageForEvent, pipelineFor, contextSection,
+  STAGES, STAGE_ALIAS, knownStage, STEPS, ORDERED_STEPS, INDEPENDENT_STEPS, stepRank, stepChain, STAGE_BY_STEP, welcomeText, rank, stageForEvent, pipelineFor, contextSection,
   readConfig, enabledFor, phoneOf, shapeResult, lookup, check, toolSpec, GUIDE,
   _cache: cache,
 };

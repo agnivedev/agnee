@@ -2502,7 +2502,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
    *   null   = konteks lain (tindak lanjut, relay): hanya membaca state.
    * Hasil { section, tools, guides } atau null bila funnel tidak aktif untuk company ini.
    */
-  async function memberWaFunnelContext({ companyId, slug, chatId, text, phone, stageRow, inbound, transcript, hasConnectTool }) {
+  async function memberWaFunnelContext({ companyId, slug, chatId, text, phone, stageRow, inbound, transcript, hasConnectTool, lookupMember = null }) {
     const cfg = memberWaFunnel.readConfig();
     if (!memberWaFunnel.enabledFor(cfg, { companyId, slug })) return null;
     const store = database.pool ? memberWaFunnelStore.createStore(database.pool) : null;
@@ -2559,19 +2559,40 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       const data = type === 'chat_started'
         ? { broker: state.broker ? memberWaFunnel.BROKERS[state.broker].name : undefined, prefill: Boolean(state.prefill), lang: state.lang }
         : { broker: state.broker ? memberWaFunnel.BROKERS[state.broker].name : undefined };
-      memberWaFunnel.sendEvent(cfg, { type, phone, chatId, data })
-        .then((ok) => (ok ? null : store.patch(companyId, chatId, type === 'chat_started' ? { chatStartedSentAt: null } : { depositReportedSentAt: null })))
+      memberWaFunnel.sendEventDetail(cfg, { type, phone, chatId, data })
+        .then(({ ok, wp }) => (ok
+          ? (wp ? rememberWpStage(companyId, chatId, wp, store) : null)
+          : store.patch(companyId, chatId, type === 'chat_started' ? { chatStartedSentAt: null } : { depositReportedSentAt: null })))
         .catch(() => {});
+    }
+    // Pendaftar dari tombol situs sebelum Connected: baca cek_member (GET, cache 60 detik, dipakai ulang bila Rosa
+    // memanggil cek_member di giliran ini) supaya balasan pertama tahu akun broker belum ada (pending tanpa nomor akun
+    // = tempat kosong dari sign up, pending dengan nomor = hasil Hubungkan akun) dan nama depan member.
+    const lookup = {};
+    const preConnected = !['connected', 'rebate', 'wd'].includes(stageRow?.stage) && !['connected', 'trading'].includes(state.answers?.wp?.stage);
+    if ((prefill || state.prefill || state.answers?.wp?.stage === 'broker_signup') && preConnected && lookupMember && phone) {
+      const r = await lookupMember().catch(() => null);
+      if (r?.status === 'ok') {
+        lookup.lookupFound = true;
+        lookup.hasAccountNumber = (r.akun_broker || []).some((a) => a.akun);
+        if (r.nama_depan) lookup.firstName = r.nama_depan;
+        if (r.tahap) lookup.wp = { stage: r.tahap, ...(r.link_daftar_broker ? { broker_url: r.link_daftar_broker } : {}) };
+      }
     }
     const connectSubmitted = chatId && database.pool
       ? await database.pool.query(
         "SELECT EXISTS (SELECT 1 FROM member_connect_requests WHERE company_id = $1 AND chat_id = $2 AND status = 'submitted') AS x",
         [companyId, chatId]).then((r) => Boolean(r.rows[0]?.x)).catch(() => false)
       : false;
-    const view = (s) => ({
-      ...s, memberStage: stageRow?.stage || null, hasPhone: dry ? true : Boolean(phone), connectSubmitted, isFirstMessage,
-      memberKnown: s.memberStatus === 'created' || s.memberStatus === 'exists' || Boolean(stageRow?.stage),
-    });
+    const view = (s) => {
+      const wp = s.answers?.wp || lookup.wp || null;
+      return {
+        ...s, ...lookup, wp, broker: s.broker || wp?.broker || null,
+        memberStage: stageRow?.stage || null, hasPhone: dry ? true : Boolean(phone), connectSubmitted, isFirstMessage,
+        memberKnown: s.memberStatus === 'created' || s.memberStatus === 'exists' || Boolean(stageRow?.stage) || Boolean(lookup.lookupFound),
+      };
+    };
+    const brokerSignup = memberWaFunnel.nextStep(view(state)).key === 'broker_signup';
     let section = memberWaFunnel.contextSection(view(state));
     if (dry && !chatId) section += '\n- (Simulasi: jawaban member dibaca dari riwayat chat di atas; jangan menanyakan ulang yang sudah dijawab di riwayat.)';
     if (!hasConnectTool) section += '\n- Alat ajukan_connect belum aktif: untuk email login broker dan nomor akun, jawab "Siap kak, kami cek yah" dan teruskan ke tim.';
@@ -2651,7 +2672,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       }
       guides.push(memberCreate.GUIDE);
     }
-    return { section, tools, guides };
+    return { section, tools, guides, brokerSignup };
   }
 
   async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, mediaOutbox = false, funnelInbound = null, funnelTranscript = null }) {
@@ -2920,9 +2941,13 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         companyId, slug: companyConfig?.slug, chatId, text, phone: memberPhone, stageRow: memberStageRow,
         inbound: funnelInbound, transcript: funnelTranscript,
         hasConnectTool: memberTools.some((tool) => tool.name === 'ajukan_connect'),
+        lookupMember: memberTools.some((tool) => tool.name === 'cek_member')
+          ? () => memberFunnel.check(memberFunnel.readConfig(), { companyId, phone: memberPhone })
+          : null,
       }).catch((error) => { app.log.warn({ err: error, companyId }, 'Konteks funnel WhatsApp member gagal disusun'); return null; })
       : null;
     if (waFunnel) memberTools.push(...waFunnel.tools);
+    if (waFunnel?.brokerSignup && memberStageRow) memberSection = memberFunnel.contextSection(memberStageRow, { brokerSignup: true });
     const memberFunnelActive = Boolean(waFunnel);
     // Departemen hanya dipakai pada chat nyata (ada chatId): simulator Coach
     // tidak boleh membangunkan anggota departemen sungguhan.
@@ -5350,10 +5375,28 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       await store.patch(companyId, chatId, { lastInboundAt: new Date() });
       if (row.chatStartedSentAt) return;
       await store.patch(companyId, chatId, { chatStartedSentAt: new Date() });
-      const ok = await memberWaFunnel.sendEvent(cfg, { type: 'chat_started', phone, chatId, data: { prefill: Boolean(row.prefill), lang: row.lang || undefined } });
+      const { ok, wp } = await memberWaFunnel.sendEventDetail(cfg, { type: 'chat_started', phone, chatId, data: { prefill: Boolean(row.prefill), lang: row.lang || undefined } });
       if (!ok) await store.patch(companyId, chatId, { chatStartedSentAt: null });
+      else if (wp) await rememberWpStage(companyId, chatId, wp, store);
     } catch (error) {
       app.log.warn({ err: error, companyId }, 'Event chat_started gagal dikirim');
+    }
+  }
+
+  /**
+   * Simpan tahap member dari WP (respons event atau sinkron tahap) di baris funnel WA chat ini, di
+   * answers.wp (tanpa migrasi; ANSWER_LABEL dan qualifiedData tidak membacanya). Tidak pernah melempar.
+   */
+  async function rememberWpStage(companyId, chatId, wp, store = null) {
+    try {
+      if (!wp?.stage || !database.pool) return;
+      if (!store && !(await memberFunnelApplies(companyId))) return;
+      const st = store || memberWaFunnelStore.createStore(database.pool);
+      const { row } = await st.ensure(companyId, chatId, { broker: wp.broker || null });
+      const answers = { ...(row?.answers || {}), wp: { ...wp, at: new Date().toISOString() } };
+      await st.patch(companyId, chatId, { answers, ...(!row?.broker && wp.broker ? { broker: wp.broker } : {}) });
+    } catch (error) {
+      app.log.warn({ err: error, companyId }, 'Tahap member dari WP tidak tersimpan');
     }
   }
 
@@ -5654,7 +5697,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // jadi teks dwibahasa yang sah bisa melewati 1000 unit. Memotong menjaga pesan tetap terkirim.
     const text = [...(e.text || '').trim()].slice(0, 1000).join('');
     // Tahap funnel member (opsional). silent: hanya mencatat tahap, tanpa WhatsApp; tipe 'stage' selalu senyap.
-    if (e.stage !== undefined && e.stage !== null && !memberFunnel.STAGES.includes(e.stage)) return null;
+    if (e.stage !== undefined && e.stage !== null && !memberFunnel.knownStage(e.stage)) return null;
     if (e.silent !== undefined && typeof e.silent !== 'boolean') return null;
     // Langkah funnel (opsional): Agnee sendiri yang menulis sambutan Rosa untuk langkah itu (text dari pengirim diabaikan).
     if (e.step !== undefined && e.step !== null && !memberFunnel.STEPS.includes(e.step)) return null;
@@ -5662,11 +5705,14 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const silent = !step && (e.silent === true || e.type === 'stage');
     const stage = memberFunnel.stageForEvent(e.type, e.stage) || (step ? memberFunnel.STAGE_BY_STEP[step] : null);
     if (silent && !stage) return null;
+    // Tahap WP yang lebih rinci dari tabel member_funnel (broker_signup + broker + broker_url) untuk funnel WA.
+    const wp = e.stage === 'broker_signup' ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url }) : null;
     return {
       id: e.id,
       type: e.type,
       step,
       stage,
+      wp,
       silent,
       whatsapp: e.whatsapp.trim(),
       name: (str(e.name, 100) || '').trim(),
@@ -5841,6 +5887,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         if (!companyId) outcome = { status: 503, body: { error: 'Receiving company not configured' } };
         else {
           const saved = await recordMemberFunnel(companyId, chatId, event);
+          if (saved && event.wp) await rememberWpStage(companyId, chatId, event.wp);
           outcome = saved ? { status: 200, body: { ok: true, sent: false, reason: 'stage_recorded' } } : { status: 503, body: { error: 'Database unavailable' } };
         }
       } else if (event.step) {

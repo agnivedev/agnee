@@ -232,3 +232,54 @@ test('webhook lead: lead baru tercatat sebagai Sign up', async (t) => {
   assert.equal(res.statusCode, 200);
   assert.deepEqual(stages.map((s) => [s.chatId, s.stage, s.event]), [[CHAT, 'signup', 'lead']]);
 });
+
+test('broker_signup (kontrak WP 4 Des): event senyap diterima sebagai Sign up, tidak 400', async (t) => {
+  const { stages, sent, post } = await funnelApp(t);
+  const res = await post(ev({ id: 'bs-1', stage: 'broker_signup', broker: 'Valetax', broker_url: 'https://bullbabecapital.com/go/valetax/' }));
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().reason, 'stage_recorded');
+  assert.deepEqual(stages.map((s) => [s.stage, s.event]), [['signup', 'stage']]);
+  assert.equal((await sent()).length, 0);
+  // Tahap asing tetap ditolak; nama properti Object bukan tahap.
+  assert.equal((await post(ev({ id: 'bs-2', stage: 'constructor' }))).statusCode, 400);
+});
+
+test('broker_signup: stageForEvent memetakan ke signup; label Processing diganti untuk pendaftar baru', () => {
+  assert.equal(mf.stageForEvent('stage', 'broker_signup'), 'signup');
+  assert.equal(mf.knownStage('broker_signup'), true);
+  assert.equal(mf.knownStage('toString'), false);
+  const row = { stage: 'processing', stageAt: new Date() };
+  assert.match(mf.contextSection(row), /Processing/);
+  const fresh = mf.contextSection(row, { brokerSignup: true });
+  assert.doesNotMatch(fresh, /Processing/);
+  assert.match(fresh, /akun broker belum dibuat/);
+});
+
+test('cek_member: akun pending tanpa nomor (tempat kosong dari sign up) bukan "Processing"; tahap broker_signup diteruskan', () => {
+  const out = mf.shapeResult({
+    ok: true, found: true,
+    member: {
+      first_name: 'Tes', stage: 'broker_signup', broker_url: 'https://bullbabecapital.com/go/valetax/',
+      accounts: [{ broker: 'Valetax', status: 'pending', account: '' }],
+    },
+  });
+  assert.equal(out.tahap, 'broker_signup');
+  assert.equal(out.link_daftar_broker, 'https://bullbabecapital.com/go/valetax/');
+  assert.doesNotMatch(out.akun_broker[0].status, /Processing/);
+  assert.match(out.akun_broker[0].status, /daftar akun broker dulu/);
+  // Akun yang sudah diajukan dengan nomor (hasil Hubungkan akun) tetap Processing.
+  const real = mf.shapeResult({ ok: true, found: true, member: { stage: 'pending', accounts: [{ broker: 'Valetax', status: 'pending', account: '12345678' }] } });
+  assert.equal(real.akun_broker[0].status, 'Processing (sedang dicek)');
+  assert.equal(real.tahap, 'pending');
+  assert.equal(real.arahan_tahap, undefined);
+  // Link selain /go/ resmi dibuang.
+  assert.equal(mf.shapeResult({ ok: true, found: true, member: { broker_url: 'https://evil.test/go/x/' } }).link_daftar_broker, undefined);
+});
+
+test('sambutan Connected (Tahap 3 template 4 Des): selamat + tinggal trading, tanpa janji angka', () => {
+  const id = mf.welcomeText({ step: 'connected', name: 'Tes', intro: false });
+  assert.match(id, /sudah terhubung/);
+  assert.match(id, /tinggal trading seperti biasa, rebate dari tiap lot kami catat otomatis/);
+  assert.doesNotMatch(id, /gagal|\$|profit/i);
+  assert.match(mf.welcomeText({ step: 'connected', language: 'en', intro: false }), /Just trade as usual/);
+});

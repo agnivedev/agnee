@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+- **Batas Chromium pairing WhatsApp (insiden 3 Des 2026).** Membuka dialog QR Bull Babe menyalakan Chromium
+  Rosa dan XL sekaligus; tidak ada yang scan, keduanya terus di-restart, host tersumbat (load 255) dan Chromium
+  tenant lain crash. Sekarang:
+  - `POST /v1/whatsapp/qr-refresh` menjawab 409 bila nomor lain (company mana pun) masih menyiapkan QR; satu
+    pairing on-demand sekaligus. Sesi yang di-resume saat boot tidak dihitung.
+  - Chromium yang QR-nya tidak di-scan dimatikan setelah 4 menit (`WA_QR_IDLE_MS`), status `disconnected`,
+    dialog menampilkan "QR kedaluwarsa" dan berhenti polling sampai tombol ⟳ ditekan.
+  - Dialog tidak lagi menulis "WhatsApp sudah terhubung, memulihkan" untuk nomor yang belum pernah tersambung.
+
 - **Funnel WhatsApp Bull Babe (plan 1 Des 2026), mati bawaan (migrasi 115).** Sisi Agnee dari funnel
   "Daftar → WA Rosa → akun dari chat → daftar/pindah IB → Connect → deposit → trading → rebate → share":
   - Deteksi teks prefill `saya mau mendaftar akun <Broker>` / `I want to register a <Broker> account`

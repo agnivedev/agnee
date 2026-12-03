@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, messageFromError } from '@/lib/api';
+import { ApiError, api, messageFromError } from '@/lib/api';
 import { isSupervisorRole, useSession } from '@/lib/session';
 import { useI18n } from '@/lib/i18n';
 import { Dialog, DialogClose } from '@/components/ui/dialog';
@@ -10,7 +10,10 @@ import type { WhatsappConnectionState, WhatsappStatus } from './types';
 
 type View =
   | { kind: 'connected'; account: string }
-  | { kind: 'qr'; dataUrl?: string; note: string }
+  // `stopped`: jangan tanya server tiap 3 detik lagi (QR kedaluwarsa atau
+  // nomor lain sedang pairing). Polling itu menyalakan Chromium baru, jadi
+  // dialog yang ditinggal terbuka tidak boleh terus memicunya. Tombol ⟳ tetap jalan.
+  | { kind: 'qr'; dataUrl?: string; note: string; stopped?: boolean }
   | { kind: 'syncing'; percent?: number; restoring: boolean }
   | { kind: 'error'; detail?: string }
   // Agent boleh melihat status koneksi — header inbox memang menampilkannya —
@@ -101,7 +104,9 @@ export function ConnectionDialog({
     } catch (error) {
       // While the phase is still 'syncing' this route answers 404 because there
       // genuinely is no QR yet. Showing the reason beats a button that looks dead.
-      setView({ kind: 'qr', note: messageFromError(error, t('wa.waiting')) });
+      // 409 = nomor lain sedang pairing; berhenti polling sampai operator menekan ⟳.
+      const busy = error instanceof ApiError && error.status === 409;
+      setView({ kind: 'qr', note: messageFromError(error, t('wa.waiting')), stopped: busy });
     }
   }, [connectionId, t]);
 
@@ -127,7 +132,9 @@ export function ConnectionDialog({
       return;
     }
     if (phase === 'starting') {
-      setView({ kind: 'syncing', restoring: true });
+      // "Sudah terhubung, memulihkan" hanya benar untuk nomor yang pernah
+      // tersambung. Nomor baru yang Chromium-nya masih start menunggu QR.
+      setView(whatsapp?.account ? { kind: 'syncing', restoring: true } : { kind: 'qr', note: t('wa.restarting') });
       return;
     }
     if (phase === 'authenticated' || phase === 'syncing') {
@@ -154,6 +161,10 @@ export function ConnectionDialog({
     if (phase === 'authenticated') setView({ kind: 'syncing', restoring: false });
     if (phase === 'syncing') setView({ kind: 'syncing', percent: whatsapp?.syncPercent, restoring: false });
     if (phase === 'error') setView({ kind: 'error', detail: whatsapp?.lastError });
+    // Server mematikan Chromium yang QR-nya lama tidak di-scan.
+    if (phase === 'disconnected') {
+      setView((current) => (current.kind === 'qr' ? { kind: 'qr', note: t('wa.qrExpired'), stopped: true } : current));
+    }
     if (phase === 'ready') {
       setView({ kind: 'connected', account: whatsapp?.account || t('wa.connected') });
       onReady();
@@ -167,7 +178,7 @@ export function ConnectionDialog({
   // Cadangan bila event SSE 'whatsapp_phase' terlewat (stream putus/disangga
   // proxy, atau QR terbit sebelum dialog terbuka): selama dialog masih menunggu
   // gambar QR, tanya server tiap 3 detik sampai gambarnya ada.
-  const waitingForImage = view.kind === 'qr' && !view.dataUrl && !usePhone;
+  const waitingForImage = view.kind === 'qr' && !view.dataUrl && !view.stopped && !usePhone;
   useEffect(() => {
     if (!open || !waitingForImage) return;
     const timer = setInterval(() => {

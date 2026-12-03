@@ -11097,6 +11097,15 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     if (!connConfig) return reply.code(404).send({ error: 'Nomor tidak ditemukan.' });
     const waState = manager.getState(connConfig.id);
     if (waState.phase === 'error' || !manager.getClient(connConfig.id)) {
+      // Satu pairing sekaligus di seluruh server (insiden 3 Des 2026): tiap
+      // pairing menyalakan Chromium ~400 MB, dan dua cold start bersamaan di
+      // host 2 vCPU membuat Chromium tenant lain crash.
+      if (manager.otherPairingInProgress(connConfig.id)) {
+        return reply.code(409).send({
+          error: 'Nomor WhatsApp lain sedang menyiapkan QR. Selesaikan scan nomor itu atau tunggu sekitar 4 menit, lalu coba lagi.',
+          busy: true,
+        });
+      }
       if (waState.phase === 'error') {
         const backupName = manager.quarantineProfile(connConfig.id, connConfig.sessionPath, connConfig.clientId, app.log);
         await manager.stopClient(connConfig.id);
@@ -11106,6 +11115,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
         app.log.info({ companyId, connectionId: connConfig.id }, 'Starting WhatsApp client for first time');
       }
       waState.phase = 'starting';
+      manager.markPairingStart(connConfig.id);
       waState.qrDataUrl = null;
       manager.broadcast(companyId, 'whatsapp_phase', { phase: 'starting', connectionId: connConfig.id });
       manager.startFor(connConfig.id, connConfig, makeWaCallbacks()).catch((error) => {

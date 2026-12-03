@@ -16,6 +16,15 @@ const RESUME_DEADLINE_MS = 5 * 60_000;
 // whatsapp-web.js menyelesaikan sendiri. Berhenti bergerak selama ini =
 // halamannya macet, bukan sedang sibuk.
 const SYNC_STALL_MS = 45_000;
+// Insiden 3 Des 2026: dua Chromium pairing (Rosa + XL Bull Babe) menunggu QR
+// tanpa ada yang scan, terus di-restart, dan host 2 vCPU/4 GB tersumbat (load
+// 255) sampai Chromium tenant lain crash. Chromium yang menampilkan QR tanpa
+// di-scan selama ini dimatikan; dialog menawarkan QR baru lewat tombol ⟳.
+const QR_IDLE_MS = Number(process.env.WA_QR_IDLE_MS) || 4 * 60_000;
+// Pairing on-demand yang dianggap masih memegang "slot" (lihat
+// otherPairingInProgress). Lebih lama dari ini dianggap basi.
+const PAIRING_SLOT_MAX_MS = 10 * 60_000;
+const PAIRING_PHASES = new Set(['starting', 'waiting_for_qr']);
 
 function resolveBrowserExecutable() {
   if (process.env.PUPPETEER_EXECUTABLE_PATH) return process.env.PUPPETEER_EXECUTABLE_PATH;
@@ -222,11 +231,71 @@ class WhatsappManager {
         state: this._makeState(),
         qrMirrorTimer: null,
         restoredSessionTimer: null,
+        qrIdleTimer: null,
+        // Diisi saat supervisor meminta QR (pairing on-demand), bukan saat
+        // sesi lama di-resume. Dipakai untuk membatasi satu pairing sekaligus.
+        pairingStartedAt: 0,
       });
     }
     const entry = this._entries.get(connectionId);
     if (companyId && !entry.companyId) entry.companyId = companyId;
     return entry;
+  }
+
+  /** Tandai bahwa client untuk nomor ini dinyalakan demi pairing (QR). */
+  markPairingStart(connectionId) {
+    this._getEntry(connectionId).pairingStartedAt = Date.now();
+  }
+
+  /**
+   * connectionId lain (company mana pun) yang sedang menyalakan Chromium untuk
+   * pairing dan belum selesai, atau null. Host produksi hanya kuat satu cold
+   * start Chromium sekaligus di samping nomor yang sudah ready.
+   */
+  otherPairingInProgress(connectionId) {
+    const now = Date.now();
+    for (const [id, entry] of this._entries) {
+      if (id === connectionId || !entry.client || !entry.pairingStartedAt) continue;
+      if (now - entry.pairingStartedAt > PAIRING_SLOT_MAX_MS) continue;
+      if (PAIRING_PHASES.has(entry.state.phase)) return id;
+    }
+    return null;
+  }
+
+  _clearQrIdle(entry) {
+    clearTimeout(entry.qrIdleTimer);
+    entry.qrIdleTimer = null;
+    entry.qrIdleClient = null;
+  }
+
+  /**
+   * QR tanpa scan tidak boleh menahan Chromium (~400 MB) selamanya. Timer
+   * dipasang sekali per client pada QR pertama; whatsapp-web.js memperbarui QR
+   * tiap ±20 detik dan itu tidak memperpanjangnya.
+   */
+  _armQrIdle(connectionId, wa, log, onStatusUpdate) {
+    const entry = this._getEntry(connectionId);
+    if (entry.qrIdleTimer && entry.qrIdleClient === wa) return;
+    this._clearQrIdle(entry);
+    entry.qrIdleClient = wa;
+    entry.qrIdleTimer = setTimeout(() => {
+      entry.qrIdleTimer = null;
+      if (entry.client !== wa || entry.state.phase !== 'waiting_for_qr') return;
+      log?.warn({ connectionId, idleMs: QR_IDLE_MS }, 'QR WhatsApp tidak di-scan; Chromium dimatikan');
+      this.stopClient(connectionId).catch(() => {}).finally(() => {
+        const state = entry.state;
+        state.phase = 'disconnected';
+        state.qrDataUrl = null;
+        state.qrPayload = null;
+        state.qrGeneratedAt = null;
+        state.pairingCode = null;
+        state.pairingCodeAt = null;
+        state.lastError = null;
+        this.broadcast(entry.companyId, 'whatsapp_phase', { phase: 'disconnected', connectionId, qrExpired: true });
+        onStatusUpdate?.(entry.companyId, 'disconnected', null, connectionId)?.catch?.(() => {});
+      });
+    }, QR_IDLE_MS);
+    entry.qrIdleTimer.unref?.();
   }
 
   /** Semua connectionId milik satu company yang pernah disentuh manager. */
@@ -614,6 +683,7 @@ class WhatsappManager {
     wa.on('qr', async (qr) => {
       await this._setCurrentQr(connectionId, qr, 'event', log);
       this._startQrMirror(connectionId, log);
+      this._armQrIdle(connectionId, wa, log, onStatusUpdate);
       onStatusUpdate?.(companyId, 'waiting_for_qr', null, connectionId).catch(() => {});
     });
 
@@ -627,6 +697,8 @@ class WhatsappManager {
     wa.on('authenticated', () => {
       if (state.phase === 'ready') return;
       this._clearQrMirror(connectionId);
+      this._clearQrIdle(this._getEntry(connectionId));
+      this._getEntry(connectionId).pairingStartedAt = 0;
       state.phase = 'authenticated';
       state.qrDataUrl = null;
       state.qrPayload = null;
@@ -1032,6 +1104,8 @@ class WhatsappManager {
     const entry = this._entries.get(connectionId);
     if (!entry) return;
     this._clearQrMirror(connectionId);
+    this._clearQrIdle(entry);
+    entry.pairingStartedAt = 0;
     clearTimeout(entry.restoredSessionTimer);
     entry.restoredSessionTimer = null;
     clearInterval(entry.deafTimer);

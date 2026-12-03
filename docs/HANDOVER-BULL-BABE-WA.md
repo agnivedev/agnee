@@ -9,7 +9,7 @@ Hanny (3 Des) menulis "bull babe rosa dan rose". Di kode, playbook, dan DB tidak
 - Repo: `/Users/hannysetiawan/Code/agnive/agnee` (Node/Fastify, whatsapp-web.js 1.34.8 yang DIPATCH, Postgres, React di `web/`). Checkout ini dipakai bersama sesi lain dan sering di cabang lama: baca kode dengan `git show origin/main:<path>`, ubah kode di worktree dari `origin/main`.
 - Produksi: `ssh root@94.237.73.190`, app `agnee-app-1`, DB `docker exec agnee-postgres-1 psql -U agnee -d agnee`, compose di `/opt/agnee`.
 - Deploy = push ke `main` (workflow "Test & Deploy to Production"), hanya atas "commit push" Hanny. App turun ±2 menit dan semua WA restart. Push memakai akun `agnivedev`.
-- **Server = kontainer LXC 1 vCPU / 2 GiB (3 Des).** `compose.yml` meminta `cpus: 1.75`, jadi deploy gagal: run 47060398499 (`fef3428`) `Range of CPUs is from 0.01 to 1.00, as there are only 1 CPUs available`. Produksi tetap `d1a5a7b` (run 46957127854 success). Lihat `HANDOVER.md` dan memory `insiden-lxc-dipotong-3des.md`.
+- **Server = kontainer LXC 1 vCPU / 2 GiB (3 Des).** Batas CPU app di `compose.yml` diturunkan ke 1.0 (`5e4a6cb`); produksi `d4a9bff` (run 47102015017 success). Lihat `HANDOVER.md` dan memory `insiden-lxc-dipotong-3des.md`.
 - Jangan restart `agnee-app-1` manual, jangan sentuh koneksi company lain.
 
 ## Company Bull Babe
@@ -25,7 +25,7 @@ Hanny (3 Des) menulis "bull babe rosa dan rose". Di kode, playbook, dan DB tidak
 Hanny memutuskan (27 Nov) slot Filipina tetap aktif walau belum tersambung. Risiko: percakapan yang terikat ke slot ini gagal kirim. Percakapan tidak pernah dipindah antarnomor (di sisi customer itu chat baru dari orang asing).
 
 ### Menyambungkan Rosa Filipina
-1. Pastikan server tidak sedang kehabisan RAM (`free -m` menunjukkan batas kontainer; ±170 MB tersedia pada 3 Des) dan hanya SATU pairing berjalan. Fix `fef3428` (satu pairing Chromium sekaligus, QR tak di-scan dimatikan setelah 4 menit) belum live karena deploy gagal. Membuka dialog koneksi tanpa `?connect=` menyalakan Chromium untuk lebih dari satu nomor dan memicu insiden 3 Des.
+1. Pastikan server tidak sedang kehabisan RAM (`free -m` menunjukkan batas kontainer; ±170 MB tersedia pada 3 Des) dan hanya SATU pairing berjalan. Fix `fef3428` (satu pairing Chromium sekaligus, QR tak di-scan dimatikan setelah 4 menit) sudah live sejak `d4a9bff`. Membuka dialog koneksi tanpa `?connect=` menyalakan Chromium untuk lebih dari satu nomor dan memicu insiden 3 Des.
 2. Hanny membuka `https://app.agnee.agnive.co/?connect=676caf20-e6c2-4d3c-a7c4-ab59c0811855`. Jangan pakai id `f46f6dd1` (itu XL, sudah `ready`).
 3. Pindai QR dari HP +63 955 822 4733 atau pakai "Link with phone number".
 4. Pantau: `docker logs --since 3m agnee-app-1 2>&1 | grep -E '676caf20|QR generated|WhatsApp ready|initialization failed'`. Sukses = `WhatsApp ready`, status `ready`, `phone_number` menjadi `639558224733@c.us`. Pakai `ssh -o ServerAliveInterval=30` untuk pemantauan panjang.

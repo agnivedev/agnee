@@ -162,14 +162,11 @@ function parseMapsUrl(raw) {
   return Object.keys(result).length ? result : null;
 }
 
-async function fetchWithTimeout(fetchImpl, url, options) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  try {
-    return await fetchImpl(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+// AbortSignal.timeout, bukan timer yang dibersihkan di finally: dulu batasnya
+// lepas begitu header datang, jadi server yang mengirim body pelan-pelan
+// menahan response.text()/json() tanpa batas di jalur balasan AI (audit 4 Des 2026).
+async function fetchWithTimeout(fetchImpl, url, options, timeoutMs = TIMEOUT_MS) {
+  return fetchImpl(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /**
@@ -413,6 +410,7 @@ function clearCache() {
 }
 
 module.exports = {
+  fetchWithTimeout,
   findMapsLinks,
   parseMapsUrl,
   resolveMapsLink,

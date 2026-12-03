@@ -1,5 +1,5 @@
 # Outstanding · Agnee
-Diperbarui: 30 Nov 2026. Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang).
+Diperbarui: 3 Des 2026 (bagian Bull Babe dan server; lainnya per 30 Nov). Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang).
 
 ## Dokumen dan repo (28 Nov)
 - [ ] Checkout utama ini masih di `fix/wa-tuli-watchdog` dengan WIP sesi lain (`src/`, `web/`, `package*.json`, 2 tes untracked, stash `WIP on main`): pemilik WIP memutuskan simpan/buang, lalu pindahkan checkout ke `main`.
@@ -7,15 +7,18 @@ Diperbarui: 30 Nov 2026. Hanya butir terbuka; yang selesai dihapus. Tanggal di t
 - [ ] Periksa cabang dengan commit di luar main: `feat/simpan-global`, `feat/landing-warna-kuota`, `feat/esbeje-funnel`, `claude/zen-wu-e8c6d1`, `claude/happy-mcclintock-4d2a41`, `claude/friendly-heisenberg-dfa096`, `fix/wa-tuli-watchdog`.
 - [ ] Hapus worktree tahap 3 (`.claude/worktrees/sweet-mendel-8a6f8b`) dan penjaga (`ai-confidence-rendah-ae9696`, sudah diarsipkan) setelah sisi WP beres. Bersihkan juga ±60 worktree yang isinya sudah di main (`git worktree prune`, hapus yang bersih) dan DB uji lokal (`agnee_knowledge_test`, `agnee_agnes_test`, `agnee_fu_plan_test`).
 
-## Bull Babe / Rosa (30 Nov)
-- [ ] **Nomor tim `whatsapp-2` putus 30 Nov 00.14 WIB** (`waiting_for_qr`): scan ulang, lalu nyalakan lagi `ai_enabled` Bull Babe (pairing baru mematikannya otomatis). Sampai itu Rosa tidak membalas siapa pun. Cari tahu kenapa putus 35 menit setelah tersambung (log `f46f6dd1`).
-- [ ] Tahap 3 (ajukan Connect dari chat) LIVE di kode `e353042` tapi MATI: merge endpoint WP (`claude/agnee-connect-tahap3` repo bullbabe), isi `MEMBER_CONNECT_ENABLED/URL/SECRET` di `.env` server, lalu uji alur preview → persetujuan member → submit.
-- [ ] Penjaga balasan otomatis WA Business (`e353042`): uji di WA asli, pastikan pesan customer yang memuat "terima kasih sudah menghubungi" + pertanyaan tetap dijawab.
-- [ ] Bukti fix ambil-alih chat dari HP (a1f2d7c) dengan balasan HP nyata: `docker logs agnee-app-1 | grep -c conversation_routing_check` harus 0.
-- [ ] Sambungkan slot Rosa +63 955… (`whatsapp-main`); sampai itu, chat yang terikat ke slot ini gagal kirim.
-- [ ] Plugin WP: nomor bawaan semua bahasa jadi Rosa +63 955… (cabang `claude/pengingat-kakak` di repo bullbabe, belum di-commit) dan perbaikan 4 tes PHP (`fix/php-tests`, `9343971`). Merge setelah slot Rosa tersambung; cek opsi `bbel_wa_*` di live.
-- [ ] Uji Rosa dengan model asli lewat `/v1/coach/simulate` (sejak AI menyala baru simulasi tulisan).
-- [ ] Tes PHP `test-notify-events.php` di plugin WP gagal (sesi "Bullbabe WP · Perbaiki 4 tes PHP gagal").
+## Bull Babe / Rosa dan Rose (3 Des)
+"Rosa dan Rose" = dua nomor WhatsApp (ID XL +62 877 8072 8233 `whatsapp-2`, EN Filipina +63 955 822 4733 `whatsapp-main`); tidak ada persona "Rose" di kode, tanyakan ke Hanny bila maksudnya lain.
+- [ ] **Rosa Filipina belum pernah `ready`** (`waiting_for_qr`, status diperbarui 3 Des 18.42 WIB). Sampai tersambung, chat yang terikat ke slot ini gagal kirim dan situs/plugin hanya boleh memuat nomor yang `ready`. Scan hanya lewat `?connect=676caf20-e6c2-4d3c-a7c4-ab59c0811855`, satu dialog satu waktu, saat RAM server longgar (server 1 vCPU / 2 GiB, RAM tersedia ±170 MB pada 3 Des). Setelah `ready`: cek `ai_enabled` Bull Babe dan kolom `phone_number` slot ini (masih nilai usang `639759649865@c.us`).
+- [ ] **Deploy `fef3428` gagal (run 47060398499)**: `cpus: 1.75` di `compose.yml` melebihi 1 vCPU kontainer LXC. Produksi masih `d1a5a7b`. Putuskan: host dikembalikan ≥2 vCPU, atau batas CPU compose diturunkan lewat override. Sampai itu deploy apa pun ke `main` gagal di langkah terakhir dan container app berhenti lalu perlu dinaikkan manual. Sebelum push berikutnya: `nproc`, `df -h /` (90%, 2,0 GB), RAM.
+- [ ] **Funnel WA belum terbukti dengan model dan WA asli**: jalankan `/v1/coach/simulate` dengan model sungguhan (kepatuhan satu pertanyaan per pesan, edukasi sekali, `daftar_member` hanya setelah nama + email disetujui), lalu satu chat asli dari pesan prefill "saya mau mendaftar akun X" / "I want to register a X account". `member_chat_funnel` masih 0 baris per 3 Des. Saldo OpenRouter dipakai bersama; cek dulu.
+- [ ] Tindak lanjut per tahap (`MEMBER_FOLLOWUP_ENABLED`) sengaja MATI (=0); nyalakan hanya setelah uji di atas dan atas perintah Hanny. Jendela 08-20 WIB, maks 3 sentuhan, templat ID/EN.
+- [ ] Tahap 3 (ajukan Connect dari chat): flag sudah nyala di server, endpoint WP ada di main bullbabe (PR #95). Belum diuji ujung ke ujung: preview, persetujuan member, submit.
+- [ ] Bukti fix ambil-alih chat dari HP (`a1f2d7c`) dengan balasan HP nyata: `docker logs agnee-app-1 | grep -c conversation_routing_check` harus 0.
+- [ ] Uji penjaga balasan otomatis WA Business (`e353042`) di WA asli: pesan customer yang memuat "terima kasih sudah menghubungi" + pertanyaan tetap harus dijawab.
+- [ ] Plugin WP: nomor bawaan semua bahasa (`claude/pengingat-kakak`, belum di-commit) dan perbaikan 4 tes PHP (`fix/php-tests`, `9343971`). Merge = deploy situs live; hanya dengan "commit push" Hanny, dan nomor yang dipromosikan hanya yang `ready`.
+- [ ] Keputusan terbuka Hanny: nama persona nomor EN; nomor mana yang dipromosikan ke member (keputusan 28 Nov: XL, bukan Support; PR WP #42 dan #84 memetakan nomor per bahasa dengan saklar Aktif/Nonaktif; isi situs live belum dicek 3 Des, cek opsi `bbel_wa_*` sebelum mengandalkannya); kalimat "kalau loss tetap dapat rebate?" memakai versi faktual.
+- [ ] Hapus worktree `../agnee-funnel-wa` dan `../agnee-chromium-gate` (sudah di main).
 
 ## Laporan supervisor (29 Nov, fix 1a803fe)
 - [ ] Citilux scan QR WhatsApp utama, lalu pastikan laporan terkirim lagi: `last_error` kosong dan `last_sent_at` maju di `supervisor_report_settings`.

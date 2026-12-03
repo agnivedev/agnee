@@ -1,31 +1,31 @@
 # Handover: Agnee untuk Bull Babe Capital (WhatsApp, Rosa dan Rose, integrasi member)
 
-Diperbarui: 3 Des 2026 malam (WIB). Ditulis agar bisa dilanjutkan LLM / akun Claude lain tanpa konteks percakapan. Versi 27 Nov diganti; yang masih berlaku dipertahankan di sini.
+Diperbarui: 3 Des 2026 ±23.10 WIB. Ditulis agar bisa dilanjutkan LLM / akun Claude lain tanpa konteks percakapan. Status nomor terbaru juga ada di `HANDOVER.md`.
 
 ## Istilah: Rosa dan Rose
-Hanny (3 Des) menulis "bull babe rosa dan rose". Di kode, playbook, dan DB tidak ada persona bernama Rose. Yang ada adalah dua nomor WhatsApp yang sama-sama dipanggil Rosa (PR WP bullbabe #42 memetakannya per bahasa): ID = XL +62 877 8072 8233 (`whatsapp-2`), EN = Filipina +63 955 822 4733 (`whatsapp-main`). Dokumen ini membaca "Rosa dan Rose" sebagai kedua nomor itu. Hanny mengonfirmasi (3 Des): Rose = nomor Filipina (EN), Rosa = nomor XL (ID), bukan persona baru. Nama persona terpisah di playbook (`playbooks/bull-babe-capital/umum.md`) TIDAK dikerjakan.
+Hanny (3 Des) menulis "bull babe rosa dan rose". Di kode, playbook, dan DB tidak ada persona bernama Rose. Yang ada adalah dua nomor WhatsApp yang sama-sama dipanggil Rosa (PR WP bullbabe #42 memetakannya per bahasa): ID = XL +62 877 8072 8233 (`whatsapp-2`), EN = Filipina +63 955 822 4733 (`whatsapp-main`). Dokumen ini membaca "Rosa dan Rose" sebagai kedua nomor itu. Bila Hanny memang ingin nama persona terpisah untuk EN, itu perubahan playbook (`playbooks/bull-babe-capital/umum.md`) dan setelan identitas AI company, belum dikerjakan.
 
 ## Sistem
 - Repo: `/Users/hannysetiawan/Code/agnive/agnee` (Node/Fastify, whatsapp-web.js 1.34.8 yang DIPATCH, Postgres, React di `web/`). Checkout ini dipakai bersama sesi lain dan sering di cabang lama: baca kode dengan `git show origin/main:<path>`, ubah kode di worktree dari `origin/main`.
 - Produksi: `ssh root@94.237.73.190`, app `agnee-app-1`, DB `docker exec agnee-postgres-1 psql -U agnee -d agnee`, compose di `/opt/agnee`.
 - Deploy = push ke `main` (workflow "Test & Deploy to Production"), hanya atas "commit push" Hanny. App turun ±2 menit dan semua WA restart. Push memakai akun `agnivedev`.
-- **Server = kontainer LXC 1 vCPU / 2 GiB (3 Des).** Batas CPU app di `compose.yml` diturunkan ke 1.0 (`5e4a6cb`); produksi `d4a9bff` (run 47102015017 success). Lihat `HANDOVER.md` dan memory `insiden-lxc-dipotong-3des.md`.
+- **Server = kontainer LXC 1 vCPU / 2 GiB (3 Des).** Batas CPU app di `compose.yml` diturunkan ke 1.0 (`5e4a6cb`); produksi `322935b` (run 47105707832 success; kode terakhir `d4a9bff`). Lihat `HANDOVER.md` dan memory `insiden-lxc-dipotong-3des.md`.
 - Jangan restart `agnee-app-1` manual, jangan sentuh koneksi company lain.
 
 ## Company Bull Babe
 - Company id `6ed7d180-4f40-476f-b02d-c159542e84f4`, owner Agnee `bullbabemedia@gmail.com`.
-- AI: `ai_enabled=true` (dicek 3 Des 18.43 WIB), model `google/gemini-2.5-flash`, identitas team_member. Pairing nomor baru mematikan `ai_enabled` otomatis: cek lagi setiap kali ada nomor yang berpindah `waiting_for_qr` ke `ready`. Menyalakan hanya atas perintah Hanny (SQL `update companies set ai_enabled=true`; rute admin menolak API key).
+- AI: `ai_enabled=true` (dicek 3 Des 22.48 WIB), rantai model `openai/gpt-5.4-mini` + `anthropic/claude-haiku-4.5` (sejak insiden gemini-2.5-flash 3 Des). Pairing nomor baru dapat mematikan `ai_enabled` otomatis: cek lagi setiap kali ada nomor yang berpindah `waiting_for_qr` ke `ready`. Menyalakan hanya atas perintah Hanny.
 
 ## Nomor WhatsApp (tabel `whatsapp_connections`)
 | id | connection_key | nomor | status 3 Des malam |
 |---|---|---|---|
-| `f46f6dd1-3196-43ac-838f-dd22e424735f` | whatsapp-2 | +62 877 8072 8233 (XL, ID) | `ready` (status diperbarui 14.56 WIB). Kena ban WhatsApp 28 Nov, appeal oleh Hanny; hasilnya tidak tercatat di sini |
-| `676caf20-e6c2-4d3c-a7c4-ab59c0811855` | whatsapp-main | +63 955 822 4733 (Filipina, EN), label "+639558224733 (Rosa)"; kolom `phone_number` masih nilai usang `639759649865@c.us` | `waiting_for_qr`, aktif, BELUM PERNAH `ready` (status diperbarui 18.42 WIB) |
+| `f46f6dd1-3196-43ac-838f-dd22e424735f` | whatsapp-2 | +62 877 8072 8233 (XL, ID, Rosa) | `disconnected` (3 Des 23.00 WIB). Profil sesi dipulihkan dari backup `-stale-2026-12-03T14-05-18-210Z`; menunggu Hanny membuka `?connect=f46f6dd1-...` |
+| `676caf20-e6c2-4d3c-a7c4-ab59c0811855` | whatsapp-main | +63 955 822 4733 (Filipina, EN, Rose), `phone_number` `639558224733@c.us` | `ready` sejak 3 Des 22.23 WIB (pulih dari sesi tersimpan, tanpa scan) |
 
 Hanny memutuskan (27 Nov) slot Filipina tetap aktif walau belum tersambung. Risiko: percakapan yang terikat ke slot ini gagal kirim. Percakapan tidak pernah dipindah antarnomor (di sisi customer itu chat baru dari orang asing).
 
 ### Menyambungkan Rosa Filipina
-1. Pastikan server tidak sedang kehabisan RAM (`free -m` menunjukkan batas kontainer; ±170 MB tersedia pada 3 Des) dan hanya SATU pairing berjalan. Fix `fef3428` (satu pairing Chromium sekaligus, QR tak di-scan dimatikan setelah 4 menit) sudah live sejak `d4a9bff`. Membuka dialog koneksi tanpa `?connect=` menyalakan Chromium untuk lebih dari satu nomor dan memicu insiden 3 Des.
+1. Pastikan server tidak sedang kehabisan RAM (`free -m` menunjukkan batas kontainer; ±170 MB tersedia pada 3 Des) dan hanya SATU pairing berjalan. Fix `fef3428` (satu pairing Chromium sekaligus, QR tak di-scan dimatikan setelah 4 menit) sudah live sejak run 47102015017 (`d4a9bff`). Membuka dialog koneksi tanpa `?connect=` menyalakan Chromium untuk lebih dari satu nomor dan memicu insiden 3 Des.
 2. Hanny membuka `https://app.agnee.agnive.co/?connect=676caf20-e6c2-4d3c-a7c4-ab59c0811855`. Jangan pakai id `f46f6dd1` (itu XL, sudah `ready`).
 3. Pindai QR dari HP +63 955 822 4733 atau pakai "Link with phone number".
 4. Pantau: `docker logs --since 3m agnee-app-1 2>&1 | grep -E '676caf20|QR generated|WhatsApp ready|initialization failed'`. Sukses = `WhatsApp ready`, status `ready`, `phone_number` menjadi `639558224733@c.us`. Pakai `ssh -o ServerAliveInterval=30` untuk pemantauan panjang.
@@ -48,6 +48,8 @@ Hanny memutuskan (27 Nov) slot Filipina tetap aktif walau belum tersambung. Risi
 **Tahap 1 + 2 (LIVE 27 Nov, `0ddd6d3`):** lead dari WordPress ke `https://app.agnee.agnive.co/webhook/lead` (HMAC, opsi `bb_agnee_webhook_url`) dengan sambutan satu teks (`welcomeText`); event tahap member di tabel `member_funnel` (migrasi 109, 18 baris per 3 Des), tahap pipeline otomatis, pengingat Connect lewat WA 2 dan 72 jam; alat Rosa `cek_member` memanggil `GET .../wp-json/bb/v1/agnee/member?whatsapp=...` (`MEMBER_LOOKUP_URL`, PR WP #52). Chat `@lid` tanpa nomor belum bisa dicari. Merge ke main bullbabe untuk `plugin/**` men-deploy plugin ke situs live otomatis.
 
 **Tahap 3, Connect dari chat (LIVE di kode 28 Nov `e353042`, flag nyala per 3 Des):** alat `ajukan_connect`, `src/member-connect*.js`, endpoint WP `bb/v1/agnee/connect` (`agnee-connect.php`, ikut PR WP #95, merge). Env server: `MEMBER_CONNECT_ENABLED=1`, `MEMBER_CONNECT_URL` dan `MEMBER_CONNECT_SECRET` terisi. Desain: `docs/DESAIN-BULL-BABE-TAHAP3-CONNECT.md`. Belum diuji ujung ke ujung dengan member asli.
+
+**Pagar "chat duluan" (LIVE 3 Des malam, Agnee `d99a5a4` + WP PR #104):** Agnee tidak mengirim sambutan/notifikasi/tindak lanjut ke nomor yang belum pernah menulis (saklar Pengaturan > WhatsApp, bawaan nyala); WP hanya meminta WA untuk nomor yang punya `chat_started` (opsi `bb_agnee_wa_chat_gate`, `1` = nyala). Agnee mengirim `chat_started` saat pesan masuk pertama tercatat, tanpa menunggu AI. Urutan aman sudah dijalankan: Agnee dulu, WP sesudahnya. Belum terbukti dengan chat asli.
 
 **Funnel WhatsApp (LIVE di kode 3 Des 02.53 WIB, PR Agnee #7, merge `d1a5a7b`, migrasi 115 `member_chat_funnel`):**
 - Deteksi pesan prefill "saya mau mendaftar akun X" / "I want to register a X account": broker dan bahasa dicatat per chat; EN dibalas full English.

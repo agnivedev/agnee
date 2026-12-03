@@ -1,16 +1,23 @@
 # Outstanding · Agnee
-Diperbarui: 3 Des 2026 (bagian Bull Babe dan server; lainnya per 30 Nov). Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang).
+Diperbarui: 3 Des 2026 ±23.10 WIB (bagian Bull Babe, WhatsApp, repo; lainnya per 30 Nov). Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang). Audit produksi semua company: `docs/AUDIT-PRODUKSI-2026-12-03.md`.
 
-## Dokumen dan repo (28 Nov)
+## Dokumen dan repo (3 Des)
+- [ ] Tag arsip `archive/feat-simpan-global` (tombol "Simpan perubahan" global, basis 238 commit di belakang): ambil ulang di cabang baru dari main bila fitur masih diinginkan.
 - [ ] Checkout utama ini masih di `fix/wa-tuli-watchdog` dengan WIP sesi lain (`src/`, `web/`, `package*.json`, 2 tes untracked, stash `WIP on main`): pemilik WIP memutuskan simpan/buang, lalu pindahkan checkout ke `main`.
 - [ ] Commit `docs/SOP-STAGE-AGNES-ESBEJE.md`.
-- [ ] Periksa cabang dengan commit di luar main: `feat/simpan-global`, `feat/landing-warna-kuota`, `feat/esbeje-funnel`, `claude/zen-wu-e8c6d1`, `claude/happy-mcclintock-4d2a41`, `claude/friendly-heisenberg-dfa096`, `fix/wa-tuli-watchdog`.
-- [ ] Hapus worktree tahap 3 (`.claude/worktrees/sweet-mendel-8a6f8b`) dan penjaga (`ai-confidence-rendah-ae9696`, sudah diarsipkan) setelah sisi WP beres. Bersihkan juga ±60 worktree yang isinya sudah di main (`git worktree prune`, hapus yang bersih) dan DB uji lokal (`agnee_knowledge_test`, `agnee_agnes_test`, `agnee_fu_plan_test`).
 
 ## Bull Babe / Rosa dan Rose (3 Des)
-"Rosa dan Rose" = dua nomor WhatsApp (ID XL +62 877 8072 8233 `whatsapp-2`, EN Filipina +63 955 822 4733 `whatsapp-main`); Hanny mengonfirmasi (3 Des): Rose = nomor Filipina (EN), Rosa = nomor XL (ID); bukan persona baru, playbook tetap satu persona Rosa.
-- [ ] **Rosa Filipina belum pernah `ready`** (`waiting_for_qr`, status diperbarui 3 Des 18.42 WIB). Sampai tersambung, chat yang terikat ke slot ini gagal kirim dan situs/plugin hanya boleh memuat nomor yang `ready`. Scan hanya lewat `?connect=676caf20-e6c2-4d3c-a7c4-ab59c0811855`, satu dialog satu waktu, saat RAM server longgar (server 1 vCPU / 2 GiB, RAM tersedia ±170 MB pada 3 Des). Setelah `ready`: cek `ai_enabled` Bull Babe dan kolom `phone_number` slot ini (masih nilai usang `639759649865@c.us`).
-- [ ] Batas CPU app di `compose.yml` sementara 1.0 (`5e4a6cb`, run 47102015017 success, produksi `d4a9bff`). Bila host LXC kembali ≥ 2 vCPU, naikkan lagi ke 1.75. Sebelum push berikutnya tetap cek `nproc`, `df -h /` (87%, 2,5 GB), dan RAM: setiap deploy me-restart semua WA.
+Rose = nomor Filipina (EN, +63 955 822 4733 `whatsapp-main`), Rosa = nomor XL (ID, +62 877 8072 8233 `whatsapp-2`); dikonfirmasi Hanny 3 Des, bukan persona baru.
+- [ ] **Bukti `chat_started` dengan chat asli** (`d99a5a4` + WP #104 sudah live): `member_chat_funnel.chat_started_sent_at` terisi dan WP mencatat `bb_wa_funnel.chat_started_at`. Sampai itu, WP menahan semua WA member (pagar #104, bisa dimatikan dengan opsi `bb_agnee_wa_chat_gate=0`).
+- [ ] Pagar "chat duluan" (`d99a5a4`) menyala di 14/14 company: tanya pemilik company yang memakai sambutan lead dari form (ESBEJE, Beweix, Citilux) apakah saklarnya perlu dimatikan.
+- [ ] Chat `@lid` tanpa pemetaan nomor belum bisa mengirim `chat_started` (tanpa nomor); dicoba lagi di pesan berikutnya setelah `lid_phone_map` terisi.
+- [ ] **XL (Rosa) `disconnected`, profil sesi sudah dipulihkan dari backup 14.05 UTC (3 Des 22.49 WIB).** Hanny buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f`; sukses = `WhatsApp ready` untuk `f46f6dd1` di log, gagal = QR (pindai dari HP XL). Sesudahnya cek `ai_enabled` dan kolom `phone_number` slot Filipina. Rose (Filipina) `ready` sejak 22.23 WIB.
+- [ ] Batas CPU app di `compose.yml` sementara 1.0 (`5e4a6cb`; produksi `e9bff65`, run 47119514084 success). Bila host LXC kembali ≥ 2 vCPU (idealnya ≥ 4 GB RAM), naikkan lagi ke 1.75. Setiap deploy me-restart semua WA dan build di 1 CPU >15 menit: gabungkan dokumen ke push kode, dan cek `nproc`, `df -h /` (87%, 2,5 GB), RAM sebelum push.
+- [ ] **Saldo OpenRouter ±$1,29 (3 Des 21.10)**: Hanny top up; biaya model baru ±2–3 kali model lama. Cek dengan `/api/v1/credits` dari container app (memory `insiden-saldo-openrouter.md`).
+- [ ] **Uji satu chat Rosa dengan model baru** (`/v1/coach/simulate` atau chat asli): gpt-5.4-mini + haiku-4.5 belum terbukti membalas dengan kepatuhan playbook; Chrome sesi tidak login ke Agnee, minta Hanny login atau pakai sesi MCP.
+- [ ] Rantai model company lain: agnive, beweix-digital, dsn, esbeje-media, fera, super-human-1..3 tidak punya rantai sendiri dan memakai default (`OPENROUTER_MODEL` = gpt-5.4-mini sejak 3 Des); bila ada yang butuh model lain, atur lewat Pengaturan.
+- [ ] Fitur slash (`f9e46f2`): belum diuji dengan model/WA asli; tiap saran memanggil AI (biaya + saldo).
+- [ ] Dialog QR antre (`e9bff65`): uji dengan dua nomor sungguhan (Chromium) saat RAM longgar; bila antrean sering muncul, tambah RAM host, bukan melonggarkan penjaga.
 - [ ] **Funnel WA belum terbukti dengan model dan WA asli**: jalankan `/v1/coach/simulate` dengan model sungguhan (kepatuhan satu pertanyaan per pesan, edukasi sekali, `daftar_member` hanya setelah nama + email disetujui), lalu satu chat asli dari pesan prefill "saya mau mendaftar akun X" / "I want to register a X account". `member_chat_funnel` masih 0 baris per 3 Des. Saldo OpenRouter dipakai bersama; cek dulu.
 - [ ] Tindak lanjut per tahap (`MEMBER_FOLLOWUP_ENABLED`) sengaja MATI (=0); nyalakan hanya setelah uji di atas dan atas perintah Hanny. Jendela 08-20 WIB, maks 3 sentuhan, templat ID/EN.
 - [ ] Tahap 3 (ajukan Connect dari chat): flag sudah nyala di server, endpoint WP ada di main bullbabe (PR #95). Belum diuji ujung ke ujung: preview, persetujuan member, submit.
@@ -18,7 +25,6 @@ Diperbarui: 3 Des 2026 (bagian Bull Babe dan server; lainnya per 30 Nov). Hanya 
 - [ ] Uji penjaga balasan otomatis WA Business (`e353042`) di WA asli: pesan customer yang memuat "terima kasih sudah menghubungi" + pertanyaan tetap harus dijawab.
 - [ ] Plugin WP: nomor bawaan semua bahasa (`claude/pengingat-kakak`, belum di-commit) dan perbaikan 4 tes PHP (`fix/php-tests`, `9343971`). Merge = deploy situs live; hanya dengan "commit push" Hanny, dan nomor yang dipromosikan hanya yang `ready`.
 - [ ] Keputusan terbuka Hanny: nama persona nomor EN; nomor mana yang dipromosikan ke member (keputusan 28 Nov: XL, bukan Support; PR WP #42 dan #84 memetakan nomor per bahasa dengan saklar Aktif/Nonaktif; isi situs live belum dicek 3 Des, cek opsi `bbel_wa_*` sebelum mengandalkannya); kalimat "kalau loss tetap dapat rebate?" memakai versi faktual.
-- [ ] Hapus worktree `../agnee-funnel-wa` dan `../agnee-chromium-gate` (sudah di main).
 
 ## Laporan supervisor (29 Nov, fix 1a803fe)
 - [ ] Citilux scan QR WhatsApp utama, lalu pastikan laporan terkirim lagi: `last_error` kosong dan `last_sent_at` maju di `supervisor_report_settings`.
@@ -43,7 +49,7 @@ Diperbarui: 3 Des 2026 (bagian Bull Babe dan server; lainnya per 30 Nov). Hanya 
 - [ ] `buat_proforma`/`susun_rincian` (catatan 29 Okt): pencocokan kode barang dan harga satuan; cek apakah sudah ditutup di main sebelum `ai_orders_enabled` dinyalakan.
 
 ## Platform dan operasional
-- [ ] Saldo OpenRouter: pantau; alert WA gagal kalau nomor Beweix belum tersambung, SMTP alert belum diisi.
+- [ ] Saldo OpenRouter: pantau (lihat Bull Babe di atas); alert WA gagal kalau nomor Beweix belum tersambung, SMTP alert belum diisi.
 - [ ] Uji chat playbook pinjol `agnive-hanny` lalu commit (disetujui 28 Nov). Tertahan: panel Browser login sebagai Bull Babe; Hanny perlu login sebagai anggota `agnive-hanny`.
 - [ ] Hapus patch whatsapp-web.js saat rilis npm memuat fix halaman `/login/`.
 - [ ] Disk server 82% (30 Nov); clipper dan backup WA pernah memenuhi disk.

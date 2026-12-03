@@ -241,6 +241,8 @@ function isCreditError(message) {
 }
 
 /** Sisa saldo dalam USD dari respons /api/v1/credits, atau null bila tak terbaca. */
+const BALANCE_READ_FAILURE_ALERT = 3;
+
 function remainingUsd(balance) {
   const total = Number(balance?.totalCredits);
   const used = Number(balance?.totalUsage);
@@ -251,7 +253,10 @@ function remainingUsd(balance) {
 function buildBalanceMessage({ remaining, thresholdUsd, failure = null, rate = DEFAULT_USD_IDR_RATE, topUpUrl = 'https://openrouter.ai/settings/credits' }) {
   const empty = (remaining != null && remaining <= 0) || Boolean(failure);
   const amount = remaining == null ? 'tidak terbaca' : `US$${remaining.toFixed(2)} (~${formatRupiah(Math.max(remaining, 0) * rate)})`;
-  const head = empty ? 'Saldo OpenRouter HABIS, AI tidak bisa membalas customer' : 'Saldo OpenRouter menipis';
+  const unreadable = remaining == null && /tidak terbaca/i.test(String(failure || ''));
+  const head = unreadable
+    ? 'Saldo OpenRouter tidak terbaca, cek kunci API dan saldo'
+    : empty ? 'Saldo OpenRouter HABIS, AI tidak bisa membalas customer' : 'Saldo OpenRouter menipis';
   const body = [
     `Sisa saldo: ${amount}. Ambang peringatan: US$${thresholdUsd}.`,
     ...(failure ? [`Galat terakhir: ${String(failure).slice(0, 200)}`] : []),
@@ -303,7 +308,22 @@ class CostAlertMonitor {
     if (this.balanceChecking) return this.balanceChecking;
     this.balanceChecking = (async () => {
       try {
-        const remaining = remainingUsd(await this.fetchBalance().catch(() => null));
+        let readError = null;
+        const remaining = remainingUsd(await this.fetchBalance().catch((error) => { readError = error; return null; }));
+        // Saldo tak terbaca dulu dianggap "tidak rendah": bila kunci/endpoint
+        // saldo bermasalah, alarm tidak pernah menyala (audit 3 Des 2026).
+        // Sekarang dicatat, dan 3 kali beruntun diperlakukan sebagai alert.
+        if (remaining == null && !failure) {
+          this.balanceReadFailures = (this.balanceReadFailures || 0) + 1;
+          if (this.balanceReadFailures === 1 || this.balanceReadFailures === BALANCE_READ_FAILURE_ALERT) {
+            this.logger.warn?.({ err: readError, attempts: this.balanceReadFailures }, 'Saldo OpenRouter tidak terbaca');
+          }
+          if (this.balanceReadFailures >= BALANCE_READ_FAILURE_ALERT) {
+            failure = `Saldo OpenRouter tidak terbaca ${this.balanceReadFailures} kali berturut-turut${readError?.message ? ` (${String(readError.message).slice(0, 120)})` : ''}`;
+          }
+        } else if (remaining != null) {
+          this.balanceReadFailures = 0;
+        }
         const low = (remaining != null && remaining < this.lowBalanceUsd) || Boolean(failure);
         if (!low) {
           this.balanceAlertedAt = null;

@@ -72,6 +72,8 @@ const SNOOZE_MINUTES = {
   waiting_department: 30,
   stage_disabled: 6 * 60,
   nothing_worth_sending: 2 * 60,
+  // Nomor WhatsApp chat ini terputus: tunggu, jangan hentikan rangkaian.
+  wa_not_ready: 30,
 };
 
 /**
@@ -301,7 +303,9 @@ class FollowUpScheduler {
 
   start() {
     if (this.timer) return;
-    this.timer = setInterval(() => { this.tick().catch(() => {}); }, this.intervalMs);
+    this.timer = setInterval(() => {
+      this.tick().catch((error) => this.logger.warn?.({ err: error }, 'Penjadwal follow-up gagal'));
+    }, this.intervalMs);
     this.timer.unref?.();
     this.logger.info?.({ intervalMs: this.intervalMs }, 'Follow-up scheduler started');
   }
@@ -558,6 +562,16 @@ class FollowUpScheduler {
   }
 
   async processOne(row, now = new Date()) {
+    // Nomor terputus = pasti tidak terkirim. Dicek sebelum menyusun (hemat
+    // panggilan model) dan ditunda, bukan dihentikan: dulu galat kirim 409
+    // mematikan rangkaian permanen sebagai `undeliverable` (audit 3 Des 2026).
+    if (this.deps.notReady) {
+      const notReady = await this.deps.notReady(row.companyId, row.chatId).catch(() => null);
+      if (notReady) {
+        await this.snooze(row, 'wa_not_ready', null, now);
+        return { skipped: 'wa_not_ready' };
+      }
+    }
     const prepared = await this.draft(row, now);
     if (!prepared.ok) {
       return prepared.stopped ? { stopped: prepared.reason } : { skipped: prepared.reason };

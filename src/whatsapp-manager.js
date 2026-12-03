@@ -843,7 +843,10 @@ class WhatsappManager {
         // selalu kosong dan tidak ada yang tahu nomor mana yang menerima.
         await onMessage?.(companyId, message, { connectionId });
       } catch (error) {
-        log?.error({ err: error }, 'Inbound message handling failed');
+        // Tanpa company/chat, log ini tak bisa dikaitkan ke customer yang tidak
+        // dibalas (audit 3 Des 2026).
+        log?.error({ err: error, companyId, connectionId, chatId: message.from, messageType: message.type || null },
+          'Inbound message handling failed');
       }
     });
 

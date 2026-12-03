@@ -108,3 +108,22 @@ test('LlmService memanggil onChainFailure saat semua model gagal', async (t) => 
   assert.equal(failures.length, 1);
   assert.match(failures[0].message, /credits/);
 });
+
+test('saldo tak terbaca 3 kali beruntun dikabari, bukan dianggap aman (audit 3 Des 2026)', async () => {
+  const clock = { t: 9_000_000 };
+  const ch = channel();
+  let ok = false;
+  const m = monitor({
+    balance: () => { if (ok) return { totalCredits: 100, totalUsage: 10 }; throw new Error('HTTP 401'); },
+    channels: [ch], clock,
+  });
+  await m.checkBalance();
+  await m.checkBalance();
+  assert.equal(ch.sent.length, 0, 'dua kegagalan pertama belum alert');
+  const third = await m.checkBalance();
+  assert.equal(third.sent, true);
+  assert.match(ch.sent[0].whatsapp, /tidak terbaca/);
+  assert.match(ch.sent[0].text, /HTTP 401/);
+  ok = true;
+  assert.equal((await m.checkBalance()).low, false, 'terbaca lagi = hitungan kembali nol');
+});

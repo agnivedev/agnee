@@ -50,6 +50,7 @@ const {
 } = require('./cost-alerts.js');
 const { createSilentChatWatch } = require('./silent-chat-watch.js');
 const { createWaErrorRecovery } = require('./wa-error-recovery.js');
+const { runLimited } = require('./concurrency.js');
 const onedrive = require('./onedrive-sync.js');
 const gsheets = require('./gsheets-sync.js');
 const { HUB_REPLY_WORKING_DAYS, addWorkingDays, workingDaysSince } = require('./hub-followup.js');
@@ -1569,6 +1570,7 @@ async function buildApp(overrides = {}) {
    * dobel balas.
    */
   const CATCH_UP_WINDOW_SEC = 60 * 60;
+  const CATCH_UP_CONCURRENCY = 3;
   const caughtUp = new Set();
   async function catchUpMissedReplies(companyId, connectionId, readyAtSec) {
     const client = manager.getClient(connectionId);
@@ -1591,20 +1593,24 @@ async function buildApp(overrides = {}) {
     const candidates = rows.filter((chat) => !chat.isGroup && !chat.archived
       && Number(chat.timestamp) >= since && Number(chat.timestamp) < readyAtSec).slice(0, 40);
     let answered = 0;
-    for (const chat of candidates) {
-      if (manager.getClient(connectionId) !== client) return;
+    // Tiga chat sekaligus, bukan satu-satu: tiap chat menunggu jeda balasan
+    // 5–60 dtk dan panggilan model, jadi dengan 40 kandidat chat terakhir
+    // dulu baru dibalas 20+ menit setelah nomor pulih (audit 4 Des 2026).
+    // Tidak lebih dari tiga: halaman yang baru pulih dan CPU 1 vCPU.
+    await runLimited(candidates, CATCH_UP_CONCURRENCY, async (chat) => {
+      if (manager.getClient(connectionId) !== client) return false;
       await new Promise((resolve) => setTimeout(resolve, 1_000));
       try {
         const { messages = [] } = await getMessagesForUi(client, chat.id, 5);
         const last = messages[messages.length - 1];
-        if (!last || last.fromMe || !last.id || caughtUp.has(last.id)) continue;
-        if (Number(last.timestamp) < since || Number(last.timestamp) >= readyAtSec) continue;
+        if (!last || last.fromMe || !last.id || caughtUp.has(last.id)) return true;
+        if (Number(last.timestamp) < since || Number(last.timestamp) >= readyAtSec) return true;
         // Sebagian pesan tertunda tetap datang lewat event sesaat setelah
         // siap, dan balasannya bisa masih menunggu jeda. Yang sudah dicatat
         // jalur event sejak siap adalah miliknya; dua jalur = dobel balas.
         if (canCall('inboundRecordedAt')) {
           const recordedAt = await database.inboundRecordedAt(companyId, last.id).catch(() => null);
-          if (recordedAt && new Date(recordedAt).getTime() >= (readyAtSec - 5) * 1000) continue;
+          if (recordedAt && new Date(recordedAt).getTime() >= (readyAtSec - 5) * 1000) return true;
         }
         caughtUp.add(last.id);
         await handleInboundMessage(companyId, {
@@ -1621,7 +1627,8 @@ async function buildApp(overrides = {}) {
       } catch (error) {
         app.log.warn({ err: error, companyId, chatId: chat.id }, 'Pesan terlewat tidak bisa dibalas');
       }
-    }
+      return true;
+    });
     app.log.info({ companyId, connectionId, candidates: candidates.length, answered },
       'Pesan yang masuk saat nomor terputus diproses');
   }

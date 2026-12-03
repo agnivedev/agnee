@@ -1290,6 +1290,34 @@ class Database {
     await this.pool.query('UPDATE automation_runs SET results = $2::jsonb WHERE id = $1', [id, JSON.stringify(results)]);
   }
 
+  /** Saklar pagar "chat duluan" (migrasi 116). */
+  async getOutboundRequiresInbound(companyId) {
+    if (!this.enabled) return false;
+    const result = await this.pool.query('SELECT outbound_requires_inbound AS x FROM companies WHERE id = $1', [companyId]);
+    return result.rows[0] ? result.rows[0].x !== false : false;
+  }
+
+  /**
+   * Pernah ada pesan MASUK dari nomor ini (chat @c.us atau @lid yang dipetakan ke nomornya)?
+   * Dasar aturan Hanny 3 Des 2026: Rosa tidak memulai percakapan ke nomor yang belum chat duluan.
+   */
+  async hasInboundFromPhone(companyId, phoneDigits) {
+    if (!this.enabled) return false;
+    const digits = String(phoneDigits || '').replace(/\D/g, '');
+    if (!digits) return false;
+    const result = await this.pool.query(`
+      SELECT EXISTS (
+        SELECT 1 FROM inbound_messages im
+         WHERE im.company_id = $1
+           AND (im.chat_id = $2 || '@c.us'
+                OR im.chat_id IN (
+                  SELECT lid FROM lid_phone_map WHERE company_id = $1 AND regexp_replace(phone, '\\D', '', 'g') = $2
+                  UNION
+                  SELECT lid || '@lid' FROM lid_phone_map WHERE company_id = $1 AND regexp_replace(phone, '\\D', '', 'g') = $2))
+      ) AS x`, [companyId, digits]);
+    return Boolean(result.rows[0]?.x);
+  }
+
   /** Apakah chat ini sudah pernah mengirim pesan sebelum yang baru saja dicatat? */
   async countInboundMessages(companyId, chatId) {
     if (!this.enabled) return 0;
@@ -1507,7 +1535,7 @@ class Database {
              ai_message_limit AS "aiMessageLimit", ai_message_count AS "aiMessageCount",
              ai_count_reset_at AS "aiCountResetAt", max_users AS "maxUsers",
              max_playbooks AS "maxPlaybooks", max_whatsapp AS "maxWhatsapp", name, slug, timezone,
-             rotation_enabled AS "rotationEnabled", ai_identity AS "aiIdentity",
+             rotation_enabled AS "rotationEnabled", outbound_requires_inbound AS "outboundRequiresInbound", ai_identity AS "aiIdentity",
              reply_delay_enabled AS "replyDelayEnabled",
              reply_delay_min_seconds AS "replyDelayMinSeconds",
              reply_delay_max_seconds AS "replyDelayMaxSeconds",
@@ -2455,7 +2483,7 @@ class Database {
     return result.rows[0]?.numbers || [];
   }
 
-  async updateCompanyConfig({ plan, planStatus, knowledgeClient, aiMessageLimit, maxUsers, maxPlaybooks, maxWhatsapp, paymentMethod, paymentLink, bankName, bankAccount, bankHolder, paymentNotes, paymentProofCheck, aiReadMedia, aiEscalation, whatsappProvider, rotationEnabled, replyDelayEnabled, replyDelayMinSeconds, replyDelayMaxSeconds }, companyId) {
+  async updateCompanyConfig({ plan, planStatus, knowledgeClient, aiMessageLimit, maxUsers, maxPlaybooks, maxWhatsapp, paymentMethod, paymentLink, bankName, bankAccount, bankHolder, paymentNotes, paymentProofCheck, aiReadMedia, aiEscalation, whatsappProvider, rotationEnabled, outboundRequiresInbound, replyDelayEnabled, replyDelayMinSeconds, replyDelayMaxSeconds }, companyId) {
     if (!this.enabled) return null;
     const fields = [];
     const values = [];
@@ -2478,6 +2506,7 @@ class Database {
     if (paymentProofCheck !== undefined) { fields.push(`payment_proof_check = $${i++}`); values.push(Boolean(paymentProofCheck)); }
     if (whatsappProvider !== undefined) { fields.push(`whatsapp_provider = $${i++}`); values.push(whatsappProvider); }
     if (rotationEnabled !== undefined) { fields.push(`rotation_enabled = $${i++}`); values.push(rotationEnabled); }
+    if (outboundRequiresInbound !== undefined) { fields.push(`outbound_requires_inbound = $${i++}`); values.push(Boolean(outboundRequiresInbound)); }
     if (replyDelayEnabled !== undefined) { fields.push(`reply_delay_enabled = $${i++}`); values.push(replyDelayEnabled); }
     if (replyDelayMinSeconds !== undefined) { fields.push(`reply_delay_min_seconds = $${i++}`); values.push(replyDelayMinSeconds); }
     if (replyDelayMaxSeconds !== undefined) { fields.push(`reply_delay_max_seconds = $${i++}`); values.push(replyDelayMaxSeconds); }

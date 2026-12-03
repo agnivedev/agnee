@@ -1166,6 +1166,7 @@ async function buildApp(overrides = {}) {
         timestamp: message.timestamp || Math.floor(Date.now() / 1000),
       }).catch((error) => app.log.warn({ err: error }, 'Could not record inbound message'));
     }
+    void notifyMemberChatStarted(companyId, message.from, message.body);
     // Nama tampilan customer. Grup dilewati: nama grup bukan nama orang, dan
     // Lead List memperlakukan grup sebagai barisnya sendiri tanpa nomor.
     const senderName = meta.senderName || message._data?.notifyName || null;
@@ -2403,7 +2404,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         lang: prefill?.lang || memberWaFunnel.detectLanguage(text), broker: prefill?.broker || null,
         prefill: Boolean(prefill), prefillBrokerText: prefill?.brokerText || null,
       });
-      isFirstMessage = created;
+      // Hook notifyMemberChatStarted bisa membuat baris lebih dulu; "pesan pertama" = baru satu pesan masuk tercatat.
+      isFirstMessage = created || (await database.countInboundMessages(companyId, chatId).catch(() => 2)) <= 1;
       const changes = { lastInboundAt: new Date() };
       if (prefill && !created) {
         changes.prefill = true;
@@ -5166,6 +5168,78 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     return Boolean(x && y) && (x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `));
   }
 
+  // Aturan Hanny 3 Des 2026: pesan proaktif tidak boleh memulai chat ke nomor yang belum chat duluan
+  // (nomor WhatsApp mudah diblokir). Berlaku untuk semua company; saklar di Pengaturan > WhatsApp.
+  const funnelCompanyIds = new Map(); // MEMBER_FUNNEL_COMPANY (slug/id) -> id company
+  async function memberFunnelApplies(companyId) {
+    const cfg = memberWaFunnel.readConfig();
+    if (!cfg.enabled || !cfg.company) return false;
+    if (cfg.company === companyId) return true;
+    let id = funnelCompanyIds.get(cfg.company);
+    if (id === undefined) {
+      id = /^[0-9a-f-]{36}$/i.test(cfg.company)
+        ? cfg.company
+        : await database.resolveCompanyId(cfg.company).catch(() => null);
+      if (id) funnelCompanyIds.set(cfg.company, id);
+    }
+    return id === companyId;
+  }
+
+  // Saklar per company (Pengaturan > WhatsApp, migrasi 116), di-cache sebentar; PATCH mengosongkan cache-nya.
+  const outboundGateCache = new Map(); // companyId -> { value, at }
+  async function outboundRequiresInbound(companyId) {
+    if (typeof database.getOutboundRequiresInbound !== 'function') return false;
+    const hit = outboundGateCache.get(companyId);
+    if (hit && Date.now() - hit.at < 60_000) return hit.value;
+    const value = await database.getOutboundRequiresInbound(companyId);
+    outboundGateCache.set(companyId, { value, at: Date.now() });
+    return value;
+  }
+
+  /** true = JANGAN kirim: saklar company menyala dan nomor ini belum pernah mengirim pesan masuk. Gagal baca = tahan. */
+  async function proactiveSendBlocked(companyId, chatId) {
+    if (!database.enabled || !database.connected) return false;
+    try {
+      if (!(await outboundRequiresInbound(companyId))) return false;
+      if ((await database.countInboundMessages(companyId, chatId)) > 0) return false;
+      let phone = memberFunnel.phoneOf(chatId);
+      if (!phone && String(chatId).endsWith('@lid')) phone = String(await database.phoneForLid(companyId, chatId) || '').replace(/\D/g, '');
+      return !(phone && await database.hasInboundFromPhone(companyId, phone));
+    } catch (error) {
+      app.log.warn({ err: error, companyId }, 'Cek riwayat pesan masuk gagal; pesan proaktif ditahan');
+      return true;
+    }
+  }
+
+  /**
+   * Begitu pesan masuk pertama dari sebuah nomor tercatat, kabari WordPress (event chat_started) tanpa
+   * menunggu AI: dulu event ini hanya keluar dari jalur balasan AI, jadi AI mati/ditahan = pagar WP menahan semua WA.
+   * Penanda chatStartedSentAt dipasang sebelum kirim dan dilepas bila WP tak menjawab ok; jalur AI memakai penanda yang sama.
+   */
+  async function notifyMemberChatStarted(companyId, chatId, text) {
+    try {
+      if (!database.pool || String(chatId).endsWith('@g.us')) return;
+      if (!(await memberFunnelApplies(companyId))) return;
+      const cfg = memberWaFunnel.readConfig();
+      let phone = memberFunnel.phoneOf(chatId);
+      if (!phone && String(chatId).endsWith('@lid')) phone = memberFunnel.phoneOf(`${String(await database.phoneForLid(companyId, chatId) || '').replace(/\D/g, '')}@c.us`);
+      if (!phone) return; // @lid belum terpetakan: dicoba lagi di pesan berikutnya
+      const store = memberWaFunnelStore.createStore(database.pool);
+      const prefill = memberWaFunnel.detectPrefill(text);
+      const { row } = await store.ensure(companyId, chatId, {
+        lang: prefill?.lang || memberWaFunnel.detectLanguage(text), broker: prefill?.broker || null,
+        prefill: Boolean(prefill), prefillBrokerText: prefill?.brokerText || null,
+      });
+      await store.patch(companyId, chatId, { lastInboundAt: new Date() });
+      if (row.chatStartedSentAt) return;
+      await store.patch(companyId, chatId, { chatStartedSentAt: new Date() });
+      const ok = await memberWaFunnel.sendEvent(cfg, { type: 'chat_started', phone, chatId, data: { prefill: Boolean(row.prefill), lang: row.lang || undefined } });
+      if (!ok) await store.patch(companyId, chatId, { chatStartedSentAt: null });
+    } catch (error) {
+      app.log.warn({ err: error, companyId }, 'Event chat_started gagal dikirim');
+    }
+  }
+
   /** Satu pintu kirim untuk pesan otomatis lead (sambutan dan konfirmasi). */
   async function sendLeadMessage(companyId, chatId, text) {
     if (config.demoMode) {
@@ -5309,6 +5383,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       app.log.warn('Lead webhook: hourly cap reached');
       return reply.code(429).send({ error: 'Too many leads this hour' });
     }
+
+    // Lead dari form belum chat duluan: cukup email, jangan WA (aturan Hanny 3 Des 2026).
+    if (await proactiveSendBlocked(companyId, chatId)) return finish({ ok: true, welcomed: false, reason: 'no_inbound' });
 
     let stepClaimed = false;
     try {
@@ -5515,6 +5592,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       }
       if (isOptedOut(optOuts, chatId)) return skipped('opted_out');
     }
+    if (await proactiveSendBlocked(companyId, chatId)) return skipped('no_inbound');
     // Dari sini sampai kirim tanpa await: jeda per chat dan kuota dicek lalu langsung dipesan,
     // supaya kiriman serentak tidak lolos bersama.
     const now = Date.now();
@@ -6875,6 +6953,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       aiReadMedia: { type: 'boolean' },
       aiEscalation: { type: 'boolean' },
       rotationEnabled: { type: 'boolean' },
+      outboundRequiresInbound: { type: 'boolean' },
       replyDelayEnabled: { type: 'boolean' },
       replyDelayMinSeconds: { type: 'integer', minimum: 0, maximum: 120 },
       replyDelayMaxSeconds: { type: 'integer', minimum: 1, maximum: 300 },
@@ -6903,6 +6982,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       }
     }
     const hasil = await database.updateCompanyConfig(request.body, request.agneeSession.companyId);
+    if (request.body.outboundRequiresInbound !== undefined) outboundGateCache.delete(request.agneeSession.companyId);
     // Hanya NAMA kolom yang dicatat, bukan isinya: nomor rekening dan link
     // pembayaran tidak boleh mengendap di jejak audit yang dibaca lewat API.
     // Yang perlu ditelusuri adalah "siapa mengubah rekening, kapan" — bukan
@@ -16056,6 +16136,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     },
     optedOut: async (companyId, chatId) => isOptedOut(await database.listBroadcastOptOuts(companyId), chatId),
     isHumanHandled: async (companyId, chatId) => (await getRouting(chatId, companyId).catch(() => null))?.mode === 'human',
+    requireInbound: (companyId) => outboundRequiresInbound(companyId),
     sendMessage: async (companyId, chatId, text) => {
       const sent = await sendOutbound(companyId, chatId, text);
       await database.recordOutboundReply({

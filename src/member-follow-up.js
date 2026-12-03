@@ -204,6 +204,8 @@ function createRunner(deps, { intervalMs = 10 * 60 * 1000, maxPerTick = 10 } = {
         if (out.sent >= maxPerTick) break;
         const d = decide(row, now);
         if (!d.send) { out.skipped += 1; continue; }
+        // Pagar "chat duluan" (Pengaturan > WhatsApp): tanpa pesan masuk tercatat, tidak ada tindak lanjut.
+        if (!row.lastInboundAt && await deps.requireInbound?.(companyId).catch(() => true)) { out.skipped += 1; continue; }
         if (await deps.optedOut(companyId, row.chatId).catch(() => true)) { out.skipped += 1; continue; }
         if (await deps.isHumanHandled(companyId, row.chatId).catch(() => true)) { out.skipped += 1; continue; }
         const text = messageFor(row, d.stageKey, d.attempt);

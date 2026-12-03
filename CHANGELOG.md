@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- **Pagar "chat duluan": pesan otomatis tidak memulai chat ke nomor yang belum pernah menulis (semua company).**
+  Aturan Hanny 3 Des 2026, supaya nomor WhatsApp tidak mudah diblokir. Sambutan lead dari form, notifikasi/sambutan
+  member dari WordPress (`/webhook/event`), dan tindak lanjut funnel member ditahan (`reason: 'no_inbound'`) bila
+  nomor itu belum pernah mengirim pesan masuk (dicek lewat chat `@c.us` dan `@lid` yang dipetakan ke nomornya).
+  Saklar per company di Pengaturan > WhatsApp ("Hanya hubungi nomor yang sudah chat duluan"), bawaan NYALA
+  (migrasi 116 `outbound_requires_inbound`); gagal baca riwayat = tahan. Broadcast tidak terpengaruh.
+- **Event `chat_started` ke WordPress Bull Babe dikirim begitu pesan masuk pertama tercatat**, tanpa menunggu AI.
+  Dulu hanya keluar dari jalur balasan AI, jadi AI mati/ditahan atau saldo habis = pagar WP (bullbabe PR #104)
+  menahan semua WA. Penanda `chat_started_sent_at` yang sama dipakai kedua jalur (sekali per chat).
+  Tes: `test/outbound-requires-inbound.test.js`.
+
 - **Sesi login WhatsApp tidak lagi dibuang karena server sesak.** Sebelumnya tiap nomor berstatus `error` yang dibuka
   ulang lewat dialog QR langsung dipindahkan ke folder `-stale-`, walau errornya hanya Chromium kehabisan CPU/RAM
   ("Page crashed!", "auth timeout", timeout WS endpoint). 3 Des 2026 sesi XL Bull Babe terbuang 6 kali dan Citilux

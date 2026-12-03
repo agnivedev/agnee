@@ -38,6 +38,7 @@ export function WhatsappNumbersSection() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [rotasi, setRotasi] = useState(true);
+  const [chatDuluan, setChatDuluan] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -47,8 +48,9 @@ export function WhatsappNumbersSection() {
       setNumbers(null);
     }
     try {
-      const config = await api<{ rotationEnabled?: boolean }>('/v1/admin/company');
+      const config = await api<{ rotationEnabled?: boolean; outboundRequiresInbound?: boolean }>('/v1/admin/company');
       setRotasi(config?.rotationEnabled !== false);
+      setChatDuluan(config?.outboundRequiresInbound !== false);
     } catch {
       // Saklarnya tetap tampil menyala: itu perilaku bawaannya, dan gagal
       // membaca setelan bukan alasan menampilkan keadaan yang salah.
@@ -62,6 +64,17 @@ export function WhatsappNumbersSection() {
       await api('/v1/admin/company', { method: 'PATCH', body: { rotationEnabled: aktif } });
     } catch (error) {
       setRotasi(!aktif);
+      setStatus(messageFromError(error, ''));
+    }
+  }
+
+  async function ubahChatDuluan(aktif: boolean) {
+    setChatDuluan(aktif);
+    setStatus('');
+    try {
+      await api('/v1/admin/company', { method: 'PATCH', body: { outboundRequiresInbound: aktif } });
+    } catch (error) {
+      setChatDuluan(!aktif);
       setStatus(messageFromError(error, ''));
     }
   }
@@ -135,7 +148,18 @@ export function WhatsappNumbersSection() {
         />
         <span>{t('wa.rotationEnable')}</span>
       </label>
-      <p className="mt-0 mb-4 text-[11px] text-muted">{t('wa.rotationHint')}</p>
+      <p className="mt-0 mb-3 text-[11px] text-muted">{t('wa.rotationHint')}</p>
+
+      <label className="mb-1.5 flex items-center gap-2.5 text-[13px] font-semibold">
+        <input
+          type="checkbox"
+          checked={chatDuluan}
+          onChange={(event) => void ubahChatDuluan(event.target.checked)}
+          className="size-4 accent-green"
+        />
+        <span>{t('wa.inboundFirstEnable')}</span>
+      </label>
+      <p className="mt-0 mb-4 text-[11px] text-muted">{t('wa.inboundFirstHint')}</p>
 
       <div className="grid gap-2">
         {numbers.map((number) => (

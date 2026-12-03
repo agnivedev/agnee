@@ -6,7 +6,7 @@
 
 const { test, mock } = require('node:test');
 const assert = require('node:assert');
-const { WhatsappManager } = require('../src/whatsapp-manager.js');
+const { WhatsappManager, pairingBusyBody } = require('../src/whatsapp-manager.js');
 
 const silentLog = { info() {}, warn() {}, error() {}, debug() {} };
 
@@ -58,6 +58,30 @@ test('pairing kedua ditolak selama pairing pertama masih menunggu QR', async () 
     // Selesai pairing (atau dimatikan) membebaskan slot.
     await manager.stopClient('rosa');
     assert.equal(manager.otherPairingInProgress('xl'), null);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('pemegang slot pairing: company dan perkiraan waktu tunggu', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
+  try {
+    const { manager } = fakeManager();
+    assert.equal(manager.pairingSlotHolder('xl'), null);
+    manager.markPairingStart('rosa');
+    await manager.startFor('rosa', { companyId: 'bb', clientId: 'agnee-rosa', sessionPath: '/tmp/wa' }, { log: silentLog });
+
+    const fresh = manager.pairingSlotHolder('xl');
+    assert.equal(fresh.connectionId, 'rosa');
+    assert.equal(fresh.companyId, 'bb');
+    assert.equal(fresh.waitMs, 5 * 60_000, 'QR 4 menit + 1 menit start');
+
+    mock.timers.setTime(1_000_000 + 2 * 60_000);
+    assert.equal(manager.pairingSlotHolder('xl').waitMs, 3 * 60_000);
+
+    // Sudah lewat perkiraan tapi slot belum lepas: tetap minta tunggu sebentar, bukan 0 atau negatif.
+    mock.timers.setTime(1_000_000 + 6 * 60_000);
+    assert.equal(manager.pairingSlotHolder('xl').waitMs, 15_000);
   } finally {
     mock.timers.reset();
   }
@@ -168,4 +192,21 @@ test('client pengganti (restartOnce) mendapat timer QR sendiri', async () => {
   } finally {
     mock.timers.reset();
   }
+});
+
+test('jawaban antre: nomor company sendiri disebut, nomor company lain tidak', () => {
+  const own = pairingBusyBody({ connectionId: 'rosa', companyId: 'bb', waitMs: 150_000 }, 'bb');
+  assert.equal(own.busy, true);
+  assert.equal(own.holderConnectionId, 'rosa');
+  assert.equal(own.retryAfterSec, 150);
+  assert.match(own.error, /akun Anda/);
+  assert.match(own.error, /3 menit/);
+
+  const other = pairingBusyBody({ connectionId: 'tm-utama', companyId: 'tm', waitMs: 40_000 }, 'bb');
+  assert.equal(other.holderConnectionId, null, 'id nomor company lain tidak boleh keluar');
+  assert.doesNotMatch(JSON.stringify(other), /tm-utama|"tm"/);
+  assert.match(other.error, /1 menit/);
+
+  // companyId pemegang tak diketahui: perlakukan sebagai company lain.
+  assert.equal(pairingBusyBody({ connectionId: 'x', companyId: null, waitMs: 60_000 }, null).holderConnectionId, null);
 });

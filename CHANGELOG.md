@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+- **Dialog QR: "Menunggu giliran" menggantikan pesan error saat nomor lain sedang pairing.** Server tetap menyiapkan
+  satu QR sekaligus (RAM), tapi dialog tidak lagi berhenti dengan teks error. Ia menampilkan antrean dengan
+  perkiraan waktu (hitung mundur), mencoba lagi otomatis tiap 15 detik, dan langsung menampilkan QR begitu giliran
+  lepas; tombol "Coba sekarang" tetap ada. Bila yang memegang giliran adalah nomor lain di akun yang sama, dialog
+  menyebut nomor itu dan memberi tombol "Scan <nomor> dulu". Nomor company lain tidak pernah disebut: jawaban 409
+  `qr-refresh` hanya memuat `holderConnectionId` untuk company sendiri (`pairingBusyBody`, `pairingSlotHolder` di
+  `src/whatsapp-manager.js`), plus `retryAfterSec`.
+
 - **Model `google/gemini-2.5-flash` dihapus OpenRouter (3 Des 2026).** Semua balasan AI company yang rantainya hanya
   model itu (Bull Babe/Rosa, agnive-hanny, Trader's Mastermind, Citilux, AL Gold) gagal "no provider serves this
   model", begitu juga ringkasan chat (502) dan baca foto (`describeImage`) di SEMUA company karena default-nya

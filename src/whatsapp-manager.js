@@ -262,6 +262,26 @@ class WhatsappManager {
     return null;
   }
 
+  /**
+   * Siapa yang memegang slot pairing dan kira-kira kapan lepas, untuk pesan
+   * "menunggu giliran" di dialog. companyId dikembalikan supaya pemanggil bisa
+   * memutuskan sendiri: nomor company lain tidak boleh disebut ke pelanggan.
+   * Slot lepas saat pemegangnya tersambung, atau saat QR-nya tidak di-scan
+   * (QR_IDLE_MS sejak QR pertama, ditambah ±1 menit Chromium menyala).
+   */
+  pairingSlotHolder(connectionId) {
+    const holderId = this.otherPairingInProgress(connectionId);
+    if (!holderId) return null;
+    const entry = this._entries.get(holderId);
+    const elapsed = Date.now() - entry.pairingStartedAt;
+    const releaseAt = Math.min(PAIRING_SLOT_MAX_MS, QR_IDLE_MS + 60_000);
+    return {
+      connectionId: holderId,
+      companyId: entry.companyId || null,
+      waitMs: Math.max(15_000, releaseAt - elapsed),
+    };
+  }
+
   _clearQrIdle(entry) {
     clearTimeout(entry.qrIdleTimer);
     entry.qrIdleTimer = null;
@@ -1147,4 +1167,23 @@ class WhatsappManager {
   }
 }
 
-module.exports = { WhatsappManager, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };
+/**
+ * Jawaban 409 saat slot pairing dipegang nomor lain. Ini antrean, bukan
+ * kegagalan: dialog menunggu lalu mencoba lagi sendiri. Nomor pemegang giliran
+ * hanya disebut bila milik company yang sama; nomor company lain tidak boleh
+ * terlihat oleh pelanggan.
+ */
+function pairingBusyBody(holder, companyId) {
+  const sameCompany = Boolean(holder.companyId) && holder.companyId === companyId;
+  const minutes = Math.max(1, Math.ceil(holder.waitMs / 60_000));
+  return {
+    error: sameCompany
+      ? `Nomor lain di akun Anda sedang menunggu scan QR. Selesaikan scan nomor itu, atau tunggu sekitar ${minutes} menit; QR nomor ini dibuat otomatis setelahnya.`
+      : `Server sedang menyiapkan QR untuk pengguna lain. QR nomor ini dibuat otomatis dalam sekitar ${minutes} menit.`,
+    busy: true,
+    retryAfterSec: Math.ceil(holder.waitMs / 1000),
+    holderConnectionId: sameCompany ? holder.connectionId : null,
+  };
+}
+
+module.exports = { WhatsappManager, pairingBusyBody, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };

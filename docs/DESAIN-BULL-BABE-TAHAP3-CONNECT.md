@@ -175,3 +175,25 @@ WordPress (worktree baru `~/Code/bullbabe/.claude/worktrees/agnee-connect-tahap3
 - Kontrak respons: sukses `{ok:true, status: preview|submitted|already_submitted, proposal_token?, expires_at?, needs_email_confirm, summary{broker,identity,number}, account_ref?, replayed?}`; gagal `{ok:false, error}` dengan kode: `unauthorized`/`stale` (401), `not_enabled`/`broker_not_enabled` (403), `member_not_found` (404), `member_ambiguous`/`duplicate_other`/`in_progress` (409), `rate_limited`/`add_wait` (429), `invalid_body`/`bad_token`/`broker_unknown`/`limit`/`need_email`/`bad_email`/`email_is_number`/`need_number`/`bad_number`/`number_is_email` (400).
 
 Belum dilakukan: tidak ada panggilan ke sistem member sungguhan, tidak ada commit/push/merge/deploy. Opsi WP yang perlu diisi saat kanari: `bb_agnee_connect_secret`, `bb_agnee_connect_enabled`=`1`, `bb_agnee_connect_scope` (bawaan `demo`).
+
+## 12. Rencana uji dan aktivasi sisi WordPress (urutan keputusan Hanny, 28 Nov 2026)
+
+Urutan: (1) Agnee tahap 3 deploy, fitur mati (sudah di main). (2) Uji dengan data uji. (3) Plugin WP `bb/v1/agnee/connect` ke produksi. (4) Env `MEMBER_CONNECT_*` diisi paling akhir. Tiap langkah 3 dan 4 butuh izin terpisah dari Hanny; sampai itu tidak ada merge/push ke main bullbabe dan env tidak disentuh.
+
+Siap sekarang (lokal, tanpa efek): worktree `~/Code/bullbabe/.claude/worktrees/agnee-connect-tahap3`, branch `claude/agnee-connect-tahap3`, satu commit lokal, tes `test-agnee-connect.php` (61 cek) dan `test-account-guard.php` lulus. Berkas tes baru perlu `git add -f`.
+
+Uji sebelum produksi (semua tanpa data member asli):
+1. Ulang tes PHP penuh terhadap origin/main terbaru bullbabe (rebase dulu; main bergerak, mis. PR CAPI) dan bandingkan dengan baseline.
+2. Dari sisi Agnee: simulasi `/v1/coach/simulate` dengan WP palsu (stub) untuk skenario bagian 7 (salah email, nomor di kolom email, duplikat, batas, WP mati). Butuh saldo OpenRouter; cek dulu.
+3. Staging WP bila ada. Bila tidak ada, langsung kanari produksi tahap A di bawah, yang aman karena mati bawaan dan cakupan demo.
+
+Aktivasi bertahap (tiap langkah dapat dibatalkan lewat satu opsi):
+1. Merge plugin ke main bullbabe (men-deploy situs live; `DB_VER` 10 membuat tabel `bb_agnee_connect_log` lewat dbDelta saat plugin dimuat; verifikasi tabel ada, tanpa error di log PHP). Saklar `bb_agnee_connect_enabled` masih kosong: endpoint menjawab 404 (tanpa secret) atau 403 `not_enabled`.
+2. Regresi "Add account": tambah satu akun lewat app memakai akun uji; pastikan baris pending, email konfirmasi, event, dan pengecekan broker-bot sama seperti sebelum deploy (jalur app kini memakai `add_guard`/`add_commit`).
+3. Buat akun member uji (user meta `bb_demo=1`, nomor WA uji milik tim), isi `bb_agnee_connect_secret` (acak 32+ byte, simpan di tempat yang sama dengan secret lain; jangan di chat), `bb_agnee_connect_enabled=1`, scope tetap `demo`.
+4. Uji dari luar dengan permintaan bertanda tangan ke akun uji: preview (tidak menulis), submit (satu baris pending `bb_demo`), ulang key sama (replayed), data salah, duplikat. Periksa `bb_agnee_connect_log`: tanpa email/nomor penuh.
+5. Agnee: isi di `.env` server `MEMBER_CONNECT_ENABLED=1`, `MEMBER_CONNECT_URL`, `MEMBER_CONNECT_SECRET` (sama dengan opsi WP), `MEMBER_CONNECT_COMPANY`; recreate app (turun ~2 menit; cek tidak ada deploy lain dan `df -h /`). Uji chat lewat WhatsApp dari nomor uji milik tim dengan akun uji `bb_demo`: preview, balas YA, submit; periksa `member_connect_requests` dan `bb_agnee_connect_log`.
+6. Kanari member sungguhan: ubah scope ke `allowlist` dengan 2-3 user id, didampingi staf, 48 jam. Lalu `all`.
+7. Pembatalan kapan saja: `bb_agnee_connect_enabled` kosong (WP berhenti menulis seketika) dan/atau kosongkan `MEMBER_CONNECT_ENABLED` di Agnee.
+
+Yang harus dipastikan Hanny: nomor WA dan akun member uji, nilai allowlist, jam kanari, dan izin terpisah untuk langkah 1 dan 5.

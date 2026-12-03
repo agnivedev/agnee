@@ -242,4 +242,23 @@ Jawaban: "Bisa. Saya teruskan percakapan ini ke tim supaya mereka bisa lanjut da
   }
 }
 
+// Pack dibaca dari disk (readFileSync) dan dulu dibuat ulang di TIAP pesan
+// masuk: beberapa file per pesan memblokir event loop dan satu baris log
+// "Knowledge base loaded" per pesan. Isinya hanya berubah saat deploy atau
+// file pack disalin manual, jadi disimpan 5 menit per pack (audit 4 Des 2026).
+const CACHE_TTL_MS = 5 * 60_000;
+const cache = new Map(); // clientId -> { kb, at }
+
+/** KnowledgeBase yang sudah dimuat, dipakai bersama selama CACHE_TTL_MS. */
+KnowledgeBase.cached = async function cached(clientId, { now = Date.now(), ttlMs = CACHE_TTL_MS } = {}) {
+  const key = clientId || 'agnee';
+  const hit = cache.get(key);
+  if (hit && now - hit.at < ttlMs) return hit.kb;
+  const kb = new KnowledgeBase({ clientId: key });
+  await kb.load();
+  cache.set(key, { kb, at: now });
+  return kb;
+};
+KnowledgeBase.clearCache = () => cache.clear();
+
 module.exports = KnowledgeBase;

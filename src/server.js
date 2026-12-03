@@ -585,7 +585,7 @@ async function buildApp(overrides = {}) {
     return co?.knowledgeClient || NEUTRAL_KNOWLEDGE_CLIENT;
   }
   async function getKnowledgeBase(companyId) {
-    return new KnowledgeBase({ clientId: await knowledgeClientOf(companyId) });
+    return KnowledgeBase.cached(await knowledgeClientOf(companyId));
   }
   // Pemantau biaya dibuat jauh di bawah; galat kredit dari model dilaporkan lewat referensi ini.
   let costAlertMonitorRef = null;

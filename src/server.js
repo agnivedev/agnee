@@ -40,6 +40,7 @@ const {
 const staffContext = require('./staff-context.js');
 const { isSilentReply } = require('./silent-reply.js');
 const chatRecall = require('./chat-recall.js');
+const replySuggestions = require('./reply-suggestions.js');
 const { FollowUpScheduler, withManualGap } = require('./follow-up.js');
 const followUpStages = require('./follow-up-stage.js');
 const followUpPlan = require('./follow-up-plan.js');
@@ -3596,7 +3597,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       try {
         const dbTurns = chatRecall.dropCurrent(chatRecall.withMedia(await database.fullConversation(companyId, message.from, 150), mediaMarker), message.body);
         if (!conversationHistory.length && dbTurns.length) {
-          conversationHistory = x(dbTurns);
+          conversationHistory = chatRecall.historyFromTurns(dbTurns);
           riwayatSumber = 'db';
         }
         const blok = chatRecall.buildMemoryBlock(dbTurns, { skipLast: conversationHistory.length });
@@ -6255,9 +6256,13 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
   //               menolak pencatatannya hanya bikin badge unread bohong:
   //               server tetap menganggapnya belum dibaca padahal agent sudah
   //               membacanya, dan badge-nya muncul lagi setiap reload.
+  //   reply-suggestions — saran "/" hanya dibaca staf, tidak ada yang dikirim.
+  //               Mengirimnya tetap lewat /v1/messages/send yang meminta
+  //               ambil alih lebih dulu.
   const CLAIM_EXEMPT_ROUTES = new Set([
     '/v1/chats/:chatId/routing',
     '/v1/chats/:chatId/mark-read',
+    '/v1/chats/:chatId/reply-suggestions',
   ]);
 
   app.addHook('preHandler', async (request, reply) => {
@@ -8997,6 +9002,101 @@ Aturan:
       proposals: rows
         .filter((p) => p.status === 'suggested' || isSupervisor(session) || p.proposedBy === session.userId)
         .map((p) => knowledgeView(p, session)),
+    };
+  });
+
+  // ── Saran balasan "/" di inbox ────────────────────────────────────────────
+  //
+  // Staf mengetik "/" di kotak balasan: tiga saran, tidak ada yang dikirim.
+  // Saran utama memakai jalur balasan otomatis (konteks, alat baca, kontrak
+  // keluaran, penjaga harga dan "tidak yakin"); alat yang berefek samping
+  // (tanya departemen, pesanan, kurir, serah chat, funnel) tidak ikut, karena
+  // staf belum tentu memakai saran ini. Semua anggota tim boleh memakai.
+  const suggestUsage = new Map();
+  const SUGGEST_MAX_PER_HOUR = 300;
+  function suggestRateLimited(companyId) {
+    const now = Date.now();
+    const entry = suggestUsage.get(companyId) || { count: 0, resetAt: now + COACH_WINDOW_MS };
+    if (now > entry.resetAt) { entry.count = 0; entry.resetAt = now + COACH_WINDOW_MS; }
+    entry.count += 1;
+    suggestUsage.set(companyId, entry);
+    return entry.count > SUGGEST_MAX_PER_HOUR;
+  }
+
+  app.post('/v1/chats/:chatId/reply-suggestions', {
+    schema: { params: { type: 'object', required: ['chatId'], properties: { chatId: { type: 'string', minLength: 1, maxLength: 128 } } } },
+  }, async (request, reply) => {
+    if (!requireCoachDb(reply)) return;
+    const companyId = request.agneeSession.companyId;
+    const { chatId } = request.params;
+    if (chatId.endsWith('@g.us')) return reply.code(400).send({ error: 'Saran balasan hanya untuk chat pribadi.', reasonKey: 'suggest.group' });
+    const companyAi = await getCompanyAi(companyId);
+    if (!companyAi.enabled) return aiUnavailable(reply, companyAi);
+    if (suggestRateLimited(companyId)) {
+      return reply.code(429).send({ error: 'Terlalu banyak permintaan saran. Coba lagi beberapa menit.', reasonKey: 'suggest.rateLimited' });
+    }
+
+    const turns = canCall('fullConversation')
+      ? chatRecall.withMedia(await database.fullConversation(companyId, chatId, 150).catch(() => []), mediaMarker)
+      : [];
+    const anchor = replySuggestions.anchorFromTurns(turns);
+    if (!anchor) return reply.code(409).send({ error: 'Belum ada pesan customer untuk dijawab.', reasonKey: 'suggest.noCustomer' });
+
+    const customerText = await mapsLink.readCustomerText({ type: 'chat', body: anchor.customerText }).catch(() => anchor.customerText);
+    const agentMode = await resolveAgentMode(companyId, chatId, null).catch(() => 'standard');
+    const ctx = await buildReplyContext({
+      companyId, text: customerText, chatId, agentMode,
+      funnelInbound: 'dry', funnelTranscript: replySuggestions.toTranscript(anchor.before),
+    });
+    const history = chatRecall.historyFromTurns(anchor.before);
+    const memory = chatRecall.buildMemoryBlock(anchor.before, { skipLast: history.length });
+    ctx.systemPrompt = [staffContext.withStaffContext(ctx.systemPrompt, history), memory, replySuggestions.afterNote(anchor.after)]
+      .filter(Boolean).join('\n\n');
+    const tools = (ctx.tools || []).filter((tool) => !SIDE_EFFECT_TOOL.test(tool?.name || ''));
+
+    const { result, enforced: enforcedByEscalation } = await generateWithEscalation({
+      customerText, ctx, companyId, history,
+      escalationChain: config.aiEscalationChain,
+      genContext: {
+        systemPrompt: ctx.systemPrompt,
+        relevantFaqs: ctx.relevantFaqs,
+        leadState: ctx.leadState,
+        history,
+        historyLimit: chatRecall.HISTORY_LIMIT,
+        companyId,
+        purpose: 'reply_suggest',
+        modelChain: companyAi.modelChain,
+        tools,
+      },
+    }).catch(() => ({ result: null, enforced: null }));
+    const raw = result?.text ? staffContext.stripStaffLabel(result.text) : '';
+    if (!raw) return reply.code(502).send({ error: 'AI belum bisa membuat saran. Coba lagi.', reasonKey: 'suggest.failed' });
+    if (isSilentReply(raw)) return { suggestions: [], silent: true, customerMessage: anchor.customerText.slice(0, 300) };
+
+    const enforced = enforcedByEscalation || await enforceReplyContract(llmService, {
+      text: raw,
+      systemPrompt: ctx.systemPrompt,
+      userMessage: customerText,
+      history,
+      priceSource: priceSourceOf(ctx, { userMessage: customerText, history }),
+      stockItems: ctx.stockItems,
+      expectations: replyExpectationsOf(ctx),
+    });
+    const guarded = await guardUncertainty({
+      ctx, companyId, customerText, history, rawText: raw, enforced, dryRun: true,
+    });
+    const primary = guarded.text ? limitLinks(guarded.text).text : '';
+    if (!primary) return reply.code(502).send({ error: 'Saran AI dibuang karena melanggar aturan balasan. Coba lagi.', reasonKey: 'suggest.failed' });
+
+    const rewritten = await llmService.generateReply(replySuggestions.variantPrompt(primary, anchor.customerText), {
+      systemPrompt: replySuggestions.VARIANT_SYSTEM, companyId, purpose: 'reply_suggest', modelChain: companyAi.modelChain,
+    }).catch(() => null);
+    const variants = replySuggestions.parseVariants(rewritten?.text)
+      .map((v) => ({ ...v, text: limitLinks(staffContext.stripStaffLabel(v.text)).text }));
+
+    return {
+      suggestions: replySuggestions.pickSuggestions(primary, variants),
+      customerMessage: anchor.customerText.slice(0, 300),
     };
   });
 

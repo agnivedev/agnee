@@ -27,6 +27,21 @@
     dialog menampilkan "QR kedaluwarsa" dan berhenti polling sampai tombol ⟳ ditekan.
   - Dialog tidak lagi menulis "WhatsApp sudah terhubung, memulihkan" untuk nomor yang belum pernah tersambung.
 
+- **Saran balasan AI di inbox: ketik `/` di kotak balasan kosong.** Tiga saran muncul di atas kotak
+  (Rekomendasi, Singkat, Alternatif); ↑↓ atau 1-3 memilih, Enter memasukkannya ke kotak, Esc menutup. Tidak ada
+  yang terkirim otomatis: staf membaca dan menyunting dulu, lalu menekan Kirim. Saran bisa dibuat ulang.
+  - `POST /v1/chats/:chatId/reply-suggestions` (semua anggota tim, termasuk agent yang belum mengambil alih chat).
+    Saran utama lewat jalur balasan otomatis: playbook, alat baca (harga, stok, katalog, lokasi), kontrak
+    keluaran, penjaga harga, penjaga "tidak yakin" (mode dry-run, tidak mencatat skor atau bertanya ke departemen).
+    Alat berefek samping (tanya departemen, pesanan, kurir, serah chat, funnel) tidak ikut.
+  - Dua saran lain adalah tulisan ulang dari saran utama; yang memuat angka atau link yang tidak ada di saran
+    utama dibuang (`src/reply-suggestions.js`), supaya harga tak diperiksa tidak lolos lewat varian.
+  - Riwayat dari DB (`fullConversation`), pesan customer beruntun digabung, dan balasan staf yang sudah terkirim
+    ikut dibaca. Jatah 300 saran per company per jam. Chat grup ditolak.
+  - Ikut diperbaiki: di `composeAutoReply`, riwayat cadangan dari DB (saat riwayat WhatsApp kosong) memanggil `x(dbTurns)`,
+    nama yang tidak ada di lingkup itu (ReferenceError yang tertelan catch, jadi riwayat tetap kosong); kini memakai
+    `chatRecall.historyFromTurns`.
+
 - **Funnel WhatsApp Bull Babe (plan 1 Des 2026), mati bawaan (migrasi 115).** Sisi Agnee dari funnel
   "Daftar → WA Rosa → akun dari chat → daftar/pindah IB → Connect → deposit → trading → rebate → share":
   - Deteksi teks prefill `saya mau mendaftar akun <Broker>` / `I want to register a <Broker> account`

@@ -8,6 +8,7 @@ import { AiPausedBar } from './AiPausedBar';
 import { PaymentProofBar } from './PaymentProofBar';
 import { DeliveryMenu } from './DeliveryMenu';
 import { ShareMenu } from './ShareMenu';
+import { ReplySuggestionsPanel, useReplySuggestions } from './ReplySuggestions';
 import { formatFileSize, messagePreview } from './format';
 import type { Attachment, Chat, MediaTarget, Message } from './types';
 
@@ -57,6 +58,7 @@ export function Composer({
   const [routingToken, setRoutingToken] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const suggest = useReplySuggestions(chat.id);
   // Kept across retries so a resend of the same text is the same request to the
   // server, not a second message.
   const requestId = useRef<string | null>(null);
@@ -145,6 +147,7 @@ export function Composer({
       requestText.current = null;
       onCancelReply();
       resetAttachment();
+      suggest.invalidate();
       setStatus({ tone: 'success', text: t('composer.sent') });
       setRoutingToken((token) => token + 1);
       await onSent();
@@ -186,14 +189,39 @@ export function Composer({
 
   const attachmentKind = attachment?.mimetype.split('/')[0];
 
+  /** Saran dipilih: menggantikan "/" di kotak balasan, belum dikirim. */
+  function pickSuggestion(value: string) {
+    setText(value.slice(0, 4096));
+    requestId.current = null;
+    requestText.current = null;
+    suggest.close();
+    requestAnimationFrame(() => {
+      const el = textarea.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }
+
   return (
     <div className="min-w-0">
       <PaymentProofBar chatId={chat.id} />
       <AiPausedBar chatId={chat.id} reloadToken={routingToken} />
       <form
         onSubmit={submit}
-        className="mx-4 mb-[22px] flex min-w-0 flex-wrap items-end gap-2 sm:mx-6 rounded-panel border border-border bg-white/90 px-2.5 py-[9px] shadow-[0_14px_35px_rgba(28,50,42,.08)]"
+        className="relative mx-4 mb-[22px] flex min-w-0 flex-wrap items-end gap-2 sm:mx-6 rounded-panel border border-border bg-white/90 px-2.5 py-[9px] shadow-[0_14px_35px_rgba(28,50,42,.08)]"
       >
+        <ReplySuggestionsPanel
+          state={suggest.state}
+          active={suggest.active}
+          onHover={suggest.setActive}
+          onPick={pickSuggestion}
+          onRetry={() => void suggest.load(true)}
+          onClose={() => {
+            suggest.close();
+            textarea.current?.focus();
+          }}
+        />
         {replyingTo ? (
           <div className="flex w-full min-w-0 items-center justify-between gap-3 border-b border-border px-[9px] pt-[7px] pb-[9px]">
             <div className="grid min-w-0 gap-0.5">
@@ -308,8 +336,14 @@ export function Composer({
           maxLength={4096}
           value={text}
           placeholder={t('composer.placeholder')}
+          aria-controls={suggest.open ? 'reply-suggestions' : undefined}
+          aria-expanded={suggest.open}
           onChange={(event) => {
-            setText(event.target.value);
+            const next = event.target.value;
+            setText(next);
+            // "/" di kotak kosong membuka saran; teks lain menutupnya.
+            if (next === '/' && !attachment) void suggest.load();
+            else if (suggest.open && next !== '/') suggest.close();
             if (!sending && event.target.value.trim() !== requestText.current) {
               requestId.current = null;
               requestText.current = null;
@@ -317,6 +351,29 @@ export function Composer({
             }
           }}
           onKeyDown={(event) => {
+            if (suggest.open && !event.nativeEvent.isComposing) {
+              const count = suggest.items.length;
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                suggest.close();
+                return;
+              }
+              if (count && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                event.preventDefault();
+                suggest.setActive((suggest.active + (event.key === 'ArrowDown' ? 1 : count - 1)) % count);
+                return;
+              }
+              if (count && /^[1-3]$/.test(event.key) && Number(event.key) <= count) {
+                event.preventDefault();
+                pickSuggestion(suggest.items[Number(event.key) - 1].text);
+                return;
+              }
+              if (event.key === 'Enter' || event.key === 'Tab') {
+                event.preventDefault();
+                if (count) pickSuggestion(suggest.items[suggest.active].text);
+                return;
+              }
+            }
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               void submit(event);

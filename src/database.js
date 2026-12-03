@@ -68,6 +68,13 @@ const BROADCAST_COLUMNS = `
   COUNT(r.id) FILTER (WHERE r.status = 'unknown')::int AS "unknown"
 `;
 
+/** Penanda jatuh tempo hanya untuk getCompanyConfig, tidak ikut ke pemanggil. */
+function stripDueFlags(row) {
+  if (!row) return null;
+  const { trialExpiredDue, creditExpiryDue, ...rest } = row;
+  return rest;
+}
+
 class Database {
   constructor(options = {}) {
     this.creditGraceDays = 3;
@@ -1523,15 +1530,27 @@ class Database {
 
   async getCompanyConfig(companyId) {
     if (!this.enabled) return null;
-    // Lazily flip an expired trial to 'suspended' — no cron needed, this runs
-    // on every read and is a no-op once already flipped.
+    // Dibaca ±3x per pesan masuk. Dulu tiap baca = UPDATE trial + transaksi
+    // kredit (koneksi pool sendiri, BEGIN/SELECT FOR UPDATE/ROLLBACK) + SELECT,
+    // sekitar 6 round trip. Sekarang SELECT dulu dengan dua penanda; tulis
+    // hanya saat trial/kredit memang jatuh tempo, lalu baca ulang (audit 4 Des).
+    const first = await this._selectCompanyConfig(companyId);
+    if (!first || !(first.trialExpiredDue || first.creditExpiryDue)) return stripDueFlags(first);
+    // Lazily flip an expired trial to 'suspended' — no cron needed.
     await this.pool.query(`
       UPDATE companies SET plan_status = 'suspended'
       WHERE id = $1 AND plan_status = 'trial' AND trial_ends_at < NOW()
     `, [companyId]);
     await this.expireCreditIfDue(companyId, this.creditGraceDays).catch(() => {});
+    return stripDueFlags(await this._selectCompanyConfig(companyId));
+  }
+
+  async _selectCompanyConfig(companyId) {
     const result = await this.pool.query(`
-      SELECT plan, plan_status AS "planStatus", status, knowledge_client AS "knowledgeClient",
+      SELECT (plan_status = 'trial' AND trial_ends_at < NOW()) AS "trialExpiredDue",
+             (credit_mode AND credit_plan_balance > 0 AND credit_period_end IS NOT NULL
+               AND credit_period_end + ($2 || ' days')::interval < NOW()) AS "creditExpiryDue",
+             plan, plan_status AS "planStatus", status, knowledge_client AS "knowledgeClient",
              ai_message_limit AS "aiMessageLimit", ai_message_count AS "aiMessageCount",
              ai_count_reset_at AS "aiCountResetAt", max_users AS "maxUsers",
              max_playbooks AS "maxPlaybooks", max_whatsapp AS "maxWhatsapp", name, slug, timezone,
@@ -1550,7 +1569,7 @@ class Database {
              credit_mode AS "creditMode",
              (credit_plan_balance + credit_topup_balance)::float8 AS "creditTotal"
       FROM companies WHERE id = $1
-    `, [companyId]);
+    `, [companyId, String(this.creditGraceDays)]);
     return result.rows[0] || null;
   }
 

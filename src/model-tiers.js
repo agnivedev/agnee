@@ -17,7 +17,7 @@ const TIERS = [
   { key: 'mid-a', id: 'meta-llama/llama-3.3-70b-instruct', label: 'Medium-end AI model A' },
   { key: 'mid-b', id: 'openai/gpt-4o-mini', label: 'Medium-end AI model B' },
   { key: 'mid-c', id: 'qwen/qwen-2.5-72b-instruct', label: 'Medium-end AI model C' },
-  { key: 'mid-d', id: 'google/gemini-2.5-flash', label: 'Medium-end AI model D' },
+  { key: 'mid-d', id: 'openai/gpt-5.4-mini', label: 'Medium-end AI model D' },
   { key: 'high', id: 'anthropic/claude-haiku-4.5', label: 'High-end AI model' },
   { key: 'top', id: 'anthropic/claude-sonnet-5', label: 'Top-end AI model' },
 ];

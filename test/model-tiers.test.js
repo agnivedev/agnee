@@ -10,21 +10,21 @@ const tiers = require('../src/model-tiers');
 
 test('id dikenal menjadi kunci tingkatan, id asing menjadi custom', () => {
   assert.deepEqual(
-    tiers.chainToKeys(['google/gemini-2.5-flash', 'anthropic/claude-sonnet-5', 'vendor/model-lama']),
+    tiers.chainToKeys(['openai/gpt-5.4-mini', 'anthropic/claude-sonnet-5', 'vendor/model-lama']),
     ['mid-d', 'top', 'custom'],
   );
 });
 
 test('kunci kembali ke id asli, dan custom memulihkan id lama sesuai urutan', () => {
   const chain = tiers.keysToChain(['custom', 'high', 'custom'], {
-    storedChain: ['vendor/lama-1', 'google/gemini-2.5-flash', 'vendor/lama-2'],
-    defaultModel: 'google/gemini-2.5-flash',
+    storedChain: ['vendor/lama-1', 'openai/gpt-5.4-mini', 'vendor/lama-2'],
+    defaultModel: 'openai/gpt-5.4-mini',
   });
   assert.deepEqual(chain, ['vendor/lama-1', 'anthropic/claude-haiku-4.5', 'vendor/lama-2']);
 });
 
 test('custom tanpa yang bisa dipulihkan dibuang, bukan ditulis sebagai kata "custom"', () => {
-  assert.deepEqual(tiers.keysToChain(['custom', 'low-a'], { storedChain: [], defaultModel: 'google/gemini-2.5-flash' }), ['mistralai/mistral-nemo']);
+  assert.deepEqual(tiers.keysToChain(['custom', 'low-a'], { storedChain: [], defaultModel: 'openai/gpt-5.4-mini' }), ['mistralai/mistral-nemo']);
 });
 
 test('field model di JSON diganti label tingkatan, isi teks percakapan tidak tersentuh', () => {

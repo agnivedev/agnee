@@ -199,7 +199,7 @@ function loadConfig(overrides = {}) {
     ackText: process.env.WA_ACK_TEXT || 'Terima kasih, pesan Anda sudah kami terima.',
     llmEnabled: process.env.LLM_ENABLED === 'true',
     openrouterApiKey: process.env.OPENROUTER_API_KEY || '',
-    openrouterModel: process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash',
+    openrouterModel: process.env.OPENROUTER_MODEL || 'openai/gpt-5.4-mini',
     llmMaxTokens: Number(process.env.LLM_MAX_TOKENS || 512),
     // Model lebih kuat untuk giliran yang gagal dinilai penjaga (koma-terpisah).
     // Tidak diset = model bawaan (hidup); "off" = mati. Lihat src/escalation.js.

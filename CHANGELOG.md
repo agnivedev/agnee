@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- **Model `google/gemini-2.5-flash` dihapus OpenRouter (3 Des 2026).** Semua balasan AI company yang rantainya hanya
+  model itu (Bull Babe/Rosa, agnive-hanny, Trader's Mastermind, Citilux, AL Gold) gagal "no provider serves this
+  model", begitu juga ringkasan chat (502) dan baca foto (`describeImage`) di SEMUA company karena default-nya
+  ditulis di kode. Rantai lima company diganti di DB ke `openai/gpt-5.4-mini` + `anthropic/claude-haiku-4.5`
+  (seperti ESBEJE) dan `OPENROUTER_MODEL` di `.env` server diganti; di kode default `LlmService`, `describeImage`,
+  dan `config.openrouterModel` kini `openai/gpt-5.4-mini`, tingkatan `mid-d` dipetakan ke `openai/gpt-5.4-mini` supaya default tetap tampil sebagai tingkatan, bukan "custom".
+
 - **Inbox: ganti tab nomor tidak lagi menggantung.** `useInbox` menjadwalkan ulang pemuatan daftar memakai closure
   lama (nomor/filter sebelumnya), sehingga ganti tab nomor saat satu muat masih jalan menampilkan daftar nomor
   yang salah; jawaban usang juga bisa menimpa daftar baru. Sekarang jadwal ulang memakai versi terbaru, jawaban

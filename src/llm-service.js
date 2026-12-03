@@ -59,7 +59,7 @@ function leaksToolCall(text, tools = []) {
 class LlmService {
   constructor(config = {}) {
     this.apiKey = config.apiKey || process.env.OPENROUTER_API_KEY;
-    this.model = config.model || process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash';
+    this.model = config.model || process.env.OPENROUTER_MODEL || 'openai/gpt-5.4-mini';
     this.modelChain = config.modelChain || [];
     const envFallback = (process.env.OPENROUTER_TOOL_FALLBACK_MODELS || '').split(',').map((m) => m.trim()).filter(Boolean);
     this.toolFallbackModels = config.toolFallbackModels || (envFallback.length ? envFallback : DEFAULT_TOOL_FALLBACK_MODELS);
@@ -139,7 +139,7 @@ class LlmService {
    * tidak semua model di rantai bisa membaca gambar. Pemakaian dicatat lewat
    * onUsage seperti panggilan lain. Melempar bila gagal; pemanggil yang menelan.
    */
-  async describeImage({ system, text, imageDataUrl, extraImageUrls = [], companyId, purpose = 'vision', model = 'google/gemini-2.5-flash' }) {
+  async describeImage({ system, text, imageDataUrl, extraImageUrls = [], companyId, purpose = 'vision', model = 'openai/gpt-5.4-mini' }) {
     if (!this.enabled) throw new Error('LLM tidak aktif');
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',

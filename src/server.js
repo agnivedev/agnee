@@ -50,7 +50,8 @@ const {
 } = require('./cost-alerts.js');
 const { createSilentChatWatch } = require('./silent-chat-watch.js');
 const { createWaErrorRecovery } = require('./wa-error-recovery.js');
-const { runLimited } = require('./concurrency.js');
+const { runLimited, withDeadline } = require('./concurrency.js');
+const HISTORY_READ_DEADLINE_MS = 20_000;
 const onedrive = require('./onedrive-sync.js');
 const gsheets = require('./gsheets-sync.js');
 const { HUB_REPLY_WORKING_DAYS, addWorkingDays, workingDaysSince } = require('./hub-followup.js');
@@ -3671,7 +3672,10 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       const { client: wa } = await waFor(companyId, message.from);
       if (wa) {
         const hiddenTypes = new Set(['e2e_notification', 'protocol', 'notification_template', 'gp2', 'call_log']);
-        const { messages: recentRaw } = await getMessagesForUi(wa, message.from, 20);
+        // Batas 20 dtk: halaman setengah mati menahan tiap panggilan Puppeteer
+        // sampai 240 dtk (dua kali dengan fallback snapshot). Lewat batas,
+        // riwayat diambil dari DB di bawah (audit 4 Des 2026).
+        const { messages: recentRaw } = await withDeadline(getMessagesForUi(wa, message.from, 20), HISTORY_READ_DEADLINE_MS, 'Riwayat WhatsApp');
         // Penulis tiap pesan keluar (AI atau staf) dicocokkan dulu: tanpa ini
         // kalimat staf dibaca AI sebagai kalimatnya sendiri (ESBEJE 9 Nov).
         const recent = await withReplyAuthors(companyId, message.from, recentRaw).catch(() => recentRaw);

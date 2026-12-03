@@ -19,4 +19,19 @@ async function runLimited(items, limit, fn) {
   await Promise.all(workers);
 }
 
-module.exports = { runLimited };
+/**
+ * Tolak bila `promise` belum selesai dalam `ms`. Panggilan Puppeteer ke
+ * halaman WhatsApp yang setengah mati baru gagal setelah protocolTimeout
+ * 240 dtk; jalur balasan AI tidak boleh menunggu selama itu.
+ */
+function withDeadline(promise, ms, label = 'operasi') {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(`${label} melewati ${ms} ms`), { code: 'DEADLINE' })), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+module.exports = { runLimited, withDeadline };

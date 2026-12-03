@@ -30,3 +30,11 @@ test('galat satu item tidak menghentikan yang lain; false menghentikan pekerjany
 test('daftar kosong selesai tanpa menunggu', async () => {
   await runLimited([], 3, async () => { throw new Error('tidak boleh dipanggil'); });
 });
+
+const { withDeadline } = require('../src/concurrency.js');
+
+test('withDeadline: hasil tepat waktu diteruskan, yang lambat ditolak dengan code DEADLINE', async () => {
+  assert.equal(await withDeadline(Promise.resolve(7), 50), 7);
+  await assert.rejects(withDeadline(new Promise(() => {}), 20, 'Riwayat WhatsApp'), (err) => err.code === 'DEADLINE' && /Riwayat WhatsApp/.test(err.message));
+  await assert.rejects(withDeadline(Promise.reject(new Error('asli')), 50), /asli/);
+});

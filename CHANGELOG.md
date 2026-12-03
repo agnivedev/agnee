@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+- **Inbox: ganti tab nomor tidak lagi menggantung.** `useInbox` menjadwalkan ulang pemuatan daftar memakai closure
+  lama (nomor/filter sebelumnya), sehingga ganti tab nomor saat satu muat masih jalan menampilkan daftar nomor
+  yang salah; jawaban usang juga bisa menimpa daftar baru. Sekarang jadwal ulang memakai versi terbaru, jawaban
+  usang dibuang, dan setelah daftar nomor baru tiba percakapan teratasnya otomatis dibuka (panel pesan tidak
+  tertinggal di percakapan nomor lain / "loading" terus).
+
 - **Batas CPU app diturunkan ke 1.0 di `compose.yml` (sementara).** Host produksi (kontainer LXC) turun ke 1 vCPU
   pada 3 Des 2026; `cpus: 1.75` membuat `docker compose up` gagal (`Range of CPUs is from 0.01 to 1.00`) setelah
   app lama dihentikan, sehingga run deploy 47060398499 gagal dan app mati sampai dinaikkan manual. Kembalikan 1.75

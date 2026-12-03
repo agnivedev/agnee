@@ -54,6 +54,10 @@ export function useInbox() {
   const messageLimit = useRef(MESSAGE_PAGE);
   const loadingChats = useRef(false);
   const pendingChatReset = useRef(false);
+  // Nomor ganti: percakapan yang terbuka milik nomor lain, jadi setelah daftar
+  // baru tiba buka percakapan teratasnya (atau kosongkan panel bila tak ada).
+  const reselectOnLoad = useRef(false);
+  const openChatRef = useRef<(chat: Chat) => Promise<void>>(async () => {});
   const activeChatId = useRef<string | null>(null);
   // Chats the server confirmed it marked read while this tab was open. The
   // unread count comes from WhatsApp and lags behind the read receipt, so a
@@ -73,6 +77,9 @@ export function useInbox() {
       }
       loadingChats.current = true;
       if (reset || !chats.length) setListLoading(true);
+      // Hasil pemuatan yang dimulai sebelum tab/filter berganti (dan yang
+      // sudah dijadwalkan ulang di bawah) tak boleh menimpa daftar terbaru.
+      const wantsReset = pendingChatReset.current;
       try {
         const currentCount = reset ? 0 : chats.length;
         const params = new URLSearchParams({
@@ -88,7 +95,19 @@ export function useInbox() {
         const received = (data.chats || []).map((chat) =>
           locallyRead.current.has(chat.id) ? { ...chat, unreadCount: 0 } : chat,
         );
+        if (pendingChatReset.current && !wantsReset) {
+          // Ada permintaan ganti nomor/filter yang menunggu: jawaban ini usang.
+          return;
+        }
         setChats((current) => (reset ? received : [...current, ...received]));
+        if (reset && reselectOnLoad.current) {
+          reselectOnLoad.current = false;
+          if (received[0]) void openChatRef.current(received[0]);
+          else {
+            setActiveChat(null);
+            setMessages([]);
+          }
+        }
         setNameHints((current) => {
           const names = new Set(current);
           for (const chat of received) if (chat.name) names.add(chat.name);
@@ -112,7 +131,8 @@ export function useInbox() {
         setListLoading(false);
         if (pendingChatReset.current) {
           pendingChatReset.current = false;
-          void loadChats(true);
+          // Pakai versi terbaru: closure ini masih memegang nomor/filter lama.
+          void loadChatsRef.current(true);
         }
       }
     },
@@ -175,6 +195,15 @@ export function useInbox() {
     },
     [filter, tab, loadMessages],
   );
+
+  openChatRef.current = openChat;
+
+  const changeNumber = useCallback((id: string | null) => {
+    setNumberId((current) => {
+      if (current !== id) reselectOnLoad.current = true;
+      return id;
+    });
+  }, []);
 
   const refreshStatus = useCallback(async () => {
     const status = await api<WhatsappStatus>('/v1/whatsapp/status');
@@ -241,7 +270,7 @@ export function useInbox() {
     search,
     setSearch,
     numberId,
-    setNumberId,
+    setNumberId: changeNumber,
     numbers,
     refreshNumbers,
     nameHints,

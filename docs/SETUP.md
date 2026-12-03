@@ -747,6 +747,30 @@ Alat `nerva_case_media`, `nerva_network_chart`, `nerva_build_store_report`, dan
 Pratinjau Coach, follow-up, dan jalur selain auto-reply tidak punya outbox, jadi tidak mengirim
 media dan model diberi tahu tidak ada lampiran. Belum diuji ke WhatsApp asli.
 
+### Tautan app NERVA di jawaban
+
+Setiap hasil alat dan respons REST NERVA tentang toko atau jaringan membawa `appUrl` dan `appLabel`:
+tautan ke halaman NERVA Retail yang menampilkan hal yang sama dengan jawabannya (scope, periode,
+filter sama), mis. `https://agnive.co/nerva/retail/?level=store&id=denpasar&period=7d#sales` dengan
+label `Lihat di app NERVA: Penjualan Toko Denpasar`. Error, `nerva_network_scopes`, log audit, dan
+byte media tidak punya tautan. Karena Agnee mengirim scope yang sudah dijepit, tautannya juga
+mengikuti scope peran chat.
+
+- `whatsappMessage` (laporan) dan `text` (briefing, penjelasan, prakiraan) sudah diakhiri baris
+  `<appLabel>: <appUrl>`. Hasil yang hanya berisi `summary` belum; panduan `APP_LINK_GUIDE` di
+  `src/nerva-tools.js` meminta model menutup jawaban dengan tepat satu `appUrl` dari hasil alat,
+  di baris sendiri, disalin persis, tanpa menulis dua kali dan tanpa tautan lain.
+- `limitLinks` (`src/reply-style.js`) membatasi 2 tautan per balasan: tautan app plus tautan PDF
+  laporan masih muat; tautan ketiga dibuang beserta kalimat pengantarnya.
+- Bahwa URL benar-benar berasal dari hasil alat hanya dijaga panduan, belum dicek di kode.
+
+Basis tautan diatur dengan `NERVA_APP_URL` di **container nerva**, bukan di `.env` Agnee. Opsional;
+default `https://agnive.co/nerva/retail/`:
+
+```bash
+docker run ... -e NERVA_APP_URL=https://agnive.co/nerva/retail/ ... nerva-mcp
+```
+
 ### NervAgent: briefing, alert, dan persetujuan lewat WhatsApp
 
 Tiga hal baru di atas jaringan retail per peran. **Semuanya BAWAAN MATI**; tanpa env di bawah, perilaku

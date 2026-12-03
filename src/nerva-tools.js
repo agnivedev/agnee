@@ -790,6 +790,18 @@ const MEDIA_GUIDE = `## Media NERVA (foto, klip, grafik, PDF)
 - Foto dan klip NERVA adalah ilustrasi data dummy, bukan rekaman kamera atau CCTV. Sebut begitu.
 - Bilang ada lampiran hanya bila hasil alat memuat attachments dengan sent=true. Jangan pernah mengirim, menautkan, membuat, atau mendeskripsikan gambar atau video dari sumber lain.`;
 
+/**
+ * Tautan app NERVA: hasil alat toko/jaringan membawa appUrl + appLabel, dan
+ * text/whatsappMessage siap kirim sudah diakhiri baris "<appLabel>: <appUrl>".
+ * limitLinks (reply-style.js) memotong di 2 tautan per balasan: tautan app plus
+ * tautan PDF laporan masih muat, jadi tidak boleh ada tautan lain.
+ */
+const APP_LINK_GUIDE = `## Tautan app NERVA
+- Tutup setiap jawaban dari alat NERVA dengan tepat satu tautan app: appUrl dari hasil alat yang paling cocok dengan pertanyaan, di baris sendiri, dengan format "<appLabel>: <appUrl>".
+- Salin appUrl persis dari hasil alat. Jangan mengarang, mengubah, memendekkan, atau menggabungkan URL. Bila tidak ada hasil alat yang memuat appUrl (mis. error), jangan tulis tautan app.
+- Bila text atau whatsappMessage yang kamu kirim apa adanya sudah memuat tautan app, jangan tulis dua kali.
+- Jangan tambahkan tautan lain selain tautan app itu dan tautan PDF di whatsappMessage laporan. Balasan dibatasi 2 tautan.`;
+
 const GUIDE = `## NERVA (data operasional toko milik lawan bicara)
 Lawan bicara ini terdaftar sebagai owner toko yang memakai NERVA. Kamu bisa membaca data tokonya dengan alat nerva_*.
 - Pakai bila owner bertanya tentang tokonya: laporan toko, kasus atau alert, selisih stok, penerimaan barang, kondisi device atau kamera, atau persetujuan yang menunggu.
@@ -833,13 +845,13 @@ function forChat(cfg, ctx, fetchImpl = fetch, record = null) {
   return {
     role,
     tools: [...(store ? toolSpecs(cfg, fetchImpl, record) : []), ...(role ? networkToolSpecs(cfg, role, fetchImpl, record) : []), ...agent],
-    guide: [store ? GUIDE : '', role ? networkGuide(role) : '', agent.length ? AGENT_GUIDE : '', store || role ? MEDIA_GUIDE : ''].filter(Boolean).join('\n\n'),
+    guide: [store ? GUIDE : '', role ? networkGuide(role) : '', agent.length ? AGENT_GUIDE : '', store || role ? MEDIA_GUIDE : '', store || role ? APP_LINK_GUIDE : ''].filter(Boolean).join('\n\n'),
   };
 }
 
 module.exports = {
   readConfig, chatAllowed, enabledFor, toolSpecs, callNerva, GUIDE, REPORT_NAME,
   parseChatScopes, networkScopeFor, clampScope, networkToolSpecs, networkGuide, forChat,
-  MEDIA_GUIDE, createOutbox, PDF_FALLBACK_TEXT, agentToolSpecs, AGENT_GUIDE, ENDPOINTS, SEVERITIES, WRITE_TOOLS, createConfirmations, isAffirmative, rowsOf, roleLabel, phone, digits,
+  MEDIA_GUIDE, APP_LINK_GUIDE, createOutbox, PDF_FALLBACK_TEXT, agentToolSpecs, AGENT_GUIDE, ENDPOINTS, SEVERITIES, WRITE_TOOLS, createConfirmations, isAffirmative, rowsOf, roleLabel, phone, digits,
   createOutbox, withAttachments, fetchNervaMedia, deliverOutbox, mediaAllowed, MAX_MEDIA_BYTES, MEDIA_PER_REPLY,
 };

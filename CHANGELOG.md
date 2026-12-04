@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+- **Audit stuck/lambat 4 Des 2026: 13 perbaikan** (detail, bukti, dan yang sengaja tidak diperbaiki:
+  `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md`).
+  Stuck: nomor WhatsApp berstatus `error` kini dicoba lagi otomatis (`src/wa-error-recovery.js`: satu nomor per
+  putaran, hanya saat tak ada nomor lain yang sedang tersambung, jeda 10 menit sampai 2 jam; kasus Bull Babe XL
+  3 Des); client pengganti setelah `disconnected` lewat `startFor` (watchdog + penjaga tuli) dan gagal initialize
+  tercatat `error` di DB; webhook pesan masuk yang gagal tidak lagi membatalkan balasan AI; antrean follow-up tidak
+  lagi tersumbat chat yang belum jatuh tempo (snooze `not_yet`/`outside_send_window`/`day_cap_reached`/`clock_skew`);
+  pemantau biaya tidak bisa mati karena flag `running`; `statement_timeout` 60 dtk di pool Postgres
+  (`DATABASE_STATEMENT_TIMEOUT_MS`, migrasi tanpa batas).
+  Lambat: riwayat WhatsApp untuk balasan AI dibatasi 20 dtk lalu jatuh ke riwayat DB (dulu bisa 2x240 dtk);
+  `getCompanyConfig` satu SELECT di jalur biasa (dulu ±6 round trip, ±3x per pesan); migrasi 117 menambah indeks
+  `outbound_replies (company_id, chat_id, created_at)` dan `inbound_messages (created_at)`; pack knowledge disimpan
+  5 menit (dulu `readFileSync` tiap pesan); penyusul balasan setelah nomor pulih memproses 3 chat sekaligus;
+  batas waktu baca link Maps menutup body. Laporan supervisor yang sebagian terkirim tidak diulang utuh tiap jam.
+
 - **Balasan keluar dari nomor yang memegang chat, bukan nomor utama (insiden Bull Babe 3 Des 2026 23.40).**
   Pesan masuk lewat whatsapp-web.js tidak pernah menempelkan chat ke nomor penerimanya, jadi kiriman pertama
   (MCP, staf, atau AI) untuk chat di nomor kedua dipilih rotasi dan keluar dari nomor utama; `read_conversation`

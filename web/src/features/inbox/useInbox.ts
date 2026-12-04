@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import type { Chat, InboxNumber, Message, WhatsappStatus } from './types';
+import { withLocalQrExpiry } from './connection-status';
 
 export type InboxTab = 'inbox' | 'archived';
 export type InboxFilter = 'all' | 'unread' | 'qualified';
@@ -207,7 +208,7 @@ export function useInbox() {
 
   const refreshStatus = useCallback(async () => {
     const status = await api<WhatsappStatus>('/v1/whatsapp/status');
-    setWhatsapp(status);
+    setWhatsapp(withLocalQrExpiry(status));
     return status;
   }, []);
 

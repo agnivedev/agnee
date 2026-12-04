@@ -106,10 +106,7 @@ class Database {
         max: Number(process.env.DATABASE_POOL_MAX || 10),
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 10_000,
-        // Tanpa batas, satu query yang macet (disk penuh, lock) menahan
-        // koneksinya selamanya; 10 koneksi habis dan semua pembacaan di jalur
-        // balasan jatuh ke `.catch(() => [])`: AI menjawab tanpa katalog atau
-        // lokasi tanpa ada yang tahu (audit 4 Des 2026). Migrasi melepasnya.
+        // Query macet tidak boleh menahan koneksi pool selamanya. Migrasi melepas batas ini.
         statement_timeout: Number(process.env.DATABASE_STATEMENT_TIMEOUT_MS || 60_000),
       };
       if (this.connectionString) poolOptions.connectionString = this.connectionString;
@@ -1539,10 +1536,7 @@ class Database {
 
   async getCompanyConfig(companyId) {
     if (!this.enabled) return null;
-    // Dibaca ±3x per pesan masuk. Dulu tiap baca = UPDATE trial + transaksi
-    // kredit (koneksi pool sendiri, BEGIN/SELECT FOR UPDATE/ROLLBACK) + SELECT,
-    // sekitar 6 round trip. Sekarang SELECT dulu dengan dua penanda; tulis
-    // hanya saat trial/kredit memang jatuh tempo, lalu baca ulang (audit 4 Des).
+    // Dibaca ±3x per pesan masuk: tulis hanya saat trial/kredit memang jatuh tempo.
     const first = await this._selectCompanyConfig(companyId);
     if (!first || !(first.trialExpiredDue || first.creditExpiryDue)) return stripDueFlags(first);
     // Lazily flip an expired trial to 'suspended' — no cron needed.

@@ -385,10 +385,8 @@ function failureRecord(error, now = new Date()) {
 }
 
 /**
- * Kirim pesan laporan berurutan. Bila gagal SETELAH sebagian terkirim, galat
- * diberi `partialSent`: penyapu menandai laporan terkirim alih-alih mengulang.
- * Dulu laporan diulang utuh tiap jam: supervisor menerima bagian awal berkali-
- * kali dan tiap ulangan menyusun ulang ringkasan (±5 panggilan model) (audit 4 Des 2026).
+ * Kirim pesan laporan berurutan. Gagal setelah sebagian terkirim: galat diberi
+ * `partialSent`, supaya penyapu menandai laporan terkirim alih-alih mengulang utuh.
  */
 async function sendInOrder(messages, send) {
   let sent = 0;

@@ -21,6 +21,7 @@ import { Rail, type RailAction } from './Rail';
 import { DialogShell, UtilityDialog, type UtilityState } from './UtilityDialog';
 import { messagePreview } from './format';
 import type { Chat, MediaTarget, Message, WhatsappStatus } from './types';
+import { localQrExpiry, withLocalQrExpiry } from './connection-status';
 import { SuggestInput } from '@/components/ui/suggest-input';
 import { useInbox, type InboxFilter, type InboxTab } from './useInbox';
 import { useLiveEvents } from './useLiveEvents';
@@ -142,6 +143,7 @@ export function InboxPage() {
       const source = payload.connectionId ? String(payload.connectionId) : null;
       const reason = payload.reason ?? payload.disconnectReason;
       const settled = phase === 'ready' || phase === 'authenticated' || phase === 'syncing';
+      const receivedAt = Date.now();
       const apply = (current: WhatsappStatus | null): WhatsappStatus => ({
         ...(current || { phase }),
         phase,
@@ -152,8 +154,11 @@ export function InboxPage() {
         // keduanya harus ikut berubah per event, bukan menunggu /status.
         disconnectReason: reason !== undefined ? (reason ? String(reason) : null) : settled ? null : current?.disconnectReason ?? null,
         qrExpired: Boolean(payload.qrExpired),
-        qrExpiresAt: payload.qrExpiresAt !== undefined
-          ? (payload.qrExpiresAt ? String(payload.qrExpiresAt) : null)
+        qrExpiresAt: payload.qrExpiresAt !== undefined || payload.qrExpiresInMs !== undefined
+          ? localQrExpiry({
+            qrExpiresAt: payload.qrExpiresAt ? String(payload.qrExpiresAt) : null,
+            qrExpiresInMs: typeof payload.qrExpiresInMs === 'number' ? payload.qrExpiresInMs : null,
+          }, receivedAt)
           : phase === 'waiting_for_qr' ? current?.qrExpiresAt ?? null : null,
       });
       // Setiap nomor punya keadaannya sendiri. Header inbox hanya mengikuti
@@ -198,7 +203,7 @@ export function InboxPage() {
     setConnectionOpen(true);
     if (!id) return;
     api<WhatsappStatus>(`/v1/whatsapp/status?connectionId=${encodeURIComponent(id)}`)
-      .then(setDialogWhatsapp)
+      .then((status) => setDialogWhatsapp(withLocalQrExpiry(status)))
       .catch((error) => setDialogWhatsapp({ phase: 'error', lastError: messageFromError(error, '') }));
   }
 
@@ -211,7 +216,7 @@ export function InboxPage() {
     setConnectionId(requested);
     setConnectionOpen(true);
     api<WhatsappStatus>(`/v1/whatsapp/status?connectionId=${encodeURIComponent(requested)}`)
-      .then(setDialogWhatsapp)
+      .then((status) => setDialogWhatsapp(withLocalQrExpiry(status)))
       .catch((error) => setDialogWhatsapp({ phase: 'error', lastError: messageFromError(error, '') }));
   }, []);
 

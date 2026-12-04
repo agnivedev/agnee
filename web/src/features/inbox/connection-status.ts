@@ -1,13 +1,8 @@
 import type { MessageKey } from '@/lib/messages';
 
 /**
- * Status dialog pairing WhatsApp, satu tampilan per fase server.
- *
- * Dialog lama menebak dari potongan keadaan: `disconnected` selalu dibaca
- * "QR kedaluwarsa" (padahal juga LOGOUT dari HP), 404 dari qr-refresh tampil
- * sebagai teks mentah "QR is not available", dan `auth_failure` tidak punya
- * tampilan sama sekali (4 Des 2026, Bull Babe XL). Semua keputusan itu kini di
- * sini, sebagai fungsi murni yang diuji di test/connection-status.test.js.
+ * Status dialog pairing WhatsApp, satu tampilan per fase server. Fungsi murni,
+ * diuji di test/connection-status.test.js.
  */
 
 /** Sebab putus dari WhatsApp, dikelompokkan menurut apa yang harus dilakukan supervisor. */
@@ -21,6 +16,7 @@ export type PairingStatus = {
   disconnectReason?: string | null;
   qrExpired?: boolean;
   qrExpiresAt?: string | null;
+  qrExpiresInMs?: number | null;
 };
 
 export type PairingView =
@@ -44,6 +40,25 @@ export type Progress =
   | { mode: 'determinate'; value: number; max: number }
   | { mode: 'indeterminate' }
   | null;
+
+/**
+ * Batas QR dalam jam browser, dari sisa umur yang dikirim server, supaya jam
+ * laptop yang meleset tidak merusak hitung mundur.
+ */
+export function localQrExpiry(
+  body: { qrExpiresAt?: string | null; qrExpiresInMs?: number | null } | null | undefined,
+  receivedAt: number,
+): string | null {
+  const ms = body?.qrExpiresInMs;
+  if (typeof ms === 'number' && Number.isFinite(ms)) return new Date(receivedAt + Math.max(0, ms)).toISOString();
+  return body?.qrExpiresAt ?? null;
+}
+
+/** Status dari server dengan qrExpiresAt yang sudah dipindah ke jam browser. */
+export function withLocalQrExpiry<T extends { qrExpiresAt?: string | null; qrExpiresInMs?: number | null }>(status: T, receivedAt = Date.now()): T {
+  if (!status || status.qrExpiresInMs === undefined) return status;
+  return { ...status, qrExpiresAt: localQrExpiry(status, receivedAt) };
+}
 
 /** Sama dengan QR_IDLE_MS bawaan server (src/whatsapp-manager.js). */
 export const QR_WINDOW_MS = 4 * 60_000;

@@ -242,10 +242,8 @@ Jawaban: "Bisa. Saya teruskan percakapan ini ke tim supaya mereka bisa lanjut da
   }
 }
 
-// Pack dibaca dari disk (readFileSync) dan dulu dibuat ulang di TIAP pesan
-// masuk: beberapa file per pesan memblokir event loop dan satu baris log
-// "Knowledge base loaded" per pesan. Isinya hanya berubah saat deploy atau
-// file pack disalin manual, jadi disimpan 5 menit per pack (audit 4 Des 2026).
+// Pack dibaca sinkron dari disk; tanpa cache itu terjadi di tiap pesan masuk.
+// File pack yang disalin manual baru terbaca paling lambat 5 menit kemudian.
 const CACHE_TTL_MS = 5 * 60_000;
 const cache = new Map(); // clientId -> { kb, at }
 

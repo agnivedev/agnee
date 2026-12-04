@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import type { WhatsappConnectionState, WhatsappStatus } from './types';
 import {
   describeView,
+  localQrExpiry,
   needsQrPolling,
   viewFromQrNotReady,
   viewFromStatus,
@@ -16,7 +17,7 @@ import {
   type Progress,
 } from './connection-status';
 
-type QrResponse = { qrDataUrl?: string; qrExpiresAt?: string | null; restarting?: boolean };
+type QrResponse = { qrDataUrl?: string; qrExpiresAt?: string | null; qrExpiresInMs?: number | null; restarting?: boolean };
 type QrNotReadyBody = { code?: string; phase?: string; disconnectReason?: string | null; qrExpired?: boolean };
 type BusyBody = { retryAfterSec?: number; holderConnectionId?: string | null };
 
@@ -120,7 +121,8 @@ export function ConnectionDialog({
         body: connectionId ? { connectionId } : {},
       });
       if (data?.qrDataUrl) {
-        const expiresAt = data.qrExpiresAt ? Date.parse(data.qrExpiresAt) : NaN;
+        const expiry = localQrExpiry(data, Date.now());
+        const expiresAt = expiry ? Date.parse(expiry) : NaN;
         setView((current) => ({
           kind: 'qr',
           dataUrl: data.qrDataUrl || null,

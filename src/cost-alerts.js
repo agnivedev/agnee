@@ -381,7 +381,7 @@ class CostAlertMonitor {
       // Saldo penyedia diperiksa terpisah: gagalnya tidak menghentikan alert per
       // tenant. Dulu di luar try: satu lemparan di sini membiarkan `running`
       // true selamanya dan pemantau biaya mati diam-diam (audit 4 Des 2026).
-      await this.checkBalance().catch(() => {});
+      await this.checkBalance().catch((error) => this.logger.warn?.({ err: error }, 'Cek saldo OpenRouter gagal'));
       const rows = await this.database.listCostAlertCandidates();
       const { alerts, rearm } = evaluate(rows, { rate: this.rate, thresholds: this.thresholds, now });
 

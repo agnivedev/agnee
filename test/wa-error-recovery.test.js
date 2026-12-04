@@ -83,3 +83,18 @@ test('putaran yang masih berjalan tidak ditumpuk', async () => {
   release();
   await first;
 });
+
+test('menunggu selama nomor lain (di luar daftar) sedang dipasangkan', async () => {
+  let pairing = 'rosa';
+  const restarted = [];
+  const recovery = createWaErrorRecovery({
+    listConnections: async () => [{ id: 'xl', companyId: 'c', status: 'error' }],
+    getPhase: () => null,
+    busyElsewhere: () => pairing,
+    restart: async (conn) => { restarted.push(conn.id); },
+  });
+  assert.deepStrictEqual(await recovery.tick(), { skipped: 'busy' });
+  pairing = null;
+  await recovery.tick();
+  assert.deepStrictEqual(restarted, ['xl']);
+});

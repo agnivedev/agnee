@@ -41,6 +41,7 @@ function isRecoverable(conn, phase) {
  *   listConnections: () => Promise<Array<{ id, companyId, clientId, sessionPath, status }>>,
  *   getPhase: (connectionId) => string|null,
  *   restart: (conn) => Promise<void>,
+ *   busyElsewhere?: () => unknown,
  *   log?: object,
  *   now?: () => number,
  * }} deps
@@ -60,7 +61,9 @@ function createWaErrorRecovery(deps) {
       for (const conn of conns) {
         if (phases.get(conn.id) === 'ready') attempts.delete(conn.id);
       }
-      if ([...phases.values()].some((p) => BUSY_PHASES.has(p))) return { skipped: 'busy' };
+      // Nomor yang sedang dipasangkan berstatus DB 'starting'/'waiting_for_qr'
+      // dan tidak ada di daftar di atas; `busyElsewhere` melihat semua Chromium.
+      if ([...phases.values()].some((p) => BUSY_PHASES.has(p)) || deps.busyElsewhere?.()) return { skipped: 'busy' };
 
       const t = now();
       const due = conns.find((conn) => isRecoverable(conn, phases.get(conn.id))

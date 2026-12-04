@@ -1594,10 +1594,8 @@ async function buildApp(overrides = {}) {
     const candidates = rows.filter((chat) => !chat.isGroup && !chat.archived
       && Number(chat.timestamp) >= since && Number(chat.timestamp) < readyAtSec).slice(0, 40);
     let answered = 0;
-    // Tiga chat sekaligus, bukan satu-satu: tiap chat menunggu jeda balasan
-    // 5–60 dtk dan panggilan model, jadi dengan 40 kandidat chat terakhir
-    // dulu baru dibalas 20+ menit setelah nomor pulih (audit 4 Des 2026).
-    // Tidak lebih dari tiga: halaman yang baru pulih dan CPU 1 vCPU.
+    // Berurutan, 40 chat x jeda 5–60 dtk = chat terakhir dibalas 20+ menit kemudian.
+    // Tidak lebih dari tiga: halaman yang baru pulih di 1 vCPU.
     await runLimited(candidates, CATCH_UP_CONCURRENCY, async (chat) => {
       if (manager.getClient(connectionId) !== client) return false;
       await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -11323,10 +11321,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   // itulah yang terpasang di Agnee — chat pribadinya masuk ke inbox
   // perusahaan, dan percakapan perusahaan berhenti. `/v1/whatsapp/status`
   // sengaja tetap terbuka untuk agent: header inbox memang menampilkannya.
-  // 404 "QR belum ada" adalah keadaan antara (Chromium masih start, sudah
-  // dipindai, atau sedang sinkron), bukan galat. Dulu teks mentah
-  // "QR is not available" tampil di dialog; dialog kini membaca `code` dan
-  // `phase` lalu menampilkan fase yang sebenarnya.
+  // "QR belum ada" adalah keadaan antara, bukan galat: dialog membaca `code` dan `phase`.
   function qrNotReadyBody(waState) {
     return {
       error: 'Kode QR belum siap. Tunggu sebentar.',
@@ -11351,7 +11346,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     await manager.mirrorCurrentQrFromBrowser(conn.id, app.log);
     const waState = manager.getState(conn.id);
     if (!waState.qrDataUrl) return reply.code(404).send(qrNotReadyBody(waState));
-    return { connectionId: conn.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, qrExpiresAt: waState.qrExpiresAt, demoMode: false };
+    return { connectionId: conn.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, qrExpiresAt: waState.qrExpiresAt, qrExpiresInMs: manager.publicState(conn.id).qrExpiresInMs, demoMode: false };
   });
 
   // Tautkan lewat nomor HP — alternatif QR. Kodenya hanya dikembalikan ke
@@ -11440,7 +11435,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     }
     await manager.mirrorCurrentQrFromBrowser(connConfig.id, app.log);
     if (!waState.qrDataUrl) return reply.code(404).send(qrNotReadyBody(waState));
-    return { connectionId: connConfig.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, qrExpiresAt: waState.qrExpiresAt, demoMode: false };
+    return { connectionId: connConfig.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, qrExpiresAt: waState.qrExpiresAt, qrExpiresInMs: manager.publicState(connConfig.id).qrExpiresInMs, demoMode: false };
   });
 
   // ── Export kontak ─────────────────────────────────────────────────────────
@@ -14496,6 +14491,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     const waState = manager.getState(connConfig.id);
     if (!wa) return reply.code(409).send({ error: 'WhatsApp client not initialized' });
     try {
+      manager.markSelfLogout(connConfig.id);
       await wa.logout();
     } catch {
       // logout() may throw if already disconnected — force restart anyway
@@ -16480,11 +16476,16 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     const recovery = createWaErrorRecovery({
       listConnections: () => database.listAllWhatsappConnections({ statuses: ['ready', 'authenticated', 'error'] }),
       getPhase: (connectionId) => manager.peekPhase(connectionId),
+      busyElsewhere: () => manager.busyConnection(),
       restart: async (conn) => {
-        // destroy() Chromium yang macet bisa tak pernah selesai; jangan sampai
-        // putaran pemulih ikut tertahan selamanya.
-        const stop = manager.stopClient(conn.id).catch(() => {});
-        await Promise.race([stop, new Promise((resolve) => setTimeout(resolve, 30_000).unref?.())]);
+        // Selama Chromium lama belum tertutup profilnya masih terkunci; coba di putaran berikutnya.
+        const stopped = await Promise.race([
+          manager.stopClient(conn.id).then(() => true, () => true),
+          new Promise((resolve) => setTimeout(() => resolve(false), 30_000).unref?.()),
+        ]);
+        if (!stopped) throw new Error('Chromium lama belum tertutup dalam 30 dtk');
+        // Memegang slot pairing: supervisor yang membuka dialog QR saat ini antre.
+        manager.markPairingStart(conn.id);
         await manager.startFor(conn.id, {
           companyId: conn.companyId,
           clientId: conn.clientId,

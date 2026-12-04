@@ -77,6 +77,8 @@ export type WhatsappStatus = {
   disconnectReason?: string | null;
   /** Batas QR tanpa scan; sesudahnya server mematikan Chromium. */
   qrExpiresAt?: string | null;
+  /** Sisa umur QR menurut jam server; lihat localQrExpiry. */
+  qrExpiresInMs?: number | null;
   qrExpired?: boolean;
 };
 

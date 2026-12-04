@@ -225,7 +225,9 @@ test('QR kedaluwarsa: status ditulis walau destroy() Chromium menggantung (Bull 
     entry.state.qrDataUrl = 'data:image/png;base64,lama';
     manager._armQrIdle('xl', wa, silentLog, async (c, status) => { statuses.push(status); });
     assert.equal(manager.publicState('xl').qrExpiresAt, new Date(5_000_000 + 4 * 60_000).toISOString());
-    mock.timers.tick(4 * 60_000);
+    mock.timers.tick(60_000);
+    assert.equal(manager.publicState('xl').qrExpiresInMs, 3 * 60_000, 'sisa umur menurut jam server');
+    mock.timers.tick(3 * 60_000);
     await flush();
     const pub = manager.publicState('xl');
     assert.equal(pub.phase, 'disconnected');
@@ -257,4 +259,77 @@ test('QR baru menghapus tanda kedaluwarsa dan menyiarkan batas waktu + alasan pu
   assert.ok(frame.qrDataUrl.startsWith('data:image/png'));
   assert.equal(frame.qrExpiresAt, '2026-12-04T02:01:23.000Z');
   assert.equal(frame.disconnectReason, 'LOGOUT');
+});
+
+test('client yang sudah dilepas tidak menghidupkan lagi QR yang kedaluwarsa', async () => {
+  const manager = new WhatsappManager();
+  const statuses = [];
+  manager.broadcast = () => {};
+  const zombie = { destroy: () => new Promise(() => {}) };
+  const entry = manager._getEntry('xl', 'bb');
+  entry.client = null; // dilepas oleh stopClient saat QR kedaluwarsa
+  entry.state.phase = 'disconnected';
+  entry.state.qrExpired = true;
+  await manager._onQrEvent('xl', zombie, 'ref-baru', silentLog, async (c, status) => { statuses.push(status); });
+  const pub = manager.publicState('xl');
+  assert.equal(pub.phase, 'disconnected');
+  assert.equal(pub.hasQr, false);
+  assert.equal(pub.qrExpired, true);
+  assert.equal(entry.qrIdleTimer ?? null, null, 'batas QR tidak dipasang ulang');
+  assert.deepEqual(statuses, []);
+});
+
+test('cermin QR yang selesai setelah QR kedaluwarsa tidak menimpa keadaan', async () => {
+  const manager = new WhatsappManager();
+  manager.broadcast = () => {};
+  let resolveEvaluate;
+  const page = { isClosed: () => false, evaluate: () => new Promise((r) => { resolveEvaluate = r; }) };
+  const entry = manager._getEntry('xl', 'bb');
+  entry.client = { pupPage: page };
+  entry.state.phase = 'waiting_for_qr';
+  const pending = manager.mirrorCurrentQrFromBrowser('xl', silentLog);
+  // QR kedaluwarsa selagi evaluate() menunggu halaman.
+  entry.client = null;
+  entry.state.phase = 'disconnected';
+  resolveEvaluate('https://wa.me/settings/linked_devices#ref-baru');
+  assert.equal(await pending, false);
+  assert.equal(manager.publicState('xl').phase, 'disconnected');
+  assert.equal(manager.publicState('xl').hasQr, false);
+});
+
+test('LOGOUT dari tombol Ganti nomor tidak dilaporkan sebagai dikeluarkan WhatsApp', () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 9_000_000 });
+  try {
+    const manager = new WhatsappManager();
+    const events = [];
+    manager.broadcast = (companyId, name, payload) => events.push(payload);
+    manager._getEntry('xl', 'bb');
+    manager._createClient('xl', 'agnee-xl', '/tmp/agnee-wa-test', { log: silentLog });
+    const wa = manager.getClient('xl');
+
+    manager.markSelfLogout('xl');
+    wa.emit('disconnected', 'LOGOUT');
+    assert.equal(manager.publicState('xl').disconnectReason, null);
+    assert.equal(events.at(-1).reason, null);
+
+    // Logout berikutnya yang tidak diminta tetap dilaporkan.
+    wa.emit('disconnected', 'LOGOUT');
+    assert.equal(manager.publicState('xl').disconnectReason, 'LOGOUT');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('busyConnection melihat pairing nomor mana pun, bukan nomor ready', () => {
+  const manager = new WhatsappManager();
+  const ready = manager._getEntry('tm', 'tm');
+  ready.client = {};
+  ready.state.phase = 'ready';
+  assert.equal(manager.busyConnection(), null);
+  const rosa = manager._getEntry('rosa', 'bb');
+  rosa.client = {};
+  rosa.state.phase = 'waiting_for_qr';
+  assert.equal(manager.busyConnection(), 'rosa');
+  rosa.client = null; // sudah dihentikan
+  assert.equal(manager.busyConnection(), null);
 });

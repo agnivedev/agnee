@@ -21,6 +21,19 @@ const SYNC_STALL_MS = 45_000;
 // 255) sampai Chromium tenant lain crash. Chromium yang menampilkan QR tanpa
 // di-scan selama ini dimatikan; dialog menawarkan QR baru lewat tombol ⟳.
 const QR_IDLE_MS = Number(process.env.WA_QR_IDLE_MS) || 4 * 60_000;
+// Rentang antara wa.logout() dan event 'disconnected' yang ditimbulkannya.
+const SELF_LOGOUT_WINDOW_MS = 60_000;
+const BUSY_PHASES = new Set(['starting', 'authenticated', 'syncing', 'waiting_for_qr']);
+
+/**
+ * Sisa umur QR dalam ms menurut jam server. Browser menghitung mundur dari
+ * angka ini, bukan dari qrExpiresAt, supaya jam laptop yang meleset tidak
+ * membuat hitung mundurnya salah.
+ */
+function qrExpiresInMs(state) {
+  const at = state?.qrExpiresAt ? Date.parse(state.qrExpiresAt) : NaN;
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : null;
+}
 // Pairing on-demand yang dianggap masih memegang "slot" (lihat
 // otherPairingInProgress). Lebih lama dari ini dianggap basi.
 const PAIRING_SLOT_MAX_MS = 10 * 60_000;
@@ -330,10 +343,7 @@ class WhatsappManager {
       entry.qrIdleTimer = null;
       if (entry.client !== wa || entry.state.phase !== 'waiting_for_qr') return;
       log?.warn({ connectionId, idleMs: QR_IDLE_MS }, 'QR WhatsApp tidak di-scan; Chromium dimatikan');
-      // Keadaan dan DB ditulis DULU, baru Chromium ditutup. Dulu sebaliknya:
-      // destroy() Chromium yang sibuk bisa tak pernah selesai, jadi fase tetap
-      // 'waiting_for_qr' dengan gambar QR basi dan DB tetap 'waiting_for_qr'
-      // (Bull Babe XL 4 Des 02.01 UTC).
+      // Keadaan dan DB ditulis sebelum Chromium ditutup: destroy() bisa tak pernah selesai.
       const state = entry.state;
       state.phase = 'disconnected';
       state.qrDataUrl = null;
@@ -378,6 +388,24 @@ class WhatsappManager {
     return this._getEntry(connectionId).state;
   }
 
+  /**
+   * Nomor mana pun (company mana pun) yang Chromium-nya sedang menyala,
+   * menunggu scan, atau sinkron; null bila tidak ada. Dipakai pemulih nomor
+   * error supaya tidak menyalakan Chromium kedua di samping pairing.
+   */
+  busyConnection() {
+    for (const [id, entry] of this._entries) {
+      if (entry.client && BUSY_PHASES.has(entry.state.phase)) return id;
+    }
+    return null;
+  }
+
+  /** Logout berikutnya dari nomor ini diminta supervisor lewat Agnee. */
+  markSelfLogout(connectionId) {
+    const entry = this._entries.get(connectionId);
+    if (entry) entry.selfLogoutAt = Date.now();
+  }
+
   /** Fase koneksi tanpa membuat entry baru; null bila belum pernah dimulai di proses ini. */
   peekPhase(connectionId) {
     return this._entries.get(connectionId)?.state?.phase || null;
@@ -397,6 +425,7 @@ class WhatsappManager {
       disconnectReason: s.disconnectReason || null,
       qrGeneratedAt: s.qrGeneratedAt || null,
       qrExpiresAt: s.qrExpiresAt || null,
+      qrExpiresInMs: qrExpiresInMs(s),
       qrExpired: Boolean(s.qrExpired),
     };
   }
@@ -632,9 +661,24 @@ class WhatsappManager {
       qrDataUrl: entry.state.qrDataUrl,
       qrGeneratedAt: entry.state.qrGeneratedAt,
       qrExpiresAt: entry.state.qrExpiresAt,
+      qrExpiresInMs: qrExpiresInMs(entry.state),
       disconnectReason: entry.state.disconnectReason,
     });
     return true;
+  }
+
+  /** Event 'qr' dari client `wa`. */
+  async _onQrEvent(connectionId, wa, qr, log, onStatusUpdate) {
+    const entry = this._entries.get(connectionId);
+    // Client yang sudah dilepas (QR kedaluwarsa, destroy() masih menggantung)
+    // tetap menembakkan 'qr' tiap ±20 dtk. Tanpa penjaga ini fase kembali ke
+    // 'waiting_for_qr' dengan QR mati dan batas QR dipasang ulang.
+    if (!entry || entry.client !== wa) return;
+    // Dipasang sebelum QR disiarkan supaya siaran pertama sudah membawa qrExpiresAt.
+    this._armQrIdle(connectionId, wa, log, onStatusUpdate);
+    await this._setCurrentQr(connectionId, qr, 'event', log);
+    this._startQrMirror(connectionId, log);
+    onStatusUpdate?.(entry.companyId, 'waiting_for_qr', null, connectionId)?.catch?.(() => {});
   }
 
   async mirrorCurrentQrFromBrowser(connectionId, log) {
@@ -646,6 +690,8 @@ class WhatsappManager {
       const currentQr = await client.pupPage.evaluate(() => (
         document.querySelector('[data-ref^="https://wa.me/settings/linked_devices#"]')?.getAttribute('data-ref') || null
       ));
+      // evaluate() bisa selesai setelah QR kedaluwarsa atau client diganti.
+      if (entry.client !== client || state.phase !== 'waiting_for_qr') return false;
       return await this._setCurrentQr(connectionId, currentQr, 'browser', log);
     } catch (error) {
       log?.debug({ err: error }, 'Could not mirror current WhatsApp QR');
@@ -775,13 +821,7 @@ class WhatsappManager {
     state.pairingCode = null;
     state.pairingCodeAt = null;
 
-    wa.on('qr', async (qr) => {
-      // Dipasang sebelum QR disiarkan supaya siaran pertama sudah membawa qrExpiresAt.
-      this._armQrIdle(connectionId, wa, log, onStatusUpdate);
-      await this._setCurrentQr(connectionId, qr, 'event', log);
-      this._startQrMirror(connectionId, log);
-      onStatusUpdate?.(companyId, 'waiting_for_qr', null, connectionId).catch(() => {});
-    });
+    wa.on('qr', (qr) => this._onQrEvent(connectionId, wa, qr, log, onStatusUpdate));
 
     // whatsapp-web.js menembakkan ulang 'code' tiap ±3 menit selama nomor
     // belum tertaut; simpan yang terbaru supaya dialog tidak menampilkan kode basi.
@@ -851,7 +891,11 @@ class WhatsappManager {
       state.account = null;
       state.syncPercent = null;
       state.lastError = String(reason);
-      state.disconnectReason = String(reason || '') || null;
+      // Logout dari tombol "Ganti nomor" juga datang sebagai 'LOGOUT'; itu
+      // bukan WhatsApp yang mengeluarkan perangkat, jadi tidak diberi alasan.
+      const selfLogout = entry.selfLogoutAt && Date.now() - entry.selfLogoutAt < SELF_LOGOUT_WINDOW_MS;
+      entry.selfLogoutAt = 0;
+      state.disconnectReason = selfLogout ? null : String(reason || '') || null;
       state.qrExpired = false;
       log?.warn({ reason, connectionId }, 'WhatsApp disconnected');
       // `reason` ikut disiarkan: dialog harus bisa bilang "WhatsApp mengeluarkan
@@ -859,11 +903,7 @@ class WhatsappManager {
       this.broadcast(companyId, 'whatsapp_phase', { phase: 'disconnected', connectionId, reason: state.disconnectReason });
       onStatusUpdate?.(companyId, 'disconnected', null, connectionId).catch(() => {});
       setTimeout(async () => {
-        // Lewat stopClient + startFor, bukan membuat client baru di sini:
-        // dulu client pengganti tidak punya watchdog sampai 'ready' dan tidak
-        // punya penjaga tuli. Kalau ia hang di 'starting' atau gagal
-        // initialize, fase 'error' hanya ada di memori, DB tetap
-        // 'disconnected', dan tidak ada yang memulihkannya (audit 4 Des).
+        // Lewat startFor supaya client pengganti punya watchdog, penjaga tuli, dan status DB.
         if (entry.client !== wa) return; // sudah dibuat ulang jalur lain
         await this.stopClient(connectionId).catch(() => {});
         state.syncPercent = null;

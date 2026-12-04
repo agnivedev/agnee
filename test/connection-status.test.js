@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyDisconnect, viewFromStatus, viewFromQrNotReady, needsQrPolling, describeView, QR_WINDOW_MS,
+  localQrExpiry, withLocalQrExpiry,
 } from '../web/src/features/inbox/connection-status.ts';
 import { messages } from '../web/src/lib/messages.ts';
 
@@ -120,4 +121,18 @@ test('semua kunci teks dialog ada di ID dan EN', () => {
     assert.ok(messages.id[key], `ID: ${key}`);
     assert.ok(messages.en[key], `EN: ${key}`);
   }
+});
+
+test('hitung mundur QR memakai sisa umur dari server, bukan jam laptop', () => {
+  // Jam laptop 3 menit di belakang server: qrExpiresAt mentah akan terbaca 7 menit.
+  const laptopNow = Date.parse('2026-12-04T01:58:00Z');
+  const fromServer = { qrExpiresAt: '2026-12-04T02:05:00Z', qrExpiresInMs: 4 * 60_000 };
+  const local = localQrExpiry(fromServer, laptopNow);
+  assert.equal(Date.parse(local) - laptopNow, 4 * 60_000);
+  const view = viewFromStatus(withLocalQrExpiry({ phase: 'waiting_for_qr', ...fromServer }, laptopNow), { ...sup, qrDataUrl: 'data:x' });
+  const text = describeView(view, laptopNow);
+  assert.deepEqual(text.statusVars, { time: '4:00' });
+  // Server lama tanpa sisa umur: tetap pakai qrExpiresAt.
+  assert.equal(localQrExpiry({ qrExpiresAt: '2026-12-04T02:05:00Z' }, laptopNow), '2026-12-04T02:05:00Z');
+  assert.equal(localQrExpiry({ qrExpiresInMs: null, qrExpiresAt: null }, laptopNow), null);
 });

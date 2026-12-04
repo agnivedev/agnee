@@ -88,6 +88,32 @@ Cara audit: baca kode jalur pesan masuk → `generateAutoReply` → kirim, semua
 - Bukti: gagal di pesan ke-n setelah pesan awal terkirim dianggap gagal; dicoba lagi tiap jam: ringkasan disusun ulang (±5 panggilan model) dan pesan awal terkirim dobel.
 - Fix: `sendInOrder` memberi `partialSent`; penyapu menandai terkirim dan mencatat warning. Gagal di pesan pertama tetap dicoba ulang seperti dulu. Tes: `test/supervisor-report.test.js`.
 
+## Dialog Connect WhatsApp (permintaan Hanny 4 Des)
+
+Keluhan: "suka error ga jelas pas qr code, jangan ada wrong status; selalu ada progress bar kalau bisa".
+
+### Akar masalah (log produksi 4 Des, Bull Babe XL)
+- 01.57.02 UTC dialog dibuka dan client mulai; 10 dtk kemudian WhatsApp mengirim `LOGOUT`. Dialog lama membaca semua `disconnected` sebagai "QR kedaluwarsa", berhenti polling, dan membuang gambar.
+- Klik ⟳ saat client masih `starting` menampilkan teks 404 mentah "QR is not available".
+- 02.01.23 batas QR (4 menit) jalan, tetapi DB tetap `waiting_for_qr`: `destroy()` Chromium menggantung sebelum status ditulis.
+- `auth_failure` tidak punya tampilan sama sekali.
+
+### Perbaikan
+- Server: 404 qr-refresh/qr kini `{code:'qr_not_ready', phase, disconnectReason, qrExpired}`; status dan siaran membawa `disconnectReason`, `qrExpiresAt`, `qrExpiresInMs`, `qrExpired`; batas QR menulis keadaan + DB dulu, baru menutup Chromium.
+- Web: `web/src/features/inbox/connection-status.ts` memetakan fase server ke satu tampilan (memeriksa, menyalakan, QR + hitung mundur, menautkan, sinkron %, tersambung, QR kedaluwarsa, berhenti, gagal + sebab + langkah, antre). Progress terukur untuk hitung mundur QR, persen sinkron, dan antrean; selain itu indikator tak terukur (bukan angka palsu). Teks ID/EN di `messages.ts`, tanpa inline style (`<progress>` + kelas CSS).
+- Diverifikasi di preview lokal (respons server disimulasikan): pemberitahuan LOGOUT dengan bar tak terukur saat 404 `qr_not_ready`, lalu QR dengan bar hitung mundur; tanpa galat CSP.
+
+### Temuan review kode (diperbaiki)
+- Client yang sudah dilepas (QR kedaluwarsa, `destroy()` menggantung) masih menembakkan `qr` tiap ±20 dtk dan cermin QR yang sedang jalan bisa selesai belakangan: fase kembali ke `waiting_for_qr` dengan QR mati. Kini event dan cermin dari client lama diabaikan (`_onQrEvent`, cek setelah `evaluate()`).
+- Pemulih nomor error tidak melihat nomor yang sedang dipasangkan (status DB `starting`/`waiting_for_qr` tidak ada di daftarnya) dan tidak memegang slot pairing. Kini `manager.busyConnection()` dicek dan pemulihan memegang slot pairing. Bila Chromium lama tidak tertutup dalam 30 dtk, pemulih tidak menyalakan client baru di profil yang masih terkunci.
+- Tombol "Ganti nomor" memicu `LOGOUT` dari wwebjs, lalu dialog menyalahkan HP. Kini `markSelfLogout` membuat logout itu tanpa alasan.
+- Hitung mundur QR memakai jam laptop terhadap `qrExpiresAt` server. Kini server mengirim `qrExpiresInMs` dan browser menghitung dari saat jawaban diterima.
+- Galat cek saldo di pemantau biaya kini dicatat (sebelumnya ditelan).
+- Komentar kode dipangkas ke batasannya saja; riwayat insiden ada di dokumen ini.
+
+### Belum diperbaiki
+- Nomor yang dinonaktifkan (`is_active=false`) tetap dilanjutkan saat boot dan kini juga oleh pemulih bila `error`: `listAllWhatsappConnections` tidak menyaring `is_active`. Perilaku boot ini sudah ada sebelumnya; perlu keputusan apakah nomor nonaktif boleh tetap menerima pesan.
+
 ## Tidak diperbaiki (dan kenapa)
 
 14. **Rantai fallback model terburuk ±26 menit per balasan** (`llm-service.js`: 60 dtk per panggilan, putaran alat sampai 4, ulang sekali saat terpotong, model alat cadangan, lalu jalur tanpa alat). Kebijakan rantai model menyangkut kualitas jawaban dan biaya; perlu keputusan Hanny (mis. tenggat total 90 dtk per balasan). Tidak ada lock yang tertahan karena ini; pacer melepas setelah 120 dtk.

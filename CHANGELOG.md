@@ -15,6 +15,14 @@
   5 menit (dulu `readFileSync` tiap pesan); penyusul balasan setelah nomor pulih memproses 3 chat sekaligus;
   batas waktu baca link Maps menutup body. Laporan supervisor yang sebagian terkirim tidak diulang utuh tiap jam.
 
+- **Dialog Connect WhatsApp menampilkan fase yang sebenarnya, dengan progress.** Tidak ada lagi "QR is not available"
+  atau "QR kedaluwarsa" untuk LOGOUT: tiap fase (memeriksa, menyalakan, QR + hitung mundur, menautkan, sinkron %,
+  tersambung, kedaluwarsa, gagal + sebab + langkah, antre) punya teks ID/EN; bar terukur untuk hitung mundur QR,
+  sinkron, dan antrean, sisanya indikator tak terukur. Server: 404 `qr_not_ready` membawa fase, status membawa alasan
+  putus dan sisa umur QR, batas QR tidak lagi tertahan `destroy()` yang menggantung, event QR dari client lama
+  diabaikan, logout dari "Ganti nomor" tidak dilaporkan sebagai dikeluarkan HP, pemulih nomor error menunggu pairing
+  yang sedang berjalan. Detail: `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md` bagian Dialog Connect WhatsApp.
+
 - **Balasan keluar dari nomor yang memegang chat, bukan nomor utama (insiden Bull Babe 3 Des 2026 23.40).**
   Pesan masuk lewat whatsapp-web.js tidak pernah menempelkan chat ke nomor penerimanya, jadi kiriman pertama
   (MCP, staf, atau AI) untuk chat di nomor kedua dipilih rotasi dan keluar dari nomor utama; `read_conversation`

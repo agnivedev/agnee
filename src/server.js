@@ -11323,6 +11323,20 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   // itulah yang terpasang di Agnee — chat pribadinya masuk ke inbox
   // perusahaan, dan percakapan perusahaan berhenti. `/v1/whatsapp/status`
   // sengaja tetap terbuka untuk agent: header inbox memang menampilkannya.
+  // 404 "QR belum ada" adalah keadaan antara (Chromium masih start, sudah
+  // dipindai, atau sedang sinkron), bukan galat. Dulu teks mentah
+  // "QR is not available" tampil di dialog; dialog kini membaca `code` dan
+  // `phase` lalu menampilkan fase yang sebenarnya.
+  function qrNotReadyBody(waState) {
+    return {
+      error: 'Kode QR belum siap. Tunggu sebentar.',
+      code: 'qr_not_ready',
+      phase: waState.phase,
+      disconnectReason: waState.disconnectReason || null,
+      qrExpired: Boolean(waState.qrExpired),
+    };
+  }
+
   app.get('/v1/whatsapp/qr', async (request, reply) => {
     if (!isSupervisor(request.agneeSession)) return reply.code(403).send({ error: 'Hanya supervisor yang dapat mengelola koneksi WhatsApp.' });
     const companyId = request.agneeSession.companyId;
@@ -11336,7 +11350,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     if (!conn) return reply.code(404).send({ error: 'Nomor tidak ditemukan.' });
     await manager.mirrorCurrentQrFromBrowser(conn.id, app.log);
     const waState = manager.getState(conn.id);
-    if (!waState.qrDataUrl) return reply.code(404).send({ error: 'QR is not available', phase: waState.phase });
+    if (!waState.qrDataUrl) return reply.code(404).send(qrNotReadyBody(waState));
     return { connectionId: conn.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, demoMode: false };
   });
 
@@ -11417,6 +11431,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       waState.phase = 'starting';
       manager.markPairingStart(connConfig.id);
       waState.qrDataUrl = null;
+      waState.qrExpired = false;
       manager.broadcast(companyId, 'whatsapp_phase', { phase: 'starting', connectionId: connConfig.id });
       manager.startFor(connConfig.id, connConfig, makeWaCallbacks()).catch((error) => {
         app.log.warn({ err: error, companyId }, 'Could not start WhatsApp client');
@@ -11424,7 +11439,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       return { restarting: true, phase: 'starting', connectionId: connConfig.id };
     }
     await manager.mirrorCurrentQrFromBrowser(connConfig.id, app.log);
-    if (!waState.qrDataUrl) return reply.code(404).send({ error: 'QR is not available', phase: waState.phase });
+    if (!waState.qrDataUrl) return reply.code(404).send(qrNotReadyBody(waState));
     return { connectionId: connConfig.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, demoMode: false };
   });
 
@@ -16285,6 +16300,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   });
   app.decorate('memberFollowUpRunner', memberFollowUpRunner);
   app.decorate('handleInboundMessage', handleInboundMessage);
+  app.decorate('whatsappManager', manager);
   app.decorate('askDepartment', askDepartment);
   app.decorate('relayDepartmentAnswerForTest', relayDepartmentAnswer);
   app.decorate('applyAnswerCorrection', applyAnswerCorrection);

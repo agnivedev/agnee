@@ -230,6 +230,13 @@ class WhatsappManager {
       account: null,
       syncPercent: null,
       lastError: null,
+      // Alasan putus terakhir dari WhatsApp (LOGOUT, CONFLICT, ...). Dialog
+      // pairing menjelaskannya ke supervisor; dihapus saat tersambung lagi.
+      disconnectReason: null,
+      // Batas QR tanpa scan (QR_IDLE_MS dari QR pertama client ini): dialog
+      // menampilkannya sebagai hitung mundur. qrExpired = batas itu habis.
+      qrExpiresAt: null,
+      qrExpired: false,
       // Kapan terakhir kali ada kemajuan nyata (fase berubah / persen naik).
       // Dipakai watchdog untuk membedakan "sedang sibuk" dari "macet".
       lastProgressAt: null,
@@ -317,22 +324,32 @@ class WhatsappManager {
     if (entry.qrIdleTimer && entry.qrIdleClient === wa) return;
     this._clearQrIdle(entry);
     entry.qrIdleClient = wa;
+    entry.state.qrExpiresAt = new Date(Date.now() + QR_IDLE_MS).toISOString();
+    entry.state.qrExpired = false;
     entry.qrIdleTimer = setTimeout(() => {
       entry.qrIdleTimer = null;
       if (entry.client !== wa || entry.state.phase !== 'waiting_for_qr') return;
       log?.warn({ connectionId, idleMs: QR_IDLE_MS }, 'QR WhatsApp tidak di-scan; Chromium dimatikan');
-      this.stopClient(connectionId).catch(() => {}).finally(() => {
-        const state = entry.state;
-        state.phase = 'disconnected';
-        state.qrDataUrl = null;
-        state.qrPayload = null;
-        state.qrGeneratedAt = null;
-        state.pairingCode = null;
-        state.pairingCodeAt = null;
-        state.lastError = null;
-        this.broadcast(entry.companyId, 'whatsapp_phase', { phase: 'disconnected', connectionId, qrExpired: true });
-        onStatusUpdate?.(entry.companyId, 'disconnected', null, connectionId)?.catch?.(() => {});
-      });
+      // Keadaan dan DB ditulis DULU, baru Chromium ditutup. Dulu sebaliknya:
+      // destroy() Chromium yang sibuk bisa tak pernah selesai, jadi fase tetap
+      // 'waiting_for_qr' dengan gambar QR basi dan DB tetap 'waiting_for_qr'
+      // (Bull Babe XL 4 Des 02.01 UTC).
+      const state = entry.state;
+      state.phase = 'disconnected';
+      state.qrDataUrl = null;
+      state.qrPayload = null;
+      state.qrGeneratedAt = null;
+      state.qrExpiresAt = null;
+      state.qrExpired = true;
+      state.pairingCode = null;
+      state.pairingCodeAt = null;
+      state.lastError = null;
+      this._clearQrMirror(connectionId);
+      this.broadcast(entry.companyId, 'whatsapp_phase', { phase: 'disconnected', connectionId, qrExpired: true });
+      onStatusUpdate?.(entry.companyId, 'disconnected', null, connectionId)?.catch?.(() => {});
+      // stopClient melepas entry.client sebelum menunggu destroy(), jadi
+      // Chromium yang menggantung tidak menahan keadaan di atas.
+      this.stopClient(connectionId).catch(() => {});
     }, QR_IDLE_MS);
     entry.qrIdleTimer.unref?.();
   }
@@ -377,6 +394,10 @@ class WhatsappManager {
       hasQr: Boolean(s.qrDataUrl) || demoMode,
       demoMode,
       lastError: s.lastError,
+      disconnectReason: s.disconnectReason || null,
+      qrGeneratedAt: s.qrGeneratedAt || null,
+      qrExpiresAt: s.qrExpiresAt || null,
+      qrExpired: Boolean(s.qrExpired),
     };
   }
 
@@ -420,6 +441,9 @@ class WhatsappManager {
     state.pairingCodeAt = null;
     state.syncPercent = 100;
     state.lastError = null;
+    state.disconnectReason = null;
+    state.qrExpiresAt = null;
+    state.qrExpired = false;
     state.lastProgressAt = Date.now();
     log?.info({ account: state.account, connectionId }, 'WhatsApp ready');
     this.broadcast(entry.companyId, 'whatsapp_phase', {
@@ -601,11 +625,14 @@ class WhatsappManager {
     entry.state.syncPercent = null;
     entry.state.lastError = null;
     log?.info({ source, connectionId }, 'WhatsApp QR generated');
+    entry.state.qrExpired = false;
     this.broadcast(entry.companyId, 'whatsapp_phase', {
       phase: 'waiting_for_qr',
       connectionId,
       qrDataUrl: entry.state.qrDataUrl,
       qrGeneratedAt: entry.state.qrGeneratedAt,
+      qrExpiresAt: entry.state.qrExpiresAt,
+      disconnectReason: entry.state.disconnectReason,
     });
     return true;
   }
@@ -749,9 +776,10 @@ class WhatsappManager {
     state.pairingCodeAt = null;
 
     wa.on('qr', async (qr) => {
+      // Dipasang sebelum QR disiarkan supaya siaran pertama sudah membawa qrExpiresAt.
+      this._armQrIdle(connectionId, wa, log, onStatusUpdate);
       await this._setCurrentQr(connectionId, qr, 'event', log);
       this._startQrMirror(connectionId, log);
-      this._armQrIdle(connectionId, wa, log, onStatusUpdate);
       onStatusUpdate?.(companyId, 'waiting_for_qr', null, connectionId).catch(() => {});
     });
 
@@ -771,6 +799,9 @@ class WhatsappManager {
       state.qrDataUrl = null;
       state.qrPayload = null;
       state.qrGeneratedAt = null;
+      state.qrExpiresAt = null;
+      state.qrExpired = false;
+      state.disconnectReason = null;
       state.pairingCode = null;
       state.pairingCodeAt = null;
       state.lastError = null;
@@ -807,7 +838,7 @@ class WhatsappManager {
       state.syncPercent = null;
       state.lastError = String(msg);
       log?.warn({ msg, connectionId }, 'WhatsApp auth_failure');
-      this.broadcast(companyId, 'whatsapp_phase', { phase: 'auth_failure', connectionId });
+      this.broadcast(companyId, 'whatsapp_phase', { phase: 'auth_failure', connectionId, error: state.lastError });
     });
 
     wa.on('disconnected', (reason) => {
@@ -820,8 +851,12 @@ class WhatsappManager {
       state.account = null;
       state.syncPercent = null;
       state.lastError = String(reason);
+      state.disconnectReason = String(reason || '') || null;
+      state.qrExpired = false;
       log?.warn({ reason, connectionId }, 'WhatsApp disconnected');
-      this.broadcast(companyId, 'whatsapp_phase', { phase: 'disconnected', connectionId });
+      // `reason` ikut disiarkan: dialog harus bisa bilang "WhatsApp mengeluarkan
+      // perangkat ini", bukan "QR kedaluwarsa" (4 Des 2026).
+      this.broadcast(companyId, 'whatsapp_phase', { phase: 'disconnected', connectionId, reason: state.disconnectReason });
       onStatusUpdate?.(companyId, 'disconnected', null, connectionId).catch(() => {});
       setTimeout(async () => {
         // Lewat stopClient + startFor, bukan membuat client baru di sini:

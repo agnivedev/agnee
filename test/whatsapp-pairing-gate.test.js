@@ -210,3 +210,51 @@ test('jawaban antre: nomor company sendiri disebut, nomor company lain tidak', (
   // companyId pemegang tak diketahui: perlakukan sebagai company lain.
   assert.equal(pairingBusyBody({ connectionId: 'x', companyId: null, waitMs: 60_000 }, null).holderConnectionId, null);
 });
+
+test('QR kedaluwarsa: status ditulis walau destroy() Chromium menggantung (Bull Babe XL 4 Des)', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 5_000_000 });
+  try {
+    const manager = new WhatsappManager();
+    const statuses = [];
+    const events = [];
+    manager.broadcast = (companyId, name, payload) => events.push({ name, ...payload });
+    const wa = { destroy: () => new Promise(() => {}) }; // tak pernah selesai
+    const entry = manager._getEntry('xl', 'bb');
+    entry.client = wa;
+    entry.state.phase = 'waiting_for_qr';
+    entry.state.qrDataUrl = 'data:image/png;base64,lama';
+    manager._armQrIdle('xl', wa, silentLog, async (c, status) => { statuses.push(status); });
+    assert.equal(manager.publicState('xl').qrExpiresAt, new Date(5_000_000 + 4 * 60_000).toISOString());
+    mock.timers.tick(4 * 60_000);
+    await flush();
+    const pub = manager.publicState('xl');
+    assert.equal(pub.phase, 'disconnected');
+    assert.equal(pub.hasQr, false, 'QR basi tidak boleh tersisa');
+    assert.equal(pub.qrExpired, true);
+    assert.equal(pub.qrExpiresAt, null);
+    assert.deepEqual(statuses, ['disconnected']);
+    assert.equal(entry.client, null);
+    assert.ok(events.some((e) => e.phase === 'disconnected' && e.qrExpired));
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('QR baru menghapus tanda kedaluwarsa dan menyiarkan batas waktu + alasan putus', async () => {
+  const manager = new WhatsappManager();
+  const events = [];
+  manager.broadcast = (companyId, name, payload) => events.push({ name, ...payload });
+  const entry = manager._getEntry('xl', 'bb');
+  entry.state.qrExpired = true;
+  entry.state.disconnectReason = 'LOGOUT';
+  entry.state.qrExpiresAt = '2026-12-04T02:01:23.000Z';
+  await manager._setCurrentQr('xl', 'ref-123', 'event', silentLog);
+  const pub = manager.publicState('xl');
+  assert.equal(pub.phase, 'waiting_for_qr');
+  assert.equal(pub.qrExpired, false);
+  assert.equal(pub.disconnectReason, 'LOGOUT');
+  const frame = events.find((e) => e.phase === 'waiting_for_qr');
+  assert.ok(frame.qrDataUrl.startsWith('data:image/png'));
+  assert.equal(frame.qrExpiresAt, '2026-12-04T02:01:23.000Z');
+  assert.equal(frame.disconnectReason, 'LOGOUT');
+});

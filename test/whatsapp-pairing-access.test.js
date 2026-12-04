@@ -163,3 +163,38 @@ test('tanpa connectionId: nomor utama yang nonaktif dilewati, nomor aktif dipili
   const semuaMati = await app.inject({ method: 'GET', url: '/v1/whatsapp/status', headers: { cookie } });
   assert.equal(semuaMati.json().connectionId, 'conn-utama');
 });
+
+test('QR belum siap: 404 terstruktur dengan fase, bukan teks mentah; QR yang ada sampai ke dialog (4 Des)', async (t) => {
+  const database = fakeDatabase();
+  database.listWhatsappConnections = async (companyId) => (companyId === COMPANY ? [
+    { id: 'conn-utama', connectionKey: 'whatsapp-main', isActive: true },
+    { id: 'conn-xl', connectionKey: 'whatsapp-2', isActive: true },
+  ] : []);
+  const app = await buildApp({
+    logger: false, startupEnabled: false, demoMode: false, database, sessionSecret: 'pairing-qr',
+  });
+  t.after(() => app.close());
+  const manager = app.whatsappManager;
+  const entry = manager._getEntry('conn-xl', COMPANY);
+  // Client hidup tapi masih menyala ulang setelah WhatsApp mengeluarkan perangkat.
+  entry.client = { pupPage: { isClosed: () => true }, destroy: async () => {} };
+  entry.state.phase = 'starting';
+  entry.state.disconnectReason = 'LOGOUT';
+
+  const cookie = await masuk(app, SUPERVISOR);
+  const belum = await app.inject({ method: 'POST', url: '/v1/whatsapp/qr-refresh', headers: { cookie }, payload: { connectionId: 'conn-xl' } });
+  assert.equal(belum.statusCode, 404);
+  assert.equal(belum.json().code, 'qr_not_ready');
+  assert.equal(belum.json().phase, 'starting');
+  assert.equal(belum.json().disconnectReason, 'LOGOUT');
+  assert.doesNotMatch(belum.json().error, /QR is not available/);
+
+  await manager._setCurrentQr('conn-xl', 'ref-xl', 'event', null);
+  const ada = await app.inject({ method: 'POST', url: '/v1/whatsapp/qr-refresh', headers: { cookie }, payload: { connectionId: 'conn-xl' } });
+  assert.equal(ada.statusCode, 200);
+  assert.match(ada.json().qrDataUrl, /^data:image\/png/);
+  const status = await app.inject({ method: 'GET', url: '/v1/whatsapp/status?connectionId=conn-xl', headers: { cookie } });
+  assert.equal(status.json().phase, 'waiting_for_qr');
+  assert.equal(status.json().hasQr, true);
+  assert.equal(status.json().disconnectReason, 'LOGOUT');
+});

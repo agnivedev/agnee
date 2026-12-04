@@ -50,7 +50,7 @@ const {
 } = require('./cost-alerts.js');
 const { createSilentChatWatch } = require('./silent-chat-watch.js');
 const { createWaErrorRecovery } = require('./wa-error-recovery.js');
-const { runLimited, withDeadline } = require('./concurrency.js');
+const { runLimited, withDeadline, runWhenIdle } = require('./concurrency.js');
 const HISTORY_READ_DEADLINE_MS = 20_000;
 const onedrive = require('./onedrive-sync.js');
 const gsheets = require('./gsheets-sync.js');
@@ -1572,6 +1572,8 @@ async function buildApp(overrides = {}) {
    */
   const CATCH_UP_WINDOW_SEC = 60 * 60;
   const CATCH_UP_CONCURRENCY = 3;
+  // Paling lama 10 menit menunggu Chromium lain selesai; jendela penyusul 60 menit.
+  const CATCH_UP_MAX_WAITS = 20;
   const caughtUp = new Set();
   async function catchUpMissedReplies(companyId, connectionId, readyAtSec) {
     const client = manager.getClient(connectionId);
@@ -1649,12 +1651,13 @@ async function buildApp(overrides = {}) {
           await database.updateWhatsappStatus(companyId, status, phoneNumber, connectionId).catch(() => {});
         }
         if (status === 'ready' && connectionId && !config.demoMode) {
-          // Beri waktu WhatsApp Web menarik pesan yang tertunda dulu.
+          // Beri waktu WhatsApp Web menarik pesan yang tertunda dulu, dan jangan
+          // menambah beban selagi Chromium nomor lain masih menyala atau sinkron.
           const readyAtSec = Math.floor(Date.now() / 1000);
-          setTimeout(() => {
+          runWhenIdle(() => {
             catchUpMissedReplies(companyId, connectionId, readyAtSec)
               .catch((error) => app.log.warn({ err: error, companyId }, 'Penyusul balasan gagal'));
-          }, 30_000).unref?.();
+          }, { isBusy: () => Boolean(manager.busyConnection()), delayMs: 30_000, maxWaits: CATCH_UP_MAX_WAITS });
         }
       },
     };

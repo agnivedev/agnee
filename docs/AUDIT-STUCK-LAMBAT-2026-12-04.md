@@ -111,6 +111,14 @@ Keluhan: "suka error ga jelas pas qr code, jangan ada wrong status; selalu ada p
 - Galat cek saldo di pemantau biaya kini dicatat (sebelumnya ditelan).
 - Komentar kode dipangkas ke batasannya saja; riwayat insiden ada di dokumen ini.
 
+### "Sering stuck tapi akhirnya ke-load" (masukan Hanny, 4 Des ±09.15 WIB)
+- Bukti live: Hanny scan QR XL `f46f6dd1`; dialog prod (d205ac1) lama di "Syncing messages…" dengan spinner tanpa angka. Saat itu load server 39 di 1 vCPU, RAM tersedia 0 MB, Chromium XL ±400 MB, `agnee-app-1` 961 MB. Jadi bukan mati: sinkron riwayat WhatsApp berat di host kecil, lalu selesai.
+- Dialog: menautkan dan sinkron kini menampilkan waktu berjalan sejak scan ("Menyinkronkan pesan… 3:05 berjalan"); persen dan bar terukur hanya bila WhatsApp Web mengirim `loading_screen`. Setelah 45 dtk muncul penjelasan: sinkron bisa beberapa menit di server ini, jangan tutup WhatsApp di HP, dialog boleh ditutup. Tidak pernah ditandai gagal dari sisi dialog.
+- Watchdog server: batas 5 menit kini dihitung dari kemajuan terakhir (event fase/persen, atau halaman masih menjawab `getState()`), bukan dari start. Dulu sinkron sehat yang lewat 5 menit total di-restart (lalu `error` setelah 2x). Batas total keras 20 menit tetap ada.
+- Beban sesudah ready: penyusul balasan (baca daftar chat + balas) menunggu sampai tak ada Chromium lain yang menyala/sinkron (`runWhenIdle`, cek tiap 30 dtk, paling lama 10 menit).
+- Tidak bisa dikurangi dari Agnee: jumlah riwayat yang dikirim HP saat menautkan ditentukan WhatsApp (whatsapp-web.js tidak punya opsi "jangan sinkron riwayat penuh"). Yang menentukan tetap RAM/CPU host; lihat insiden LXC 3 Des.
+- Tes: `test/connection-status.test.js` (waktu berjalan, penjelasan lambat, persen), `test/whatsapp-watchdog.test.js` (8 menit sinkron tanpa persen tidak di-restart; halaman diam 5 menit di-restart), `test/concurrency.test.js` (`runWhenIdle`).
+
 ### Belum diperbaiki
 - Nomor yang dinonaktifkan (`is_active=false`) tetap dilanjutkan saat boot dan kini juga oleh pemulih bila `error`: `listAllWhatsappConnections` tidak menyaring `is_active`. Perilaku boot ini sudah ada sebelumnya; perlu keputusan apakah nomor nonaktif boleh tetap menerima pesan.
 

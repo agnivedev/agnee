@@ -231,3 +231,28 @@ test('client pengganti setelah disconnected diawasi watchdog dan gagalnya tercat
     mock.timers.reset();
   }
 });
+
+test('sinkron lambat di host sibuk tidak di-restart selama halaman masih menjawab (XL 4 Des)', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  try {
+    let pageState = 'OPENING'; // hidup, belum CONNECTED
+    const { entry, created } = await startWithFakeClient({
+      getState: () => (pageState === 'hang' ? new Promise(() => {}) : Promise.resolve(pageState)),
+    });
+    entry.state.phase = 'syncing';
+    entry.state.syncPercent = null;
+    entry.state.lastProgressAt = Date.now();
+
+    // 8 menit tanpa persen, halaman tetap menjawab: dulu di-restart di menit ke-5.
+    for (let i = 0; i < 96; i += 1) { mock.timers.tick(5_000); await flush(); }
+    assert.equal(created.length, 1, 'client yang masih hidup tidak dibuat ulang');
+    assert.equal(entry.state.phase, 'syncing');
+
+    // Halaman berhenti menjawab sama sekali: 5 menit kemudian baru dibuat ulang.
+    pageState = 'hang';
+    for (let i = 0; i < 70 && created.length === 1; i += 1) { mock.timers.tick(5_000); await flush(); }
+    assert.equal(created.length, 2, 'halaman yang diam 5 menit dibuat ulang');
+  } finally {
+    mock.timers.reset();
+  }
+});

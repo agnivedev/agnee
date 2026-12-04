@@ -79,7 +79,7 @@ test('memulihkan vs sinkron setelah scan', () => {
   assert.equal(viewFromStatus({ phase: 'starting', account: 'x' }, sup).restoring, true);
   assert.equal(viewFromStatus({ phase: 'starting', account: 'x', disconnectReason: 'LOGOUT' }, sup).restoring, false);
   assert.equal(viewFromStatus({ phase: 'syncing' }, sup).restoring, true, 'dibuka saat sesi lama sinkron');
-  assert.equal(viewFromStatus({ phase: 'syncing' }, { ...sup, current: { kind: 'linking' } }).restoring, false);
+  assert.equal(viewFromStatus({ phase: 'syncing' }, { ...sup, current: { kind: 'linking', since: 0 } }).restoring, false);
 });
 
 test('progress: terukur hanya bila memang terukur, selain itu tak tentu', () => {
@@ -89,8 +89,8 @@ test('progress: terukur hanya bila memang terukur, selain itu tak tentu', () => 
   assert.deepEqual(qr.statusVars, { time: '1:30' });
   assert.deepEqual(describeView({ kind: 'qr', dataUrl: null, expiresAt: null, notice: null }, now).progress, { mode: 'indeterminate' });
   assert.equal(describeView({ kind: 'qr', dataUrl: 'd', expiresAt: null, notice: null }, now).progress, null, 'tanpa batas waktu: tanpa angka palsu');
-  assert.deepEqual(describeView({ kind: 'syncing', percent: 62, restoring: false }, now).progress, { mode: 'determinate', value: 62, max: 100 });
-  assert.deepEqual(describeView({ kind: 'syncing', percent: null, restoring: true }, now).progress, { mode: 'indeterminate' });
+  assert.deepEqual(describeView({ kind: 'syncing', percent: 62, restoring: false, since: now }, now).progress, { mode: 'determinate', value: 62, max: 100 });
+  assert.deepEqual(describeView({ kind: 'syncing', percent: null, restoring: true, since: now }, now).progress, { mode: 'indeterminate' });
   for (const kind of ['checking', 'linking']) assert.deepEqual(describeView({ kind }, now).progress, { mode: 'indeterminate' });
   assert.deepEqual(describeView({ kind: 'starting', restoring: false, notice: null }, now).progress, { mode: 'indeterminate' });
   const queued = describeView({ kind: 'queued', since: now - 30_000, retryAt: now + 90_000, holderId: null }, now);
@@ -107,7 +107,7 @@ test('semua kunci teks dialog ada di ID dan EN', () => {
     { kind: 'checking' }, { kind: 'starting', restoring: true, notice: null }, { kind: 'starting', restoring: false, notice: 'loggedOut' },
     { kind: 'starting', restoring: false, notice: 'conflict' }, { kind: 'starting', restoring: false, notice: 'other' },
     { kind: 'qr', dataUrl: null, expiresAt: null, notice: null }, { kind: 'qr', dataUrl: 'd', expiresAt: 10, notice: null },
-    { kind: 'linking' }, { kind: 'syncing', percent: 1, restoring: false }, { kind: 'syncing', percent: null, restoring: true },
+    { kind: 'linking', since: 0 }, { kind: 'syncing', percent: 1, restoring: false, since: 0 }, { kind: 'syncing', percent: null, restoring: true, since: 0 },
     { kind: 'connected', account: null }, { kind: 'stopped', reason: 'expired' }, { kind: 'stopped', reason: 'idle' },
     ...['loggedOut', 'conflict', 'blocked', 'authFailure', 'other'].map((cause) => ({ kind: 'failed', cause, detail: null })),
     { kind: 'queued', since: 0, retryAt: 10, holderId: null }, { kind: 'queued', since: 0, retryAt: 0, holderId: null }, { kind: 'locked' },
@@ -135,4 +135,29 @@ test('hitung mundur QR memakai sisa umur dari server, bukan jam laptop', () => {
   // Server lama tanpa sisa umur: tetap pakai qrExpiresAt.
   assert.equal(localQrExpiry({ qrExpiresAt: '2026-12-04T02:05:00Z' }, laptopNow), '2026-12-04T02:05:00Z');
   assert.equal(localQrExpiry({ qrExpiresInMs: null, qrExpiresAt: null }, laptopNow), null);
+});
+
+test('sinkron lambat (XL 4 Des, load 39): waktu berjalan + penjelasan jujur, bukan gagal', () => {
+  const scanAt = Date.parse('2026-12-04T02:15:00Z');
+  let view = viewFromStatus({ phase: 'authenticated' }, { ...sup, current: { kind: 'qr', dataUrl: 'data:x', expiresAt: null, notice: null }, now: scanAt });
+  assert.equal(view.kind, 'linking');
+  let text = describeView(view, scanAt + 10_000);
+  assert.deepEqual(text.statusVars, { time: '0:10' });
+  assert.equal(text.notice, null);
+
+  // loading_screen tidak pernah datang: tetap sinkron, waktunya dihitung sejak scan.
+  view = viewFromStatus({ phase: 'syncing', syncPercent: null }, { ...sup, current: view, now: scanAt + 20_000 });
+  text = describeView(view, scanAt + 3 * 60_000 + 5_000);
+  assert.equal(text.status, 'wa.syncingElapsed');
+  assert.deepEqual(text.statusVars, { time: '3:05' });
+  assert.deepEqual(text.progress, { mode: 'indeterminate' });
+  assert.equal(text.notice, 'wa.syncSlow');
+  assert.equal(text.tone, 'pending');
+
+  // Persen dari loading_screen: bar terukur + waktu berjalan.
+  view = viewFromStatus({ phase: 'syncing', syncPercent: 40 }, { ...sup, current: view });
+  text = describeView(view, scanAt + 4 * 60_000);
+  assert.equal(text.status, 'wa.syncProgressElapsed');
+  assert.deepEqual(text.statusVars, { percent: 40, time: '4:00' });
+  assert.deepEqual(text.progress, { mode: 'determinate', value: 40, max: 100 });
 });

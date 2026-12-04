@@ -224,8 +224,9 @@ export function ConnectionDialog({
     return () => clearInterval(retry);
   }, [open, queued, requestQr]);
 
-  // Jam untuk hitung mundur QR dan antrean.
-  const ticking = open && (queued || (view.kind === 'qr' && view.expiresAt !== null));
+  // Jam untuk hitung mundur QR, antrean, dan waktu berjalan menautkan/sinkron.
+  const ticking = open && (queued || view.kind === 'linking' || view.kind === 'syncing'
+    || (view.kind === 'qr' && view.expiresAt !== null));
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!ticking) return;

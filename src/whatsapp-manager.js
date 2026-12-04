@@ -9,9 +9,11 @@ const { Client, LocalAuth } = require('whatsapp-web.js');
 // client boleh "menggantung" sebelum dianggap wedged dan dilaporkan sebagai
 // error — diam selamanya jauh lebih buruk daripada error yang kelihatan.
 const RESUME_TICK_MS = 5_000;
-// Anggaran total sampai client harus mencapai 'ready'. Sinkronisasi akun besar
-// bisa lewat satu menit, jadi budget lama 12 x 5 detik terlalu pendek.
+// Batas TANPA kemajuan (event fase/persen, atau halaman masih menjawab) sebelum
+// client dianggap macet. Di host 1 vCPU yang sibuk, sinkron sehat bisa jauh lebih
+// lama dari 5 menit total (XL 4 Des, load 39), jadi batas total terpisah.
 const RESUME_DEADLINE_MS = 5 * 60_000;
+const RESUME_HARD_CAP_MS = 20 * 60_000;
 // Selama fase 'syncing', selama persennya masih bergerak kita biarkan
 // whatsapp-web.js menyelesaikan sendiri. Berhenti bergerak selama ini =
 // halamannya macet, bukan sedang sibuk.
@@ -1048,12 +1050,15 @@ class WhatsappManager {
     let listenersMissingSince = 0;
     let restarts = 0;
     let crashHandlersAttached = false;
+    // Terakhir halaman menjawab getState(): Chromium hidup walau persen diam.
+    let aliveAt = 0;
 
     const restartOnce = async (reason) => {
       restarts += 1;
       listenersMissingSince = 0;
       // Client baru mendapat jatah 5 menit sendiri, dan pengawas crash-nya sendiri.
       startedAt = Date.now();
+      aliveAt = 0;
       crashHandlersAttached = false;
       log?.warn({ reason, connectionId }, 'Restarting WhatsApp client');
       entry.restoredSessionTimer = null;
@@ -1114,9 +1119,10 @@ class WhatsappManager {
       entry.restoredSessionTimer = null;
       const state = entry.state;
       if (!PENDING_PHASES.includes(state.phase)) return; // ready / error / disconnected
-      if (Date.now() - startedAt > RESUME_DEADLINE_MS) {
-        if (restarts < MAX_RESTARTS) return restartOnce('tidak siap dalam 5 menit');
-        return giveUp('WhatsApp tidak selesai tersambung dalam 5 menit. Coba hubungkan ulang.');
+      const quietMs = Date.now() - Math.max(startedAt, state.lastProgressAt || 0, aliveAt);
+      if (quietMs > RESUME_DEADLINE_MS || Date.now() - startedAt > RESUME_HARD_CAP_MS) {
+        if (restarts < MAX_RESTARTS) return restartOnce('tidak ada kemajuan menuju ready');
+        return giveUp('WhatsApp tidak selesai tersambung. Coba hubungkan ulang.');
       }
       if (!entry.client?.pupPage) return schedule(); // client sedang dibuat ulang
 
@@ -1124,6 +1130,7 @@ class WhatsappManager {
 
       try {
         const connectionState = await within(entry.client.getState().catch(() => null), null);
+        if (connectionState) aliveAt = Date.now();
         if (connectionState === 'CONNECTED') {
           const injected = await within(entry.client.pupPage
             .evaluate(() => Boolean(window.WWebJS)).catch(() => false), false);

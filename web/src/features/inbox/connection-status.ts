@@ -25,9 +25,9 @@ export type PairingView =
   /** Chromium menyala. `notice`: kenapa nomor harus disambungkan ulang. */
   | { kind: 'starting'; restoring: boolean; notice: DisconnectKind | null }
   | { kind: 'qr'; dataUrl: string | null; expiresAt: number | null; notice: DisconnectKind | null }
-  /** QR sudah dipindai; WhatsApp menautkan perangkat. */
-  | { kind: 'linking' }
-  | { kind: 'syncing'; percent: number | null; restoring: boolean }
+  /** QR sudah dipindai; WhatsApp menautkan perangkat. `since`: jam browser saat tahap ini mulai terlihat. */
+  | { kind: 'linking'; since: number }
+  | { kind: 'syncing'; percent: number | null; restoring: boolean; since: number }
   | { kind: 'connected'; account: string | null }
   /** Chromium dimatikan: QR tidak dipindai sampai batasnya, atau nomor diputus. */
   | { kind: 'stopped'; reason: 'expired' | 'idle' }
@@ -60,6 +60,9 @@ export function withLocalQrExpiry<T extends { qrExpiresAt?: string | null; qrExp
   return { ...status, qrExpiresAt: localQrExpiry(status, receivedAt) };
 }
 
+/** Setelah ini dialog menjelaskan bahwa sinkron memang lambat di server ini. */
+export const SLOW_SYNC_MS = 45_000;
+
 /** Sama dengan QR_IDLE_MS bawaan server (src/whatsapp-manager.js). */
 export const QR_WINDOW_MS = 4 * 60_000;
 
@@ -89,7 +92,7 @@ function timeOf(iso?: string | null): number | null {
  */
 export function viewFromStatus(
   status: PairingStatus | null,
-  { canPair, current = null, qrDataUrl = null }: { canPair: boolean; current?: PairingView | null; qrDataUrl?: string | null },
+  { canPair, current = null, qrDataUrl = null, now = Date.now() }: { canPair: boolean; current?: PairingView | null; qrDataUrl?: string | null; now?: number },
 ): PairingView {
   const phase = status?.phase || '';
   const notice = classifyDisconnect(status?.disconnectReason);
@@ -97,9 +100,11 @@ export function viewFromStatus(
     || (current?.kind === 'syncing' && !current.restoring);
 
   if (phase === 'ready' || phase === 'demo') return { kind: 'connected', account: status?.account || null };
-  if (phase === 'authenticated') return { kind: 'linking' };
+  // Waktu berjalan dihitung dari scan sampai tersambung, melewati menautkan dan sinkron.
+  const since = current?.kind === 'linking' || current?.kind === 'syncing' ? current.since : now;
+  if (phase === 'authenticated') return { kind: 'linking', since };
   if (phase === 'syncing') {
-    return { kind: 'syncing', percent: finitePercent(status?.syncPercent), restoring: !afterScan };
+    return { kind: 'syncing', percent: finitePercent(status?.syncPercent), restoring: !afterScan, since };
   }
   if (phase === 'error') {
     return { kind: 'failed', cause: classifyDisconnect(status?.lastError) || 'other', detail: status?.lastError?.trim() || null };
@@ -195,17 +200,30 @@ export function describeView(view: PairingView, now: number): ViewCopy {
         progress: { mode: 'determinate', value: Math.min(left, QR_WINDOW_MS), max: QR_WINDOW_MS },
       };
     }
-    case 'linking':
-      return { title: 'wa.linkingTitle', copy: 'wa.linkingCopy', status: 'wa.linking', progress: { mode: 'indeterminate' }, tone: 'pending', notice: null };
-    case 'syncing':
+    case 'linking': {
+      const elapsed = Math.max(0, now - view.since);
+      return {
+        title: 'wa.linkingTitle', copy: 'wa.linkingCopy', tone: 'pending',
+        status: 'wa.linkingElapsed', statusVars: { time: clock(elapsed) },
+        progress: { mode: 'indeterminate' },
+        notice: elapsed >= SLOW_SYNC_MS ? 'wa.syncSlow' : null,
+      };
+    }
+    case 'syncing': {
+      const elapsed = Math.max(0, now - view.since);
+      const time = clock(elapsed);
       return {
         title: view.restoring ? 'wa.restoreTitle' : 'wa.syncTitle',
         copy: view.restoring ? 'wa.restoring' : 'wa.scanned',
-        tone: 'pending', notice: null,
+        tone: 'pending',
+        notice: elapsed >= SLOW_SYNC_MS ? 'wa.syncSlow' : null,
+        // Persen hanya ada bila WhatsApp Web mengirim loading_screen; tanpa itu
+        // waktu berjalan yang tampil, bukan angka karangan.
         ...(view.percent === null
-          ? { status: 'wa.syncing' as MessageKey, progress: { mode: 'indeterminate' } as Progress }
-          : { status: 'wa.syncProgress' as MessageKey, statusVars: { percent: Math.round(view.percent) }, progress: { mode: 'determinate', value: view.percent, max: 100 } as Progress }),
+          ? { status: 'wa.syncingElapsed' as MessageKey, statusVars: { time }, progress: { mode: 'indeterminate' } as Progress }
+          : { status: 'wa.syncProgressElapsed' as MessageKey, statusVars: { percent: Math.round(view.percent), time }, progress: { mode: 'determinate', value: view.percent, max: 100 } as Progress }),
       };
+    }
     case 'connected':
       return { title: 'wa.connected', copy: 'wa.synced', status: null, progress: null, tone: 'ok', notice: null };
     case 'stopped':

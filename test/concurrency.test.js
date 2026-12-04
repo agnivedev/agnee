@@ -1,6 +1,6 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { runLimited } = require('../src/concurrency.js');
 
@@ -37,4 +37,27 @@ test('withDeadline: hasil tepat waktu diteruskan, yang lambat ditolak dengan cod
   assert.equal(await withDeadline(Promise.resolve(7), 50), 7);
   await assert.rejects(withDeadline(new Promise(() => {}), 20, 'Riwayat WhatsApp'), (err) => err.code === 'DEADLINE' && /Riwayat WhatsApp/.test(err.message));
   await assert.rejects(withDeadline(Promise.reject(new Error('asli')), 50), /asli/);
+});
+
+test('runWhenIdle menunggu Chromium lain selesai sinkron, dengan batas tunggu', () => {
+  const { runWhenIdle } = require('../src/concurrency.js');
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let busy = true;
+    let ran = 0;
+    runWhenIdle(() => { ran += 1; }, { isBusy: () => busy, delayMs: 30_000, maxWaits: 20 });
+    for (let i = 0; i < 3; i += 1) mock.timers.tick(30_000);
+    assert.equal(ran, 0, 'masih sibuk: ditunda');
+    busy = false;
+    mock.timers.tick(30_000);
+    assert.equal(ran, 1);
+
+    // Sibuk terus: tetap jalan setelah batas tunggu.
+    let ran2 = 0;
+    runWhenIdle(() => { ran2 += 1; }, { isBusy: () => true, delayMs: 30_000, maxWaits: 2 });
+    for (let i = 0; i < 3; i += 1) mock.timers.tick(30_000);
+    assert.equal(ran2, 1);
+  } finally {
+    mock.timers.reset();
+  }
 });

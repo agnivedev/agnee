@@ -21,7 +21,10 @@
   sinkron, dan antrean, sisanya indikator tak terukur. Server: 404 `qr_not_ready` membawa fase, status membawa alasan
   putus dan sisa umur QR, batas QR tidak lagi tertahan `destroy()` yang menggantung, event QR dari client lama
   diabaikan, logout dari "Ganti nomor" tidak dilaporkan sebagai dikeluarkan HP, pemulih nomor error menunggu pairing
-  yang sedang berjalan. Detail: `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md` bagian Dialog Connect WhatsApp.
+  yang sedang berjalan. Sinkron yang lambat di host sibuk tampil dengan waktu berjalan dan penjelasan jujur, dan
+  watchdog tidak lagi me-restart sinkron yang masih bergerak (batas 5 menit dihitung dari kemajuan terakhir, batas
+  total 20 menit); penyusul balasan menunggu Chromium lain selesai sinkron. Detail:
+  `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md` bagian Dialog Connect WhatsApp.
 
 - **Balasan keluar dari nomor yang memegang chat, bukan nomor utama (insiden Bull Babe 3 Des 2026 23.40).**
   Pesan masuk lewat whatsapp-web.js tidak pernah menempelkan chat ke nomor penerimanya, jadi kiriman pertama

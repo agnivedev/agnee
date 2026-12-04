@@ -11351,7 +11351,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     await manager.mirrorCurrentQrFromBrowser(conn.id, app.log);
     const waState = manager.getState(conn.id);
     if (!waState.qrDataUrl) return reply.code(404).send(qrNotReadyBody(waState));
-    return { connectionId: conn.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, demoMode: false };
+    return { connectionId: conn.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, qrExpiresAt: waState.qrExpiresAt, demoMode: false };
   });
 
   // Tautkan lewat nomor HP — alternatif QR. Kodenya hanya dikembalikan ke
@@ -11440,7 +11440,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     }
     await manager.mirrorCurrentQrFromBrowser(connConfig.id, app.log);
     if (!waState.qrDataUrl) return reply.code(404).send(qrNotReadyBody(waState));
-    return { connectionId: connConfig.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, demoMode: false };
+    return { connectionId: connConfig.id, qrDataUrl: waState.qrDataUrl, qrGeneratedAt: waState.qrGeneratedAt, qrExpiresAt: waState.qrExpiresAt, demoMode: false };
   });
 
   // ── Export kontak ─────────────────────────────────────────────────────────

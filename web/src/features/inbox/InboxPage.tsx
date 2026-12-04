@@ -140,12 +140,21 @@ export function InboxPage() {
     onWhatsappPhase: (payload) => {
       const phase = String(payload.phase || '');
       const source = payload.connectionId ? String(payload.connectionId) : null;
+      const reason = payload.reason ?? payload.disconnectReason;
+      const settled = phase === 'ready' || phase === 'authenticated' || phase === 'syncing';
       const apply = (current: WhatsappStatus | null): WhatsappStatus => ({
         ...(current || { phase }),
         phase,
         ...(payload.account !== undefined ? { account: payload.account as string } : {}),
         ...(payload.percent !== undefined ? { syncPercent: Number(payload.percent) } : {}),
         ...(payload.error !== undefined ? { lastError: String(payload.error) } : {}),
+        // Dialog pairing menjelaskan alasan putus dan menghitung mundur QR;
+        // keduanya harus ikut berubah per event, bukan menunggu /status.
+        disconnectReason: reason !== undefined ? (reason ? String(reason) : null) : settled ? null : current?.disconnectReason ?? null,
+        qrExpired: Boolean(payload.qrExpired),
+        qrExpiresAt: payload.qrExpiresAt !== undefined
+          ? (payload.qrExpiresAt ? String(payload.qrExpiresAt) : null)
+          : phase === 'waiting_for_qr' ? current?.qrExpiresAt ?? null : null,
       });
       // Setiap nomor punya keadaannya sendiri. Header inbox hanya mengikuti
       // nomor utama; dialog pairing nomor tertentu hanya mengikuti nomor itu.

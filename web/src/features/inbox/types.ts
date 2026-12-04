@@ -73,6 +73,11 @@ export type WhatsappStatus = {
   demoMode?: boolean;
   syncPercent?: number;
   lastError?: string;
+  /** Alasan putus terakhir dari WhatsApp (LOGOUT, CONFLICT, ...). */
+  disconnectReason?: string | null;
+  /** Batas QR tanpa scan; sesudahnya server mematikan Chromium. */
+  qrExpiresAt?: string | null;
+  qrExpired?: boolean;
 };
 
 export type Routing = {

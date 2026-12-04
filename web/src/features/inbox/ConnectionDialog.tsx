@@ -7,31 +7,40 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { WhatsappConnectionState, WhatsappStatus } from './types';
+import {
+  describeView,
+  needsQrPolling,
+  viewFromQrNotReady,
+  viewFromStatus,
+  type PairingView,
+  type Progress,
+} from './connection-status';
 
-type View =
-  | { kind: 'connected'; account: string }
-  // `stopped`: jangan tanya server tiap 3 detik lagi (QR kedaluwarsa atau
-  // nomor lain sedang pairing). Polling itu menyalakan Chromium baru, jadi
-  // dialog yang ditinggal terbuka tidak boleh terus memicunya. Tombol ⟳ tetap jalan.
-  | { kind: 'qr'; dataUrl?: string; note: string; stopped?: boolean }
-  | { kind: 'syncing'; percent?: number; restoring: boolean }
-  | { kind: 'error'; detail?: string }
-  // Server hanya menyiapkan satu QR sekaligus (RAM). Ini antrean, bukan error:
-  // dialog menunggu dan mencoba lagi sendiri. holderId hanya terisi bila nomor
-  // yang sedang dipasang milik company ini sendiri.
-  | { kind: 'queued'; retryAt: number; holderId: string | null }
-  // Agent boleh melihat status koneksi — header inbox memang menampilkannya —
-  // tapi pairing-nya milik supervisor: server menolak /v1/whatsapp/qr,
-  // qr-refresh, dan logout untuk peran lain. Tanpa tampilan ini, agent yang
-  // membuka dialog ini hanya melihat 403 tanpa keterangan.
-  | { kind: 'locked' };
+type QrResponse = { qrDataUrl?: string; qrExpiresAt?: string | null; restarting?: boolean };
+type QrNotReadyBody = { code?: string; phase?: string; disconnectReason?: string | null; qrExpired?: boolean };
+type BusyBody = { retryAfterSec?: number; holderConnectionId?: string | null };
+
+/** Bar progress tanpa inline style (CSP): <progress> untuk yang terukur, animasi CSS untuk yang tidak. */
+function ProgressBar({ progress, label }: { progress: Progress; label: string }) {
+  if (!progress) return null;
+  if (progress.mode === 'indeterminate') {
+    return (
+      <div role="progressbar" aria-label={label} aria-busy="true" className="wa-progress-track">
+        <span className="wa-progress-indeterminate" />
+      </div>
+    );
+  }
+  return <progress className="wa-progress" aria-label={label} value={progress.value} max={progress.max} />;
+}
 
 /**
  * WhatsApp pairing. One company can hold several numbers, so `connectionId`
  * decides which one is being paired; without it, the primary number.
  *
- * The QR arrives two ways — the refresh endpoint answers with one, and the
- * server pushes later ones over SSE. Both paths land here.
+ * What the dialog shows comes from `viewFromStatus` (connection-status.ts):
+ * the server phase, plus the QR image that arrives over SSE or from
+ * qr-refresh. A 404 from qr-refresh carries the server phase and is shown as
+ * that phase, never as an error text.
  */
 export function ConnectionDialog({
   open,
@@ -56,7 +65,7 @@ export function ConnectionDialog({
   const { t } = useI18n();
   const { user } = useSession();
   const canPair = isSupervisorRole(user);
-  const [view, setView] = useState<View>({ kind: 'qr', note: '' });
+  const [view, setView] = useState<PairingView>({ kind: 'checking' });
   const [refreshing, setRefreshing] = useState(false);
   const [changingNumber, setChangingNumber] = useState(false);
   // Tautkan lewat nomor HP: alternatif QR untuk yang memasang dari HP yang sama.
@@ -65,7 +74,7 @@ export function ConnectionDialog({
   const [pairingCode, setPairingCode] = useState<string | null>(null);
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeError, setCodeError] = useState('');
-  const phase = whatsapp?.phase;
+  const [failDetail, setFailDetail] = useState<string | null>(null);
 
   async function requestCode() {
     setCodeBusy(true);
@@ -95,30 +104,54 @@ export function ConnectionDialog({
     return () => clearInterval(timer);
   }, [open, usePhone, pairingCode, connectionId]);
 
-  // quiet: coba ulang dari antrean tanpa mengedipkan tampilan "menyiapkan".
+  /**
+   * Satu pintu ke qr-refresh, dipakai tombol, pembukaan dialog, polling, dan
+   * antrean. `quiet`: jangan kedipkan "memeriksa" dan jangan ubah tampilan
+   * karena galat jaringan sesaat.
+   */
   const requestQr = useCallback(async (quiet = false) => {
-    if (!quiet) setView({ kind: 'qr', note: t('wa.preparing') });
+    if (!quiet) {
+      setFailDetail(null);
+      setView({ kind: 'checking' });
+    }
     try {
-      const data = await api<{ qrDataUrl?: string; restarting?: boolean }>('/v1/whatsapp/qr-refresh', {
+      const data = await api<QrResponse>('/v1/whatsapp/qr-refresh', {
         method: 'POST',
         body: connectionId ? { connectionId } : {},
       });
-      if (data?.qrDataUrl) setView({ kind: 'qr', dataUrl: data.qrDataUrl, note: t('wa.updated') });
-      else if (data?.restarting) setView({ kind: 'qr', note: t('wa.restarting') });
-      else setView({ kind: 'qr', note: t('wa.preparing') });
+      if (data?.qrDataUrl) {
+        const expiresAt = data.qrExpiresAt ? Date.parse(data.qrExpiresAt) : NaN;
+        setView((current) => ({
+          kind: 'qr',
+          dataUrl: data.qrDataUrl || null,
+          expiresAt: Number.isFinite(expiresAt) ? expiresAt : (current.kind === 'qr' ? current.expiresAt : null),
+          notice: current.kind === 'qr' || current.kind === 'starting' ? current.notice : null,
+        }));
+      } else if (data?.restarting) {
+        setView({ kind: 'starting', restoring: false, notice: null });
+      }
     } catch (error) {
-      // While the phase is still 'syncing' this route answers 404 because there
-      // genuinely is no QR yet. Showing the reason beats a button that looks dead.
-      // 409 = nomor lain sedang pairing: tampilkan antrean dan coba lagi sendiri.
       if (error instanceof ApiError && error.status === 409) {
-        const body = (error.body || {}) as { retryAfterSec?: number; holderConnectionId?: string | null };
+        const body = (error.body || {}) as BusyBody;
         const waitSec = Math.min(Math.max(Number(body.retryAfterSec) || 60, 15), 10 * 60);
-        setView({ kind: 'queued', retryAt: Date.now() + waitSec * 1000, holderId: body.holderConnectionId || null });
+        setView((current) => ({
+          kind: 'queued',
+          since: current.kind === 'queued' ? current.since : Date.now(),
+          retryAt: Date.now() + waitSec * 1000,
+          holderId: body.holderConnectionId || null,
+        }));
         return;
       }
-      setView({ kind: 'qr', note: messageFromError(error, t('wa.waiting')) });
+      const body = error instanceof ApiError ? (error.body || {}) as QrNotReadyBody : null;
+      if (error instanceof ApiError && error.status === 404 && body?.code === 'qr_not_ready') {
+        setView((current) => viewFromQrNotReady(body, { canPair, current }));
+        return;
+      }
+      if (quiet) return;
+      setFailDetail(messageFromError(error, ''));
+      setView({ kind: 'failed', cause: 'other', detail: null });
     }
-  }, [connectionId, t]);
+  }, [connectionId, canPair]);
 
   // Decide what the dialog shows the moment it opens, from the phase the app
   // already knows — not from a fresh request the operator would have to wait for.
@@ -129,100 +162,80 @@ export function ConnectionDialog({
       setUsePhone(false);
       setPairingCode(null);
       setCodeError('');
+      setFailDetail(null);
+      setView({ kind: 'checking' });
       return;
     }
     if (opened.current) return;
-    // Tunggu keadaan nomor ini diketahui. Tanpa itu `phase` masih kosong dan
-    // dialog langsung meminta QR baru — untuk nomor yang sebenarnya tersambung.
+    // Tunggu keadaan nomor ini diketahui. Tanpa itu dialog langsung meminta QR
+    // baru — untuk nomor yang sebenarnya tersambung.
     if (!whatsapp) return;
     opened.current = true;
-
-    if (phase === 'ready' || phase === 'demo') {
-      setView({ kind: 'connected', account: whatsapp?.account || t('wa.connected') });
-      return;
+    const next = viewFromStatus(whatsapp, { canPair, qrDataUrl: qrFromEvent });
+    setView(next);
+    // Membuka dialog = ingin memasangkan nomor: nyalakan atau ambil QR-nya.
+    if (canPair && (next.kind === 'checking' || next.kind === 'stopped' || (next.kind === 'qr' && !next.dataUrl))) {
+      void requestQr(next.kind === 'qr');
     }
-    if (phase === 'starting') {
-      // "Sudah terhubung, memulihkan" hanya benar untuk nomor yang pernah
-      // tersambung. Nomor baru yang Chromium-nya masih start menunggu QR.
-      setView(whatsapp?.account ? { kind: 'syncing', restoring: true } : { kind: 'qr', note: t('wa.restarting') });
-      return;
-    }
-    if (phase === 'authenticated' || phase === 'syncing') {
-      setView({ kind: 'syncing', percent: whatsapp?.syncPercent, restoring: false });
-      return;
-    }
-    if (phase === 'error') {
-      setView({ kind: 'error', detail: whatsapp?.lastError });
-      return;
-    }
-    if (!canPair) {
-      setView({ kind: 'locked' });
-      return;
-    }
-    void requestQr();
-  }, [open, phase, whatsapp, requestQr, canPair, t]);
+  }, [open, whatsapp, qrFromEvent, requestQr, canPair]);
 
   // Follow the live phase while the dialog stays open.
   useEffect(() => {
-    if (!open || !opened.current) return;
-    if (qrFromEvent) {
-      setView((current) => (current.kind === 'qr' ? { ...current, dataUrl: qrFromEvent, note: t('wa.updated') } : current));
-    }
-    if (phase === 'authenticated') setView({ kind: 'syncing', restoring: false });
-    if (phase === 'syncing') setView({ kind: 'syncing', percent: whatsapp?.syncPercent, restoring: false });
-    if (phase === 'error') setView({ kind: 'error', detail: whatsapp?.lastError });
-    // Server mematikan Chromium yang QR-nya lama tidak di-scan.
-    if (phase === 'disconnected') {
-      setView((current) => (current.kind === 'qr' ? { kind: 'qr', note: t('wa.qrExpired'), stopped: true } : current));
-    }
-    if (phase === 'ready') {
-      setView({ kind: 'connected', account: whatsapp?.account || t('wa.connected') });
-      onReady();
-      // Pairing is done; do not hold the modal hostage to the history load that
-      // runs after WhatsApp reports ready.
-      const timer = setTimeout(onClose, 900);
-      return () => clearTimeout(timer);
-    }
-  }, [open, phase, qrFromEvent, whatsapp, onClose, onReady, t]);
+    if (!open || !opened.current || !whatsapp) return;
+    setView((current) => {
+      const next = viewFromStatus(whatsapp, { canPair, current, qrDataUrl: qrFromEvent });
+      // Antrean dan "memeriksa" adalah keadaan dialog, bukan keadaan server:
+      // fase lama nomor ini (mis. 'disconnected') tidak boleh menimpanya.
+      if ((current.kind === 'queued' || current.kind === 'checking') && (next.kind === 'stopped' || next.kind === 'checking')) return current;
+      // Galat dari permintaan dialog sendiri bertahan sampai fase server berubah.
+      if (current.kind === 'failed' && next.kind === 'stopped') return current;
+      return next;
+    });
+  }, [open, whatsapp, qrFromEvent, canPair]);
+
+  const isConnected = view.kind === 'connected';
+  useEffect(() => {
+    if (!open || !opened.current || !isConnected) return;
+    onReady();
+    // Pairing is done; do not hold the modal hostage to the history load that
+    // runs after WhatsApp reports ready.
+    const timer = setTimeout(onClose, 900);
+    return () => clearTimeout(timer);
+  }, [open, isConnected, onClose, onReady]);
 
   // Cadangan bila event SSE 'whatsapp_phase' terlewat (stream putus/disangga
-  // proxy, atau QR terbit sebelum dialog terbuka): selama dialog masih menunggu
-  // gambar QR, tanya server tiap 3 detik sampai gambarnya ada.
-  const waitingForImage = view.kind === 'qr' && !view.dataUrl && !view.stopped && !usePhone;
+  // proxy, atau QR terbit sebelum dialog terbuka): selama gambar QR belum ada,
+  // tanya server tiap 3 detik. Berhenti di 'stopped': polling itu menyalakan
+  // Chromium, jadi dialog yang ditinggal terbuka tidak boleh terus memicunya.
+  const polling = open && canPair && !usePhone && needsQrPolling(view);
   useEffect(() => {
-    if (!open || !waitingForImage) return;
-    const timer = setInterval(() => {
-      api<{ qrDataUrl?: string }>('/v1/whatsapp/qr-refresh', {
-        method: 'POST',
-        body: connectionId ? { connectionId } : {},
-      })
-        .then((data) => {
-          if (data?.qrDataUrl) setView({ kind: 'qr', dataUrl: data.qrDataUrl, note: t('wa.updated') });
-        })
-        .catch(() => {});
-    }, 3_000);
+    if (!polling) return;
+    const timer = setInterval(() => { void requestQr(true); }, 3_000);
     return () => clearInterval(timer);
-  }, [open, waitingForImage, connectionId, t]);
+  }, [polling, requestQr]);
 
-  // Antrean: tanya lagi tiap 15 detik (jawaban 409 tidak menyalakan Chromium,
-  // jadi murah) dan hitung mundur perkiraan supaya operator tahu dialognya hidup.
+  // Antrean: tanya lagi tiap 15 detik (jawaban 409 tidak menyalakan Chromium).
   const queued = view.kind === 'queued';
-  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!open || !queued) return;
-    const tick = setInterval(() => setNow(Date.now()), 1_000);
     const retry = setInterval(() => { void requestQr(true); }, 15_000);
-    return () => { clearInterval(tick); clearInterval(retry); };
+    return () => clearInterval(retry);
   }, [open, queued, requestQr]);
+
+  // Jam untuk hitung mundur QR dan antrean.
+  const ticking = open && (queued || (view.kind === 'qr' && view.expiresAt !== null));
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!ticking) return;
+    setNow(Date.now());
+    const tick = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(tick);
+  }, [ticking]);
 
   const holder = view.kind === 'queued' && view.holderId
     ? numbers?.find((item) => item.connectionId === view.holderId) || null
     : null;
   const holderLabel = holder ? holder.label || holder.account || holder.connectionId.slice(0, 6) : '';
-  const waitLeft = view.kind === 'queued' ? Math.max(0, Math.ceil((view.retryAt - now) / 1000)) : 0;
-  const waitText = waitLeft > 0
-    ? t('wa.queueEta', { time: `${Math.floor(waitLeft / 60)}:${String(waitLeft % 60).padStart(2, '0')}` })
-    : t('wa.queueSoon');
 
   async function changeNumber() {
     setChangingNumber(true);
@@ -230,51 +243,31 @@ export function ConnectionDialog({
       // Tanpa connectionId server memutus nomor UTAMA — padahal dialog ini bisa
       // sedang menampilkan nomor kedua.
       await api('/v1/whatsapp/logout', { method: 'POST', body: connectionId ? { connectionId } : {} });
-      setView({ kind: 'syncing', restoring: true });
+      setView({ kind: 'starting', restoring: false, notice: null });
     } catch (error) {
-      setView({ kind: 'qr', note: messageFromError(error, t('wa.waiting')) });
+      setFailDetail(messageFromError(error, ''));
+      setView({ kind: 'failed', cause: 'other', detail: null });
     } finally {
       setChangingNumber(false);
     }
   }
 
-  const title =
-    view.kind === 'connected'
-      ? t('wa.connected')
-      : view.kind === 'syncing'
-        ? view.restoring
-          ? t('wa.restoreTitle')
-          : t('wa.syncTitle')
-        : view.kind === 'error'
-          ? t('wa.connectionSlow')
-          : view.kind === 'queued'
-            ? t('wa.queueTitle')
-          : view.kind === 'locked'
-            ? t('wa.pairingLocked')
-            : t('wa.connect');
-
-  const copy =
-    view.kind === 'connected'
-      ? t('wa.synced')
-      : view.kind === 'syncing'
-        ? view.restoring
-          ? t('wa.restoring')
-          : t('wa.scanned')
-        : view.kind === 'error'
-          ? view.detail?.trim() || t('wa.connectionSlowCopy')
-          : view.kind === 'queued'
-            ? holderLabel ? t('wa.queueOwnCopy', { label: holderLabel }) : t('wa.queueOtherCopy')
-          : view.kind === 'locked'
-            ? t('wa.pairingLockedCopy')
-            : usePhone
-              ? pairingCode ? t('wa.codeCopy') : t('wa.phoneCopy')
-              : t('wa.scan');
+  const described = describeView(view, now);
+  const detail = view.kind === 'failed' ? (view.detail || failDetail) : null;
+  const title = t(described.title);
+  const copy = view.kind === 'queued'
+    ? holderLabel ? t('wa.queueOwnCopy', { label: holderLabel }) : t('wa.queueOtherCopy')
+    : view.kind === 'qr' && usePhone
+      ? pairingCode ? t('wa.codeCopy') : t('wa.phoneCopy')
+      : t(described.copy, described.copyVars);
+  const statusText = described.status ? t(described.status, described.statusVars) : '';
+  const canRetry = canPair && (view.kind === 'stopped' || (view.kind === 'failed' && view.cause !== 'blocked'));
 
   return (
     <Dialog open={open} onClose={onClose} labelledBy="connectionDialogTitle">
       <div className="relative p-[34px] text-center">
         <div className="absolute top-2.5 right-2.5 flex gap-2">
-          {view.kind === 'qr' ? (
+          {view.kind === 'qr' && canPair ? (
             <button
               type="button"
               title={t('wa.refreshQr')}
@@ -282,7 +275,7 @@ export function ConnectionDialog({
               disabled={refreshing}
               onClick={async () => {
                 setRefreshing(true);
-                await requestQr();
+                await requestQr(true);
                 setTimeout(() => setRefreshing(false), 400);
               }}
               className={cn(
@@ -307,6 +300,7 @@ export function ConnectionDialog({
           <div role="tablist" aria-label={t('wa.numbers')} className="mt-4 flex flex-wrap justify-center gap-2">
             {numbers.map((item) => {
               const on = item.phase === 'ready' || item.phase === 'demo';
+              const failed = item.phase === 'error' || item.phase === 'auth_failure';
               const current = connectionId ? item.connectionId === connectionId : Boolean(item.isPrimary);
               return (
                 <button
@@ -320,7 +314,7 @@ export function ConnectionDialog({
                     current ? 'border-green bg-green/10 font-semibold' : 'border-border bg-white/60 hover:bg-green/5',
                   )}
                 >
-                  <span className={cn('size-[7px] rounded-full', on ? 'bg-green' : 'bg-[#d59b34]')} />
+                  <span className={cn('size-[7px] rounded-full', on ? 'bg-green' : failed ? 'bg-danger' : 'bg-[#d59b34]')} />
                   {item.label || item.account || item.connectionId.slice(0, 6)}
                 </button>
               );
@@ -328,30 +322,10 @@ export function ConnectionDialog({
           </div>
         ) : null}
 
-        {view.kind === 'queued' ? (
-          <div className="mt-5 grid gap-3 rounded-2xl border border-border bg-white/70 p-5">
-            <span aria-hidden className="mx-auto grid size-8 animate-spin place-items-center rounded-full border-2 border-green/25 border-t-green" />
-            <strong className="text-sm" aria-live="polite">{waitText}</strong>
-            <span className="text-xs text-muted">{t('wa.queueAuto')}</span>
-            <div className="flex flex-wrap justify-center gap-2">
-              {holder && onSelectNumber ? (
-                <Button onClick={() => onSelectNumber(holder.connectionId)}>
-                  {t('wa.queueScanHolder', { label: holderLabel })}
-                </Button>
-              ) : null}
-              <Button
-                variant="outline"
-                disabled={refreshing}
-                onClick={async () => {
-                  setRefreshing(true);
-                  await requestQr(true);
-                  setRefreshing(false);
-                }}
-              >
-                {refreshing ? t('wa.queueChecking') : t('wa.queueTryNow')}
-              </Button>
-            </div>
-          </div>
+        {described.notice ? (
+          <p role="status" className="mt-4 mb-0 rounded-xl border border-[#d59b34]/35 bg-[#d59b34]/10 px-4 py-3 text-left text-[13px] text-ink">
+            {t(described.notice)}
+          </p>
         ) : null}
 
         {view.kind === 'qr' && usePhone ? (
@@ -395,67 +369,71 @@ export function ConnectionDialog({
           </div>
         ) : null}
 
-        {view.kind === 'syncing' || view.kind === 'error' ? (
-          <div
-            className={cn(
-              'mt-5 grid gap-2 rounded-2xl border p-5',
-              view.kind === 'error' ? 'border-danger/25 bg-danger/6' : 'border-border bg-white/70',
-            )}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                'mx-auto grid size-8 place-items-center rounded-full',
-                view.kind === 'error'
-                  ? 'bg-danger/12 font-bold text-danger'
-                  : 'animate-spin border-2 border-green/25 border-t-green',
-              )}
-            >
-              {view.kind === 'error' ? '!' : ''}
-            </span>
-            <strong className="text-sm">{view.kind === 'error' ? t('wa.connectionSlow') : t('wa.syncing')}</strong>
-            <span className="text-xs text-muted">
-              {view.kind === 'error'
-                ? view.detail?.trim() || t('wa.connectionSlowCopy')
-                : Number.isFinite(view.percent)
-                  ? t('wa.syncProgress', { percent: Math.round(view.percent as number) })
-                  : view.restoring
-                    ? t('wa.usuallyQuick')
-                    : t('wa.keepOpen')}
-            </span>
+        {described.progress && !(view.kind === 'qr' && usePhone) ? (
+          <div className="mx-auto mt-5 grid w-[min(100%,300px)] gap-2">
+            <ProgressBar progress={described.progress} label={statusText || title} />
+            {statusText ? <span className="text-xs text-muted" aria-live="polite">{statusText}</span> : null}
           </div>
         ) : null}
 
-        {view.kind === 'qr' && canPair ? (
-          <button
-            type="button"
-            onClick={() => { setUsePhone((on) => !on); setCodeError(''); }}
-            className="mt-4 cursor-pointer border-0 bg-transparent p-0 text-[13px] font-bold text-green-dark underline underline-offset-2 hover:text-ink"
-          >
-            {usePhone ? t('wa.useQr') : t('wa.usePhone')}
-          </button>
+        {view.kind === 'failed' ? (
+          <div className="mt-5 grid gap-1 rounded-2xl border border-danger/25 bg-danger/6 p-4 text-left">
+            <strong className="text-sm text-danger">{t('wa.failedTitle')}</strong>
+            {detail ? <span className="font-mono text-[11px] text-muted">{t('wa.failedDetail', { detail })}</span> : null}
+          </div>
         ) : null}
 
-        {view.kind === 'error' && canPair ? (
-          // Dulu teks biasa: di tampilan error tidak ada jalan mengulang selain
-          // memuat ulang halaman, dan itu pun tidak memulai ulang client.
-          <button
-            type="button"
+        {view.kind === 'queued' ? (
+          <div className="mt-4 grid gap-3">
+            <span className="text-xs text-muted">{t('wa.queueAuto')}</span>
+            <div className="flex flex-wrap justify-center gap-2">
+              {holder && onSelectNumber ? (
+                <Button onClick={() => onSelectNumber(holder.connectionId)}>
+                  {t('wa.queueScanHolder', { label: holderLabel })}
+                </Button>
+              ) : null}
+              <Button
+                variant="outline"
+                disabled={refreshing}
+                onClick={async () => {
+                  setRefreshing(true);
+                  await requestQr(true);
+                  setRefreshing(false);
+                }}
+              >
+                {refreshing ? t('wa.queueChecking') : t('wa.queueTryNow')}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {canRetry ? (
+          <Button
+            className="mt-5"
             disabled={refreshing}
             onClick={async () => {
               setRefreshing(true);
               await requestQr();
               setRefreshing(false);
             }}
-            className="mt-4 mb-0 cursor-pointer rounded-lg border-0 bg-green/10 px-4 py-2 font-mono text-[11px] text-muted transition hover:bg-green/18 disabled:cursor-wait disabled:opacity-60"
           >
-            {t('wa.refresh')}
+            {t('wa.newQr')}
+          </Button>
+        ) : null}
+
+        {view.kind === 'qr' && canPair ? (
+          <button
+            type="button"
+            onClick={() => { setUsePhone((on) => !on); setCodeError(''); }}
+            className="mt-4 block w-full cursor-pointer border-0 bg-transparent p-0 text-[13px] font-bold text-green-dark underline underline-offset-2 hover:text-ink"
+          >
+            {usePhone ? t('wa.useQr') : t('wa.usePhone')}
           </button>
-        ) : (
-          <p className="mt-4 mb-0 font-mono text-[11px] text-muted">
-            {view.kind === 'qr' && !usePhone ? view.note : view.kind === 'qr' ? '' : view.kind === 'connected' ? view.account : view.kind === 'error' ? t('wa.refresh') : ''}
-          </p>
-        )}
+        ) : null}
+
+        {view.kind === 'connected' ? (
+          <p className="mt-4 mb-0 font-mono text-[11px] text-muted">{view.account || ''}</p>
+        ) : null}
 
         {view.kind === 'connected' && canPair ? (
           <button

@@ -120,7 +120,7 @@ Keluhan: "suka error ga jelas pas qr code, jangan ada wrong status; selalu ada p
 - Tes: `test/connection-status.test.js` (waktu berjalan, penjelasan lambat, persen), `test/whatsapp-watchdog.test.js` (8 menit sinkron tanpa persen tidak di-restart; halaman diam 5 menit di-restart), `test/concurrency.test.js` (`runWhenIdle`).
 
 ### Belum diperbaiki
-- Nomor yang dinonaktifkan (`is_active=false`) tetap dilanjutkan saat boot dan kini juga oleh pemulih bila `error`: `listAllWhatsappConnections` tidak menyaring `is_active`. Perilaku boot ini sudah ada sebelumnya; perlu keputusan apakah nomor nonaktif boleh tetap menerima pesan.
+- Nomor yang dinonaktifkan (`is_active=false`) tetap dilanjutkan saat boot dan oleh pemulih bila `error`. Ini disengaja, bukan bug: menonaktifkan hanya menghentikan percakapan BARU, chat yang sudah menempel tetap dilayani nomor itu (lihat route PATCH koneksi WhatsApp), jadi client-nya harus tetap hidup.
 
 ## Tidak diperbaiki (dan kenapa)
 

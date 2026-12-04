@@ -23,10 +23,17 @@ Agnee harus berada di tengah:
 | K1 | Nomor & mode | **Keduanya bisa di-setup**: mode per nomor, dan satu nomor campur dengan deteksi per chat. "Buat solusi coding dan features proper yang ga AI slop." |
 | K2 | Induk template diperbarui | **Ada pilihan untuk menerapkan ke spin off**: AI menyusun usulan perubahan, user menyetujui butir mana saja yang dipakai. |
 | K3 | Sumber "browsing" sebelum tanya tim | **Internal + web hanya untuk pengetahuan umum.** Harga, stok, kebijakan, dan janji company tidak pernah dari web. |
-| K4 | Kabar tunggu ke customer | **15 menit + 1 jam (jam buka), maksimal 2 kali, angka bisa diatur per company.** |
+| K4 | Kabar tunggu ke customer | ~~15 menit + 1 jam~~ **diganti K8** (popup 09.50). |
 | K5 | Arti "finetune" | **Paket SOP berlapis** (prompt berlapis + contoh percakapan + alat per mode + penjaga kode + uji otomatis per model), **tanpa melatih model**. |
 | K6 | Mode fase pertama | **Sales + CS.** HR, Purchasing/Vendor, dan Penagihan menyusul. |
 | K7 | Klien lama | **Tetap `standard`, dipindah satu per satu** (pemetaan otomatis yang bisa dibatalkan, shadow, simulate, nyala atas perintah Hanny). |
+| K8 | Anti halu (popup 09.50) | **Tangga 3 langkah**: (1) cari sendiri di playbook/katalog/data, (2) tanya balik customer **sekali** kalau ambigu, (3) baru tanya tim lewat Tasks/grup departemen. Kabar "lagi aku cek sama tim" mengikuti jam kerja: **di jam kerja setelah 5 menit** tanpa jawaban tim; **di luar jam kerja AI langsung bilang tim menjawab besok dengan jam yang jelas.** |
+| K9 | Persona | **Satu nama per company**; gaya bicara menyesuaikan mode: customer hangat/menjual, karyawan formal, vendor tegas. |
+| K10 | Mode per chat | **Daftar kontak karyawan/vendor di Agnee (bisa impor)**: nomor terdaftar langsung masuk mode itu. Nomor lain ditebak AI dari isi chat, default Sales/CS. |
+| K11 | Tasks | **Dua arah sekaligus**: AI memberi tugas ke manusia dan manusia memberi tugas ke AI, di atas fondasi Tasks yang ada. |
+| K12 | Departemen | **Bereskan 8 temuan audit grup ESBEJE 18 Nov dulu**, sebelum mode baru. |
+| K13 | Follow-up | **Desain general 29 Nov disetujui**: 1 kartu = 1 tahap Funnel, maks 3 pesan, jeda makin panjang, 08–20, berhenti saat stop/menolak/dipegang manusia (`docs/handover/HANDOVER-SISTEM-20261129-FOLLOWUP-GENERAL.md`). |
+| K14 | Cara kerja | **Tiap fase dikerjakan di sesi terpisah.** Bagian 8 memuat lingkup, file, tes, dan dampak per fase. |
 
 ### Goals
 - Turunkan balasan "lempar ke tim" yang sebenarnya bisa dijawab, tanpa menaikkan karangan.
@@ -183,18 +190,17 @@ Langkah baru di antara "penjaga menilai tidak yakin" dan "tanya departemen":
 1. **Cari internal** (kode, tanpa LLM tambahan bila bisa): semua topic playbook (bukan hanya produk aktif), Fakta, katalog/DealPOS (`cek_harga` yang ada), **jawaban departemen sebelumnya** (`department_questions` answered, tanpa batas 3 jam, dicocokkan per barang/topik), usulan knowledge yang sudah disetujui, dan riwayat chat ini.
 2. **Web hanya untuk pengetahuan umum**: alat baru `cari_info_umum` (Serper) untuk kelas topik `umum` (cara pakai, spesifikasi merek, istilah, perbandingan bahan). **Dilarang** untuk harga, stok, ongkir, transfer, order, diskon, kebijakan, jadwal, atau janji. Hasil web diberi penanda internal; penjaga harga/janji memperlakukan angka dari web sebagai **bukan sumber**.
 3. Bila hasil ditemukan → giliran diulang dengan hasil itu sebagai konteks (satu kali, dicatat di `tool_journal`).
-4. Bila tetap ambigu ke customer → `ask_customer` (satu pertanyaan spesifik, aturan lama). Bila ambigu ke company → `ask_department`.
+4. Bila tetap ambigu ke customer → `ask_customer` (satu pertanyaan spesifik), **maksimal sekali per topik** (K8): kalau AI sudah bertanya balik soal topik yang sama dalam 3 giliran terakhir dan customer sudah menjawab, langkah berikutnya tanya tim, bukan bertanya lagi. Bila ambigu ke company → `ask_department`.
 
 **Ukuran "terlalu bodoh"**: detektor kode untuk balasan yang menunda ("saya tanyakan tim dulu") padahal (a) tidak ada `ask_department` yang dipanggil, atau (b) langkah 1 menemukan jawaban. Detektor ini memaksa regenerasi (memperluas `noEmptyDelay` yang ada) dan dicatat sebagai `deflection` di laporan supervisor. Target: turun dari 9% (ESBEJE) ke <3% tanpa naiknya kejadian penjaga harga.
 
-### 5.5 Kabar tunggu ke customer (K4)
-- Saat bertanya ke tim: kalimat tunggu seperti sekarang (`ensureHolding`).
-- **T+15 menit jam buka** tanpa jawaban → kabar 1: menyebut topiknya, mis. "Soal stok MU 480 masih kami cek ke gudang ya Kak, sebentar lagi kami kabari."
-- **T+60 menit jam buka** → kabar 2, kalimat berbeda. **Maksimal 2 kabar per pertanyaan.**
-- Tidak dikirim bila: jawaban sudah masuk, staf manusia sudah membalas sejak pertanyaan dibuat, chat dipegang manusia, atau di luar jam buka (menunggu jam buka berikutnya). Supervisor dilonceng bersamaan dengan kabar 2.
+### 5.5 Kabar tunggu ke customer (K8)
+- **Ditanya di jam kerja** (jam buka lokasi, fallback 09–18 Sen–Sab dari `reminder-schedule.js`): kalimat tunggu seperti sekarang (`ensureHolding`). Bila **5 menit** tanpa jawaban tim → kabar 1 yang menyebut topiknya, mis. "Soal stok MU 480 lagi aku cek sama tim ya Kak, sebentar lagi aku kabari." Kabar 2 opsional di menit 60 (bawaan nyala, bisa dimatikan). **Maksimal 2 kabar per pertanyaan.**
+- **Ditanya di luar jam kerja**: kalimat tunggu langsung diganti kalimat yang menyebut kapan tim menjawab, dengan jam yang jelas dari jadwal buka berikutnya: "Tim kami sudah di luar jam kerja, Kak. Jawabannya aku kabari **besok (Selasa) mulai jam 09.00** ya." Kalau buka berikutnya bukan besok, sebut hari: "**Senin mulai jam 09.00**". Tidak ada kabar tambahan di luar jam kerja; hitungan 5 menit mulai saat jam kerja dibuka.
+- Tidak dikirim bila: jawaban sudah masuk, staf manusia sudah membalas sejak pertanyaan dibuat, atau chat dipegang manusia. Supervisor dilonceng bersamaan dengan kabar terakhir.
 - Kabar terakhir "belum bisa kami pastikan" tetap seperti sekarang di pengingat terakhir.
-- Pengaturan per company: `customer_wait_updates` (`[15, 60]`, bisa diubah, maksimal 3 angka) dan saklar **mati bawaan**.
-- Kalimat kabar dari template per bahasa (id/en) + topik dari pertanyaan, bukan LLM bebas, supaya tidak menjanjikan apa pun.
+- Pengaturan per company: `customer_wait_updates` (bawaan saat dinyalakan `[5, 60]`, maksimal 3 angka) dan saklar **mati bawaan**.
+- Kalimat kabar diambil dari template per bahasa (id/en) dengan topik dari pertanyaan, bukan LLM bebas. Sapaan aku/kami mengikuti identitas AI company.
 
 ### 5.6 Penjaga kode vs prompt
 Prinsip yang sudah terbukti (riwayat kosong, "menanyakan balik maksud", harga dikarang): **aturan yang pernah lolos di prompt saja harus ditegakkan kode.** Yang ditambah:
@@ -211,13 +217,32 @@ Prinsip yang sudah terbukti (riwayat kosong, "menanyakan balik maksud", harga di
   2. **Model asli (manual, berbayar)**: tombol di /superhuman "Uji kepatuhan model" yang menjalankan set uji ke tiap model di rantai company lewat `/v1/coach/simulate`. Hasil: skor per model per mode. Karena saldo OpenRouter tipis, jalannya hanya atas perintah Hanny, dan ditampilkan perkiraan biaya sebelum jalan (layar superhuman saja).
 - Model yang gagal ambang di suatu mode tidak boleh dipilih untuk mode itu (peringatan di Pengaturan AI). Di layar pelanggan hanya tampil tingkatan Low/Medium/High/Top-end (`src/model-tiers.js`).
 
+### 5.8 Persona: satu nama, gaya per mode (K9)
+- Nama dan identitas tetap satu per company (`companies.ai_identity` + persona di playbook). Yang berbeda per mode hanya **gaya**: blok `tone` di `mode.json` tiap pack (customer: hangat dan menjual; karyawan/`internal_ops`: formal dan lugas; vendor/`purchasing`: tegas dan sopan).
+- Layar persona terstruktur di Latih AI: nama, sapaan ke customer (Kak/Bapak-Ibu), aku/saya/kami, emoji boleh/tidak, dan pratinjau satu kalimat per mode. Persona di playbook lama tetap dibaca; layar ini menulis ke lapisan L2.
+
+### 5.9 Kontak karyawan & vendor (K10)
+- Fondasi sudah ada: anggota departemen (`company_members.whatsapp_number`) dan pihak ketiga (`third_parties`). Yang ditambah: satu layar **Kontak** (Pengaturan) yang menggabungkan keduanya, dengan peran `karyawan` | `vendor` | `mitra`, impor CSV/vCard (nama, nomor, peran, departemen), dan normalisasi nomor (+62, LID).
+- Penentuan mode per chat (urutan): kontak terdaftar → mode dari perannya (karyawan → `internal_ops`, vendor → `purchasing` ketika F6 ada, sebelum itu `internal_ops`); pilihan manual staf; tebakan AI dari isi chat (hanya untuk nomor tak dikenal), default Sales/CS sesuai mode nomor.
+
+### 5.10 Tasks dua arah (K11)
+**Yang sudah ada** (origin/main): Tasks = penugasan **chat** ke orang (`conversation_routing.assignee_user_id`, `/v1/tasks`, notifikasi `createTaskNotification`, SLA jam kerja `src/sla.js`). AI bisa menyerahkan chat ke manusia dengan catatan (kartu serah-terima) dan bertanya ke departemen (`department_questions`, pengingat, relay jawaban).
+**Yang ditambah:**
+- **Task bebas** yang tidak terikat chat, atau terikat chat sebagai rujukan: tabel `tasks` (judul, isi, `assignee_kind` user|department|ai, `assignee_id`, `chat_id` opsional, `due_at`, status open/done/cancelled, `created_by_kind` user|ai, hasil). Pertanyaan departemen dari AI tampil sebagai task (`kind='department_question'`, menunjuk `department_questions.id`) tanpa memindahkan datanya.
+- **AI → manusia**: AI membuat task dengan alat `buat_tugas` (mis. "cek transfer Rp 1,2 jt dari Budi", tenggat, departemen). SLA dan lonceng memakai `src/sla.js` yang ada. Jawaban/penyelesaian task bisa di-relay ke customer lewat jalur relay departemen yang ada.
+- **Manusia → AI**: staf membuat task untuk AI dari inbox atau layar Tasks: "follow up Budi besok jam 10", "kirim penawaran ke Lead ini", "tanyakan stok ke vendor X". AI mengeksekusi di jam yang ditentukan lewat penyapu, memakai jalur balasan biasa (penjaga, pagar chat duluan, jeda), lalu menulis hasil di task. Tindakan yang keluar dari Agnee (kirim WA ke Lead yang belum pernah chat, broadcast) tetap butuh persetujuan sesuai pagar yang ada.
+- Satu layar **Tasks** dengan filter "untuk saya", "untuk AI", "dari AI", dan "per departemen".
+
+### 5.11 Follow-up general (K13)
+Mengikuti dokumen 29 Nov yang sudah disetujui: `availableStages` per company, brief tahap umum yang tidak khas toko bangunan, 1 kartu = 1 tahap Funnel berisi maksimal 3 pesan dengan jeda makin panjang, jam kirim 08–20, berhenti saat customer minta stop/menolak/chat dipegang manusia, satu tombol simpan, dan `follow_up_plans` + kolom `stage`. Kelak mode mengatur apakah follow-up berlaku (CS tidak).
+
 ---
 
-## 6. Data & migrasi (nomor 118 ke atas; 117 dipakai cabang WA/QR)
+## 6. Data & migrasi (nomor final diambil tiap sesi fase saat mulai; nama file di bawah hanya ilustrasi)
 - `118_mode_packs.sql`: `mode_packs` (id, company_id, base_code, base_version, name, sections jsonb, locked jsonb, status draft/active, created_via manual/ai), `mode_pack_versions`, `mode_pack_update_proposals` (pack_id, from_version, to_version, items jsonb, status).
 - `119_conversation_modes.sql`: `conversation_modes` (company_id, chat_id, mode, source, confidence, locked_by_user_id, updated_at); `whatsapp_connection_modes` (connection_id, mode, pack_id, is_default); `whatsapp_connections.mode_detection` (`off|suggest|auto`, bawaan `off`). `whatsapp_connections.agent_mode` lama tetap dibaca sebagai mode bawaan bila belum ada baris `whatsapp_connection_modes`.
-- `120_customer_wait_updates.sql`: `companies.customer_wait_updates int[]` (null = mati), `department_questions.customer_updates_sent int`, `next_customer_update_at timestamptz`.
-- `121_ai_deflection.sql`: `ai_deflection_events` (untuk laporan) + kolom `mode` di `ai_confidence_scores` dan `ai_uncertainty_events`.
+- P2: `companies` (setelan perilaku AI), `department_questions.customer_updates_sent`, `ai_behavior_events`; rinciannya di rencana implementasi P2.
+- P4: `tasks`. P5: peran kontak + persona terstruktur.
 - `companies.prompt_layout` (`v1` | `v2`, bawaan `v1`) untuk lapisan baru (5.1).
 - Semua saklar baru **mati bawaan**. Tanpa backfill yang mengubah perilaku.
 
@@ -232,20 +257,25 @@ Prinsip yang sudah terbukti (riwayat kosong, "menanyakan balik maksud", harga di
 
 ---
 
-## 8. Fase (tiap fase berdiri sendiri, bisa di-deploy sendiri)
+## 8. Fase per sesi (K14)
 
-| Fase | Isi | Kenapa urutan ini |
-|---|---|---|
-| **F0 Ukur** | Detektor deflection (catat saja), kolom mode di jejak, set uji baseline Sales/CS dalam mode stub, laporan angka sebelum perubahan | Supaya "core fixing" punya angka sebelum/sesudah |
-| **F1 Core fix** | Cari dulu (internal + web umum) sebelum tanya tim, kabar tunggu 15/60, penjaga kebijakan/janji, penjaga deflection, kabar tunggu saat staf manusia diam (saklar) | Langsung menjawab butir 1; berlaku juga untuk `standard`, jadi semua di belakang saklar per company |
-| **F2 Lapisan prompt** | Urutan L0–L6, anggaran token, retrieval Fakta/topic, prompt caching; `prompt_layout v2` per company + shadow banding | Fondasi untuk mode pack; risikonya mengubah gaya, jadi shadow dulu |
-| **F3 Mode pack Sales + CS** | `knowledge/modes/sales|cs`, Latih AI > Mode, duplicate, spin off dibantu Agnee + gerbang simulasi, versi & kembalikan | Butir 2 dan 4 |
-| **F4 Mode per chat** | `conversation_modes`, deteksi off/suggest/auto, chip inbox, mode mengatur alat/follow-up | Butir 3 dan K1 |
-| **F5 Pembaruan induk** | Usulan per butir oleh AI, layar persetujuan, terapkan ke semua spin off | K2; baru berguna setelah ada spin off |
-| **F6 Mode baru** | HR, Purchasing/Vendor (dari `internal_ops`), Penagihan | Setelah pola Sales/CS terbukti |
-| **F7 Uji kepatuhan model asli** | Tombol superhuman, skor per model per mode | Bisa paralel dengan F3+, jalan hanya atas perintah Hanny |
+Tiap fase = satu sesi dan satu worktree dari `origin/main` terbaru, deploy sendiri, saklar mati bawaan. Nomor migrasi diambil saat fase mulai (cek `ls db/migrations | tail -1` di `origin/main`), bukan dipesan di sini. Fase yang menyentuh file yang sama dikerjakan berurutan.
 
----
+| # | Fase | Lingkup | File utama | Tes | Dampak ke klien berjalan | Bergantung pada |
+|---|---|---|---|---|---|---|
+| **P1** | Perbaikan departemen (audit ESBEJE 18 Nov) | Cocokkan 8 temuan dengan `origin/main` (sebagian sudah diperbaiki: 462a6c5 template silent + pengingat 4→2, fbb28bd "sudah masuk"), lalu bereskan sisanya: relay salah konteks dan pertanyaan lanjutan tanpa pertanyaan baru, catatan internal bocor, balasan ganda (kalimat tunggu bertumpuk), pelanggaran playbook (tawaran saat pertanyaan menggantung, perkenalan berulang), pertanyaan ditutup saat customer datang/ditangani manual, alamat desa (OSM) | `src/department-ask.js`, `src/group-answer-match.js`, `src/non-customer-guard.js`, `src/uncertainty-guard.js` (`compose`), `src/reply-style.js`, `src/address-check.js`, `src/server.js` (relay, sweeper) | Unit per temuan + `uncertainty-chat`, `simulate-department-dry`, tes relay grup; kasus nyata audit sebagai fixture anonim | Paling terasa di ESBEJE (grup Management/Finance), klien lain hanya bila punya departemen. Tidak ada saklar baru untuk perbaikan bug; perubahan teks ke customer **[BREAKING ringan]**: lebih sedikit kalimat ganda | — |
+| **P2** | F0–F1 core fix | Ukur deflection; tangga 3 langkah (cari dulu, tanya balik sekali, baru tim); web umum; penjaga janji; kabar tunggu 5 mnt jam kerja / langsung "besok jam X" di luar jam kerja; kabar saat staf diam | Lihat `docs/superpowers/plans/2026-12-04-mode-chatbot-f0-f1.md` | Lihat rencana implementasi | Lihat 9.1; semua saklar mati bawaan | P1 (file yang sama: `department-ask`, `uncertainty-guard`, sweeper) |
+| **P3** | Follow-up general | Desain 29 Nov (5.11) | `src/follow-up*.js`, `web/src/features/settings/FollowUpSection.tsx`, migrasi `follow_up_plans.stage` | Unit `resolveStage`/pemilihan jadwal, tes Postgres migrasi, draf follow-up company tanpa order | Hanya TM yang follow-up-nya nyala; jadwal lama tetap dibaca (fallback tahap → bawaan) | — (bisa paralel dengan P1/P2, file berbeda) |
+| **P4** | Tasks dua arah | 5.10 | migrasi `tasks`, `src/tasks.js` baru, `src/sla.js`, `src/server.js` (`/v1/tasks*`, penyapu task AI, alat `buat_tugas`), `web/src/features/tasks/*` | Unit penjadwalan dan eksekusi task AI (stub LLM), tes Postgres, alur simulate: AI membuat task untuk Finance | Tasks chat lama tetap; layar Tasks mendapat filter baru; eksekusi task oleh AI mati bawaan per company | P2 (memakai tangga dan kabar tunggu) |
+| **P5** | Persona + kontak karyawan/vendor | 5.8, 5.9 | `src/reply-style.js` (identitas), migrasi kontak/peran, `web/src/features/settings/*` (Kontak, Persona), impor CSV/vCard | Unit normalisasi nomor + impor, tes Postgres, simulate persona per mode | Persona lama tetap dibaca; kontak baru hanya memengaruhi chat dari nomor terdaftar, dan hanya setelah mode per chat (P8) aktif | — |
+| **P6** | F2 lapisan prompt | 5.1 | `src/server.js` `buildReplyContext`, `src/llm-service.js` (cache), modul baru `src/prompt-layers.js` | Unit anggaran token dan retrieval, putar ulang offline v1 vs v2 | `prompt_layout` tetap `v1` sampai dinyalakan per company **[BREAKING saat v2]** | P2 |
+| **P7** | F3 mode pack Sales + CS | 5.3 | `knowledge/modes/{sales,cs}/` (id+en), `src/mode-packs.js`, migrasi `mode_packs*`, `web/src/features/knowledge/ModeTab*` | Unit pack loader dan kunci, gerbang simulasi, `ks-simulation` | Nomor tetap `standard` sampai dipasang | P5, P6 |
+| **P8** | F4 mode per chat | 5.2 + penentuan dari kontak (5.9) | migrasi `conversation_modes`, `whatsapp_connection_modes`, `src/mode-detect.js`, inbox chip | Unit aturan deteksi, simulate per mode, tes funnel Rosa tetap jalan | Deteksi `off` bawaan **[BREAKING bila auto]** | P5, P7 |
+| **P9** | F5 pembaruan induk | 5.3 bagian pembaruan | `src/mode-pack-updates.js`, layar persetujuan | Unit diff per butir, simulate sebelum terapkan | Hanya company yang punya spin off | P7 |
+| **P10** | F6 mode baru | HR, Purchasing/Vendor, Penagihan | `knowledge/modes/{hr,purchasing,collection}/` | Set skenario per mode | Hanya nomor/kontak yang dipasang | P7, P8 |
+| **P11** | F7 uji kepatuhan model | 5.7 | `/superhuman`, `scripts/model-compliance.js` | Stub di CI; model asli atas perintah Hanny | Tidak ada | P7 |
+
+Urutan yang disarankan: **P1 → P2 → P4**, dengan P3 dan P5 paralel di sesi lain, lalu P6 → P7 → P8, dan P9–P11 menyusul.
 
 ## 9. Dampak ke yang sedang berjalan (wajib)
 
@@ -300,7 +330,7 @@ Tanda: **[BREAKING]** = bisa mengubah apa yang diterima customer bila saklar din
 |---|---|
 | Retrieval melewatkan topic yang dibutuhkan → AI bilang "tidak tahu" padahal ada | Topic aktif 3 giliran terakhir selalu ikut; skenario uji per topic; shadow banding |
 | Web umum dikutip sebagai janji toko | Penanda internal + penjaga harga/janji menolak angka dari web; topik niaga dilarang web |
-| Kabar tunggu terasa spam | Maks 2, jam buka saja, batal bila ada jawaban/staf membalas, template tetap |
+| Kabar tunggu terasa spam | Maks 2, menit ke-5 dan ke-60 di jam kerja, satu kalimat "besok jam X" di luar jam kerja, batal bila ada jawaban/staf membalas, template tetap |
 | Deteksi mode salah (member jadi CS, supplier dibalas seperti pembeli) | Bawaan `off`; `suggest` dulu; aturan pasti sebelum LLM; manual mengunci |
 | Biaya LLM naik (klasifikasi mode, cari ulang, usulan AI) | Klasifikasi hanya pesan pertama/topik bergeser; caching L0–L2; cari internal tanpa LLM; saldo dipantau alert yang ada |
 | Spin off menyimpang dari induk lalu tak pernah diperbarui | Lencana versi baru + usulan per butir + gerbang simulasi |
@@ -313,9 +343,9 @@ Tanda: **[BREAKING]** = bisa mengubah apa yang diterima customer bila saklar din
 | Prinsip | Ditangani plan ini | Celah yang tersisa |
 |---|---|---|
 | 1. Anti halu, tapi tidak terlalu bodoh; cari dulu, tim lama → kabari | F1 (cari dulu, web umum, penjaga janji, deflection, kabar tunggu 15/60) + F0 (ukuran) | Ambang deflection dan penjaga janji perlu dikalibrasi lewat putar ulang |
-| 2. Persona bisa diatur | Persona tetap di playbook/identitas company (L2); mode pack tidak menimpa persona; spin off boleh mengubah gaya | Belum ada layar persona terstruktur (nama, sapaan, gaya, emoji); sekarang teks bebas + `ai_identity`. Usulan: kolom terstruktur di Latih AI, fase tersendiri |
+| 2. Persona bisa diatur | K9: satu nama per company, gaya per mode; layar persona terstruktur di P5 | — |
 | 3. Company helper agent (sales, HR, purchasing, vendor, auto-detect) | Kerangka mode pack + deteksi per chat (F3–F4); HR/Purchasing/Penagihan di F6 | Isi mode non-sales menunggu F6 |
-| 4. AI–manusia dua arah lewat Tasks | Arah AI → manusia sudah ada sebagian (kartu serah-terima, `ask_department`, tugas SLA `/v1/tasks`) dan diperkuat kabar tunggu + lonceng | **Arah manusia → AI belum ada**: staf belum bisa memberi tugas ke AI ("follow up Budi besok jam 10", "kirim penawaran ke 10 Lead ini", "tanyakan stok ke supplier"). Ini butuh desain sendiri (tugas berjadwal untuk AI, persetujuan, laporan hasil) dan **tidak masuk plan ini**; usulan: plan terpisah "Tasks dua arah" setelah F1 |
+| 4. AI–manusia dua arah lewat Tasks | K11: P4 (task bebas, AI → manusia lewat `buat_tugas`, manusia → AI lewat task berjadwal) di atas Tasks chat + SLA yang ada | Desain layar Tasks dirinci di sesi P4 |
 | 5. Kerja sama antar departemen | Mode `internal_ops` yang ada, rute departemen, jawaban lama dipakai ulang (5.4), kabar tunggu | Mode Purchasing/Vendor (F6) meneruskan pola `internal_ops`; handoff antar departemen (Finance → Gudang) belum dirancang di sini |
 | 6. Tidak spammy, tapi bukan robot yang diam | Kabar tunggu maks 2 di jam buka; pagar chat duluan tetap; follow-up mengikuti mode | Saat **manusia diam** (chat dipegang staf tapi staf tidak membalas), AI saat ini ikut diam; `silent-chat-watch` hanya mencatat. Usulan kecil masuk F1: bila chat `human` tanpa balasan staf > X menit jam buka, AI mengirim satu kabar tunggu dan melonceng supervisor (saklar, mati bawaan) |
 
@@ -332,4 +362,6 @@ Tanda: **[BREAKING]** = bisa mengubah apa yang diterima customer bila saklar din
 - Shadow = putar ulang offline chat nyata (stub gratis; model asli hanya atas perintah Hanny).
 - Induk Sales/CS dikirim dalam id + en.
 - Usulan AI (spin off, pembaruan induk) dibuat saat diminta user, tidak memotong kuota pelanggan, seperti Coach.
-- "Tasks dua arah" (manusia → AI) dikeluarkan dari plan ini menjadi plan terpisah.
+- Mode bawaan untuk kontak vendor sebelum P10: `internal_ops`.
+- Kabar tunggu kedua (menit 60) bawaan nyala saat saklar dinyalakan; bisa dimatikan per company.
+- Nomor migrasi tidak dipesan di plan; tiap sesi fase mengambil nomor berikutnya saat mulai.

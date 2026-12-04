@@ -1,22 +1,25 @@
-# Mode chatbot F0–F1 (core fix) Implementation Plan
+# Mode chatbot P2 = F0–F1 (core fix) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Agnee mengukur balasan "lempar ke tim" (F0), lalu (F1, di balik saklar per company yang mati bawaan) mencari jawaban dulu sebelum bertanya ke tim, mengabari customer saat tim lambat, menahan janji kebijakan tanpa sumber, dan mengabari customer saat staf manusia diam.
+**Goal:** Agnee mengukur balasan "lempar ke tim" (F0), lalu (F1, di balik saklar per company yang mati bawaan) menjalankan tangga 3 langkah (cari sendiri → tanya balik customer sekali → baru tanya tim), mengabari customer saat tim lambat (5 menit di jam kerja; di luar jam kerja langsung "tim menjawab besok jam X"), menahan janji kebijakan tanpa sumber, dan mengabari customer saat staf manusia diam.
 
-**Architecture:** Modul murni baru (`deflection-guard`, `answer-search`, `wait-updates`, `human-silence`) diuji tanpa DB. `server.js` hanya merangkai: langkah `searchBeforeGuard` disisipkan di antara `enforceReplyContract` dan `guardUncertainty` di ketiga jalur (balasan sungguhan, `/v1/coach/simulate`, saran balasan) supaya simulator sejalur dengan `generateAutoReply`. Kabar tunggu dan kabar staf diam berjalan di penyapu yang sudah ada. Setelan baru di kolom `companies` (migrasi 118), API `/v1/ai-behavior/*`, dan UI di `UncertaintyCard`.
+**Architecture:** Modul murni baru (`deflection-guard`, `answer-search`, `wait-updates`, `human-silence`) diuji tanpa DB. `server.js` hanya merangkai: langkah `searchBeforeGuard` disisipkan di antara `enforceReplyContract` dan `guardUncertainty` di ketiga jalur (balasan sungguhan, `/v1/coach/simulate`, saran balasan) supaya simulator sejalur dengan `generateAutoReply`. Kabar tunggu dan kabar staf diam berjalan di penyapu yang sudah ada. Setelan baru di kolom `companies` (migrasi NNN), API `/v1/ai-behavior/*`, dan UI di `UncertaintyCard`.
 
 **Tech Stack:** Node 22, Fastify 5, PostgreSQL, `node:test`, React 19 + Vite + Tailwind (`web/`).
 
-**Spec:** `docs/PLAN-MODE-CHATBOT-2026-12-04.md` (bagian 5.4, 5.5, 5.6, 8 F0–F1, 9).
+**Spec:** `docs/PLAN-MODE-CHATBOT-2026-12-04.md` (keputusan K3, K4→K8; bagian 5.4, 5.5, 5.6, 8 baris P2, 9).
+
+**Dikerjakan setelah P1** (perbaikan departemen audit ESBEJE 18 Nov) karena menyentuh file yang sama. Sesi pelaksana membuat worktree baru dari `origin/main` terbaru setelah P1 masuk; worktree `agnee-wt-mode-f1` hanya menyimpan dokumen ini.
 
 ## Global Constraints
 
-- Kerja di worktree `/Users/hannysetiawan/Code/agnive/agnee-wt-mode-f1`, cabang `claude/mode-chatbot-f1` dari `origin/main` 97cdf15. Jangan sentuh checkout utama.
+- Kerja di worktree baru dari `origin/main` terbaru (setelah P1 masuk). Jangan sentuh checkout utama.
 - Commit per task boleh di cabang ini. **Tanpa push**: push ke `main` = deploy produksi, hanya bila Hanny bilang "commit push".
-- Migrasi baru: `db/migrations/118_ai_behavior.sql` (117 sudah dipakai). Hanya `ADD COLUMN IF NOT EXISTS` / `CREATE TABLE IF NOT EXISTS`. Tanpa backfill yang mengubah perilaku.
+- Migrasi baru: nomor berikutnya di `origin/main` saat mulai (per 4 Des: 118). Di dokumen ini ditulis `NNN_ai_behavior.sql`. Hanya `ADD COLUMN IF NOT EXISTS` / `CREATE TABLE IF NOT EXISTS`. Tanpa backfill yang mengubah perilaku.
 - Semua saklar baru **mati bawaan**: `ai_search_first=false`, `ai_web_general=false`, `ai_promise_guard=false`, `customer_wait_updates=NULL`, `human_silence_minutes=NULL`. Pengukuran deflection (F0) selalu jalan, tapi hanya mencatat dan tidak mengubah balasan.
-- Kabar tunggu: bawaan saat dinyalakan `[15, 60]` menit **jam buka** (`reminder-schedule.js`), maksimal 3 angka, masing-masing 5–480, naik. Maksimal kabar = panjang array.
+- Kabar tunggu (K8): bawaan saat dinyalakan `[5, 60]` menit **jam kerja** (`reminder-schedule.js`), maksimal 3 angka, masing-masing 5–480, naik. Pertanyaan yang dibuat **di luar jam kerja**: kalimat tunggu langsung diganti kalimat "besok/hari X mulai jam HH.MM" dari jadwal buka berikutnya, dan hitungan menit mulai saat jam kerja dibuka.
+- Tanya balik customer maksimal sekali per topik (K8).
 - Web (Serper) **tidak pernah** dipakai untuk topik harga, stok, ongkir, transfer, waktu_kirim, diskon, order, atau kebijakan. Hasil web diberi penanda `[INFO UMUM DARI WEB]` dan tidak dihitung sebagai sumber harga oleh `priceSourceOf`.
 - Jawaban departemen lama dipakai ulang: topik harga/stok maks 3 jam, topik lain maks 7 hari, hanya status `answered`.
 - Kalimat ke customer (kabar tunggu, kabar staf diam) diambil dari template tetap id/en, bukan dari LLM.
@@ -39,7 +42,7 @@
 ### Task 1: Migrasi 118 + metode database setelan dan jejak
 
 **Files:**
-- Create: `db/migrations/118_ai_behavior.sql`
+- Create: `db/migrations/NNN_ai_behavior.sql`
 - Modify: `src/database.js` (dekat `getUncertaintyGuard`, ±4780)
 - Test: `test/ai-behavior-db.test.js`
 
@@ -94,8 +97,8 @@ Expected: FAIL `database.getAiBehavior is not a function`
 
 - [ ] **Step 6: Commit**
 ```bash
-git add db/migrations/118_ai_behavior.sql src/database.js test/ai-behavior-db.test.js
-git commit -m "feat(ai): migrasi 118 setelan perilaku AI dan jejak deflection"
+git add db/migrations/NNN_ai_behavior.sql src/database.js test/ai-behavior-db.test.js
+git commit -m "feat(ai): migrasi NNN setelan perilaku AI dan jejak deflection"
 ```
 
 ---
@@ -205,7 +208,7 @@ Perilaku `searchBeforeGuard` (urutan menentukan):
 
 ---
 
-### Task 5: Penjaga janji kebijakan
+### Task 5: Penjaga janji kebijakan + tanya balik customer maksimal sekali
 
 **Files:**
 - Modify: `src/uncertainty-guard.js` (`TOPIC_LABELS`, `REASON_LABELS`, `CUSTOMER_TOPICS`, `CLAIM_RULES`, `assess`, `DEPARTMENT_PATTERNS`, `INTRO`, `module.exports` tambah `looksEnglish`)
@@ -213,6 +216,7 @@ Perilaku `searchBeforeGuard` (urutan menentukan):
 - Test: `test/uncertainty-guard.test.js`
 
 **Interfaces:**
+- Produces: `chooseAction({ ..., askedCustomerBefore = false })`: bila `true`, aksi yang semestinya `ask_customer` (selain bukti transfer yang belum masuk) naik ke `ask_department` bila ada departemen yang cocok, kalau tidak `notify_staff`. `uncertainty.askedCustomerBefore({ topic, history }) -> boolean`: salah satu dari 3 pesan AI terakhir di `history` berakhir `?` dan `topicOfSentence`/`detectTopics` pesan itu sama dengan `topic`, dan sesudahnya ada pesan customer. Dipakai hanya bila `ctx.aiBehavior.searchFirst` nyala (tangga K8).
 - Produces: `assess({ ..., checkPromises = false })`; kode alasan baru `'policy_claim'`, topik baru `'kebijakan'` (label "Kebijakan/janji"); `INTRO.id.kebijakan = 'Untuk ketentuan ini saya belum bisa memastikan, Kak.'`, `INTRO.en.kebijakan = "I can't confirm this policy yet."`; `DEPARTMENT_PATTERNS.kebijakan` = management lalu admin/CS; `looksEnglish` diekspor (dipakai Task 6–7).
 
 Aturan klaim: kalimat balasan yang menyatakan garansi, retur, tukar barang, refund/uang kembali, "dijamin", "pasti" + kata kerja hasil, atau "guarantee/refund/return policy" tanpa istilah yang sama (dan angka durasinya, bila ada) di `factSource`. Kalimat bersyarat atau pertanyaan dikecualikan (pola pengecualian sama dengan `stock_claim`).
@@ -224,10 +228,12 @@ Aturan klaim: kalimat balasan yang menyatakan garansi, retur, tukar barang, refu
   - `checkPromises:false` → `unsure:false` (perilaku lama).
   - "Kalau ada garansi nanti saya kabari ya kak?" → tidak dihitung.
   - `chooseAction({ topic:'kebijakan', departmentNames:['Management'], canAsk:true })` → `ask_department` Management.
+  - `chooseAction({ topic:'harga', missingInfo:true, departmentNames:['Management'], canAsk:true, askedCustomerBefore:true })` → `ask_department` Management; tanpa `askedCustomerBefore` → `ask_customer`.
+  - `askedCustomerBefore({ topic:'harga', history:[{role:'assistant',content:'Boleh disebutkan nama barang lengkap dengan ukurannya?'},{role:'user',content:'yang biasa'}] })` → true; history tanpa pertanyaan AI → false.
 - [ ] **Step 2: Jalankan, gagal.**
 - [ ] **Step 3: Implementasikan**; di `server.js` `assessReply` meneruskan `checkPromises: Boolean(ctx.aiBehavior?.promiseGuard)` (diisi di Task 4).
 - [ ] **Step 4: Jalankan** `node --test test/uncertainty-*.test.js` → PASS.
-- [ ] **Step 5: Commit** `feat(ai): penjaga janji kebijakan tanpa sumber (saklar per company)`
+- [ ] **Step 5: Commit** `feat(ai): penjaga janji kebijakan dan tanya balik customer sekali (saklar per company)`
 
 ---
 
@@ -243,8 +249,10 @@ Aturan klaim: kalimat balasan yang menyatakan garansi, retur, tukar barang, refu
 - Produces:
   - `waitUpdates.isDue({ createdMs, sentCount, minutes: number[], nowMs, zone, windows }) -> boolean`: `sentCount < minutes.length`, menit jam-buka sejak dibuat ≥ `minutes[sentCount]`, dan sekarang di jam buka.
   - `waitUpdates.topicPhrase(customerText: string) -> string|null`: potongan barang/topik ≤ 60 karakter (kata setelah "harga/stok/ongkir/ada/ready" atau seluruh teks pendek ≤ 6 kata); null bila tidak jelas.
+  - `waitUpdates.nextOpening({ nowMs, zone, windows }) -> { dayLabel: string, time: string, tomorrow: boolean }`: awal jam kerja berikutnya (mis. `{ dayLabel:'Selasa', time:'09.00', tomorrow:true }`; en: `Tuesday`, `9:00`).
+  - `waitUpdates.offHoursHolding({ opening, lang }) -> string`. id tomorrow: `Tim kami sudah di luar jam kerja, Kak. Jawabannya aku kabari besok (${dayLabel}) mulai jam ${time} ya.`; id bukan besok: `…aku kabari ${dayLabel} mulai jam ${time} ya.`; en: `Our team is outside working hours now. We'll get back to you ${tomorrow ? 'tomorrow' : 'on ' + dayLabel} from ${time}.` Dipakai di `generateAutoReply` menggantikan `ensureHolding` bila `ask_department` terjadi di luar jam kerja dan saklar kabar tunggu nyala. (Sapaan aku/kami: pakai `kami` bila `aiIdentity` = `company`, selain itu `aku`.)
   - `waitUpdates.message({ index: number, topic: string|null, lang: 'id'|'en' }) -> string`. Template tetap:
-    - id 0: `Soal ${topic} masih kami cek ke tim ya Kak, sebentar lagi kami kabari di sini.` / tanpa topik: `Pertanyaan kakak masih kami cek ke tim ya Kak, sebentar lagi kami kabari di sini.`
+    - id 0: `Soal ${topic} lagi aku cek sama tim ya Kak, sebentar lagi aku kabari di sini.` / tanpa topik: `Pertanyaan kakak lagi aku cek sama tim ya Kak, sebentar lagi aku kabari di sini.`
     - id 1: `Mohon maaf menunggu ya Kak, kami masih berkoordinasi dengan tim soal ${topic}. Begitu ada kepastian langsung kami kabari.` / tanpa topik: `…dengan tim untuk pertanyaan kakak…`
     - id 2+: `Terima kasih sudah menunggu, Kak. Tim kami masih menindaklanjuti dan akan segera mengabari di sini.`
     - en 0: `We're still checking ${topic} with our team, we'll update you here shortly.` (tanpa topik: `your question`)
@@ -255,17 +263,21 @@ Aturan klaim: kalimat balasan yang menyatakan garansi, retur, tukar barang, refu
 Di sweeper (sama dengan putaran pengingat departemen): untuk tiap baris, lewati bila `getRouting().mode === 'human'` atau `getLastHumanReplyAt` > `createdAt`; selain itu `sendOutbound(companyId, chatId, text)` + `recordOutboundReply({ author:'ai' })` + `recordAiBehaviorEvent({ kind:'wait_update', detail:{ questionId, index } })`. Bila `index === minutes.length - 1` (kabar terakhir), beri lonceng supervisor lewat `notifyStaffText(companyId, …, '*Agnee: customer masih menunggu tim*')`.
 
 - [ ] **Step 1: Tes unit gagal** (`test/wait-updates.test.js`, jam palsu, zona Asia/Jakarta, jendela bawaan 09–18 Sen–Sab)
-  - dibuat Senin 10.00, sekarang 10.14 → tidak jatuh tempo; 10.15 → jatuh tempo (`sentCount 0`, `[15,60]`).
+  - dibuat Senin 10.00, sekarang 10.04 → tidak jatuh tempo; 10.05 → jatuh tempo (`sentCount 0`, `[5,60]`).
   - `sentCount 1`, sekarang 10.59 → tidak; 11.00 → ya. `sentCount 2` → tidak pernah.
-  - dibuat Senin 17.55, sekarang Senin 19.00 → tidak (di luar jam buka); Selasa 09.10 → ya (5 menit kerja Senin + 10 menit Selasa = 15).
+  - dibuat Senin 17.58, sekarang Senin 19.00 → tidak (di luar jam kerja); Selasa 09.03 → ya (2 menit kerja Senin + 3 menit Selasa = 5).
+  - dibuat Senin 20.00 (di luar jam kerja), sekarang Selasa 09.04 → tidak; 09.05 → ya.
+  - `nextOpening` Senin 20.00 → `{ dayLabel:'Selasa', time:'09.00', tomorrow:true }`; Sabtu 19.00 (Minggu tutup) → `{ dayLabel:'Senin', time:'09.00', tomorrow:false }`.
+  - `offHoursHolding` id/en sama persis dengan template.
   - `topicPhrase('harga MU 480 berapa kak?')` → memuat `MU 480`; `topicPhrase('ok')` → null.
   - `message({ index:0, topic:'MU 480', lang:'id' })` sama persis dengan template; `lang:'en'` memakai template en.
-- [ ] **Step 2: Tes DB gagal** (`test/wait-updates-db.test.js`): company `customer_wait_updates=[15,60]`, pertanyaan open dibuat 20 menit jam-buka lalu → klaim pertama mengembalikan 1 baris `index:0`; klaim kedua langsung → 0 baris; pertanyaan diubah `answered` → 0 baris; company `NULL` → 0 baris; chat `@g.us` → 0 baris.
+  - Alur (`buildApp` + stub): `ask_department` Senin 20.00 dengan saklar nyala → balasan ke customer memuat `besok (Selasa) mulai jam 09.00`, bukan `Segera kami get back`; saklar mati → `ensureHolding` lama.
+- [ ] **Step 2: Tes DB gagal** (`test/wait-updates-db.test.js`): company `customer_wait_updates=[5,60]`, pertanyaan open dibuat 10 menit jam-kerja lalu → klaim pertama mengembalikan 1 baris `index:0`; klaim kedua langsung → 0 baris; pertanyaan diubah `answered` → 0 baris; company `NULL` → 0 baris; chat `@g.us` → 0 baris.
 - [ ] **Step 3: Jalankan keduanya, gagal.**
 - [ ] **Step 4: Implementasikan** `src/wait-updates.js`, metode DB, dan rangkaian sweeper.
 - [ ] **Step 5: Tes server** (tambahan di `test/wait-updates.test.js` dengan `buildApp` + stub DB, pola `test/uncertainty-chat.test.js`): sweeper mengirim template id ke customer; chat `human` → tidak terkirim; `getLastHumanReplyAt` setelah pertanyaan → tidak terkirim; customer en → template en; kabar terakhir → `notifyStaffText` dipanggil.
 - [ ] **Step 6: Jalankan** semua tes Task 6 (dengan `DATABASE_URL` + `CREDENTIALS_ENCRYPTION_KEY`) → PASS.
-- [ ] **Step 7: Commit** `feat(ai): kabar tunggu ke customer saat tim lambat menjawab (15/60 mnt jam buka)`
+- [ ] **Step 7: Commit** `feat(ai): kabar tunggu ke customer saat tim lambat (5 mnt jam kerja, "besok jam X" di luar jam kerja)`
 
 ---
 
@@ -304,9 +316,9 @@ Di sweeper (sama dengan putaran pengingat departemen): untuk tiap baris, lewati 
   - `GET /v1/ai-behavior/settings` → `{ searchFirst, webGeneral, promiseGuard, waitUpdates, humanSilenceMinutes, webAvailable: boolean }` (`webAvailable` = `serperSearch.enabled()`), semua anggota company boleh baca.
   - `PUT /v1/ai-behavior/settings` body (semua opsional, `additionalProperties:false`): `searchFirst: boolean`, `webGeneral: boolean`, `promiseGuard: boolean`, `waitUpdates: null | integer[] (1–3 item, tiap 5–480, naik ketat)`, `humanSilenceMinutes: null | integer 10–480`. Supervisor saja (403 selain itu), `requireCoachDb`, audit `ai_behavior.changed` dengan `metadata` = kunci yang berubah. Array tidak naik → 400 `Menit kabar tunggu harus naik, mis. 15 lalu 60.`
   - `GET /v1/ai-behavior/stats?days=30` (1–90) → `aiBehaviorStats`, supervisor saja.
-- UI: di bawah pemilih mode `UncertaintyCard`, satu bagian "Sebelum menyerahkan ke tim" berisi tiga checkbox (Cari dulu di playbook, Fakta, dan jawaban tim sebelumnya; Boleh cari info umum di web — dinonaktifkan dengan teks bantuan bila `webAvailable:false`; Tahan janji garansi/retur yang tidak ada di playbook), satu baris "Kabar ke customer saat tim belum menjawab" (checkbox + dua input angka menit, bawaan 15 dan 60 saat dinyalakan), satu baris "Kabar saat staf belum membalas" (checkbox + satu input menit, bawaan 30), dan satu baris statistik 30 hari: "AI melempar ke tim: X dari Y balasan · ditemukan lewat pencarian: Z · kabar tunggu terkirim: W". Simpan per perubahan seperti pemilih mode yang ada (PUT langsung, `confirm.error` bila gagal). Tanpa ikon hiasan; ukuran teks dan kelas mengikuti kartu yang ada.
+- UI: di bawah pemilih mode `UncertaintyCard`, satu bagian "Sebelum menyerahkan ke tim" berisi tiga checkbox (Cari dulu di playbook, Fakta, dan jawaban tim sebelumnya; Boleh cari info umum di web — dinonaktifkan dengan teks bantuan bila `webAvailable:false`; Tahan janji garansi/retur yang tidak ada di playbook), satu baris "Kabar ke customer saat tim belum menjawab" (checkbox + dua input angka menit, bawaan 5 dan 60 saat dinyalakan), satu baris "Kabar saat staf belum membalas" (checkbox + satu input menit, bawaan 30), dan satu baris statistik 30 hari: "AI melempar ke tim: X dari Y balasan · ditemukan lewat pencarian: Z · kabar tunggu terkirim: W". Simpan per perubahan seperti pemilih mode yang ada (PUT langsung, `confirm.error` bila gagal). Tanpa ikon hiasan; ukuran teks dan kelas mengikuti kartu yang ada.
 
-- [ ] **Step 1: Tes API gagal**: GET bawaan semua mati; PUT oleh supervisor `{ waitUpdates:[15,60] }` → 200 dan audit tercatat; PUT `{ waitUpdates:[60,15] }` → 400; PUT `{ waitUpdates:[5,10,15,20] }` → 400; PUT oleh agent → 403; PUT `{ foo:1 }` → 400; GET stats agent → 403.
+- [ ] **Step 1: Tes API gagal**: GET bawaan semua mati; PUT oleh supervisor `{ waitUpdates:[5,60] }` → 200 dan audit tercatat; PUT `{ waitUpdates:[60,5] }` → 400; PUT `{ waitUpdates:[5,10,15,20] }` → 400; PUT oleh agent → 403; PUT `{ foo:1 }` → 400; GET stats agent → 403.
 - [ ] **Step 2: Jalankan, gagal.** `node --test test/ai-behavior-api.test.js`
 - [ ] **Step 3: Implementasikan route.**
 - [ ] **Step 4: Implementasikan UI + string id/en** (`unsure.behavior.*`).
@@ -334,7 +346,7 @@ Di sweeper (sama dengan putaran pengingat departemen): untuk tiap baris, lewati 
   7. Bahasa Inggris (Rosa): pertanyaan EN di playbook → jawaban EN dari pencarian.
 - [ ] **Step 2: Jalankan** `node --test test/f1-scenarios-simulate.test.js` → PASS.
 - [ ] **Step 3: Jalankan seluruh suite** `DATABASE_URL=… CREDENTIALS_ENCRYPTION_KEY=… npm test` → PASS, catat jumlah tes dan yang dilewati (harus 0 dilewati untuk file baru).
-- [ ] **Step 4: Tulis CHANGELOG** (`[Unreleased]`: migrasi 118; cari dulu; kabar tunggu; penjaga janji; kabar staf diam; pengukuran deflection; semua saklar mati bawaan) dan tandai F0–F1 "selesai di cabang `claude/mode-chatbot-f1`, belum push" di dokumen plan.
+- [ ] **Step 4: Tulis CHANGELOG** (`[Unreleased]`: migrasi NNN; cari dulu; kabar tunggu; penjaga janji; kabar staf diam; pengukuran deflection; semua saklar mati bawaan) dan tandai F0–F1 "selesai di cabang `claude/mode-chatbot-f1`, belum push" di dokumen plan.
 - [ ] **Step 5: Commit** `test(ai): set skenario F1 lewat simulator; changelog`
 
 ---

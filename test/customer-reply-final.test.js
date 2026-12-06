@@ -69,3 +69,11 @@ test('balasan yang hanya perkenalan tetap terkirim (lebih baik daripada diam)', 
   const text = 'Halo kak, saya Agnes dari ESBEJE 🙏';
   assert.equal(finalizeReply({ text, history: [{ role: 'assistant', content: 'x' }] }).text, text);
 });
+
+// Review P1: Beweix menjual Agnee; balasannya sah menyebut customer milik calon pengguna.
+test('kalimat tentang customer milik calon pengguna (Beweix/Agnee) tidak dibuang', () => {
+  const text = 'Agnee menjawab customer dari Knowledge perusahaan kakak. Broadcast bawaannya hanya ke customer yang pernah membalas, dengan jeda acak.';
+  assert.deepEqual(finalizeReply({ text, departmentNames: ['Management'] }), { text, dropped: [] });
+  const en = 'As our valued customer, you get priority support.';
+  assert.equal(finalizeReply({ text: en }).text, en);
+});

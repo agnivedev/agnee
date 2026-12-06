@@ -201,7 +201,7 @@ test('"berapa" saja bukan topik harga: jam buka yang dipastikan dulu tidak dihit
 // padahal tak ada pertanyaan baru dan pertanyaan lama sudah dijawab.
 test('P1: klaim meneruskan ke tim tanpa tindakan = janji kosong, walau pesan customer tanpa topik', () => {
   const reply = 'Baik kak. Saya teruskan lagi ya pertanyaan diameter besi 8mm full ke tim.';
-  const a = guard.assess({ customerText: 'Baik', finalText: reply });
+  const a = guard.assess({ customerText: 'Baik', finalText: reply, forwardGuard: true });
   assert.equal(a.unsure, true);
   assert.equal(a.reasons[0].code, 'empty_promise');
   assert.match(a.reasons[0].sentence, /teruskan lagi/);
@@ -209,7 +209,9 @@ test('P1: klaim meneruskan ke tim tanpa tindakan = janji kosong, walau pesan cus
 
 test('P1: klaim meneruskan tidak dihitung bila pertanyaan departemen masih terbuka atau alat jalan', () => {
   const reply = 'Baik kak. Saya teruskan lagi ya pertanyaan diameter besi 8mm full ke tim.';
-  assert.equal(guard.assess({ customerText: 'Baik', finalText: reply, openQuestion: true }).unsure, false);
-  assert.equal(guard.assess({ customerText: 'Baik', finalText: reply, departmentAsked: true }).unsure, false);
+  assert.equal(guard.assess({ customerText: 'Baik', finalText: reply, forwardGuard: true, openQuestion: true }).unsure, false);
+  assert.equal(guard.assess({ customerText: 'Baik', finalText: reply, forwardGuard: true, departmentAsked: true }).unsure, false);
+  // Company tanpa departemen yang bisa ditanya, atau customer minta manusia: bukan urusan penjaga ini.
+  assert.equal(guard.assess({ customerText: 'Baik', finalText: reply }).unsure, false);
   assert.equal(guard.assess({ customerText: 'Baik', finalText: 'Baik kak, terima kasih.' }).unsure, false);
 });

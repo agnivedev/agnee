@@ -164,3 +164,22 @@ test('temuan 2c: pertanyaan departemen masih terbuka: klaim meneruskan dibiarkan
   assert.equal(sim.status, 200);
   assert.equal(sim.body.uncertainty, null);
 });
+
+test('review P1: balasan ack customer ("Iya") tidak disusulkan ke grup', async (t) => {
+  const open = [{ id: 'q-besi', chatId: CHAT, departmentId: MGMT.id, question: 'Stok Besi Beton Polos 8MMX12MTR varian biru dan merah?', customerText: 'Ada besi 8 full?' }];
+  const { state, send } = await harness(t, {
+    reply: 'Baik kak.',
+    openQuestions: open,
+    onTools: async (tools) => tools.find((x) => (x.name || x.spec?.name) === 'ask_department')
+      ?.run({ department: 'Management', question: 'Apakah besi beton polos 8MMX12MTR diameternya full?' }),
+  });
+  await send('Iya');
+  assert.equal(state.appended.length, 0);
+});
+
+test('review P1: customer minta manusia, "saya teruskan ke tim" tidak ditangkap penjaga', async (t) => {
+  const { simulate } = await harness(t, { guardMode: 'on', reply: 'Baik, saya teruskan ke tim Agnee. Boleh saya sertakan kebutuhan kakak?' });
+  const sim = await simulate('saya mau bicara dengan orang/admin saja', { chatId: CHAT });
+  assert.equal(sim.status, 200);
+  assert.equal(sim.body.uncertainty, null);
+});

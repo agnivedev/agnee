@@ -1969,7 +1969,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Pesan customer BARU untuk barang yang sama ("Diameter full?" saat stok besi masih ditanyakan):
     // detailnya disusulkan ke pertanyaan yang terbuka. Dulu ditelan diam-diam, padahal customer sudah
     // dijanjikan "saya pastikan dulu" (ESBEJE 16 Nov, temuan 2 audit grup).
-    if (repeatOf && customerText && !departmentAsk.sameQuestion(repeatOf.customerText || '', customerText)
+    if (repeatOf && customerText && !args.fromGuard && !uncertainty.isAckOnly(customerText) && !uncertainty.isClosingOnly(customerText)
+      && !departmentAsk.sameQuestion(repeatOf.customerText || '', customerText)
       && !departmentAsk.sameQuestion(repeatOf.question, question, 0.75)) {
       const addition = `${question} (pesan customer: "${String(customerText).replace(/\s+/g, ' ').trim().slice(0, 160)}")`;
       if (meta.dryRun) {
@@ -3392,6 +3393,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       quantityText,
       departmentAsked: Boolean(ctx.departmentAsked?.length),
       openQuestion: Boolean(ctx.openDepartmentQuestion),
+      // "Saya teruskan ke tim" hanya dijaga bila ada departemen yang bisa ditanya dan customer tidak
+      // sedang minta manusia (Beweix: "Baik, saya teruskan ke tim Agnee" adalah serah-terima sah).
+      forwardGuard: Boolean(ctx.departmentNames?.length) && !requestsHumanAgent(customerText),
     });
   }
 
@@ -3618,8 +3622,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
    * Pagar terakhir (customer-reply-final): catatan untuk staf, tawaran kosong saat pertanyaan departemen
    * masih menggantung, perkenalan berulang. Dipakai generateAutoReply dan /v1/coach/simulate.
    */
-  async function finalizeForCustomer({ companyId, chatId = null, text, history = [], departmentNames = [], openQuestion = false }) {
-    const open = openQuestion || (departmentNames.length ? await hasOpenDepartmentQuestion(companyId, chatId) : false);
+  async function finalizeForCustomer({ companyId, chatId = null, text, history = [], departmentNames = [], openQuestion }) {
+    const open = typeof openQuestion === 'boolean' ? openQuestion
+      : (departmentNames.length ? await hasOpenDepartmentQuestion(companyId, chatId) : false);
     const out = customerReplyFinal.finalizeReply({ text, history, departmentNames, openQuestion: open });
     if (out.dropped.length) {
       app.log.warn({ companyId, chatId, dropped: out.dropped.map((d) => d.code) }, 'Kalimat dibuang dari balasan sebelum dikirim');
@@ -3656,7 +3661,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // Pesan yang sedang dijawab sudah tercatat; jangan dihitung dua kali.
       if (history.length && history[history.length - 1].role === 'user' && history[history.length - 1].content === message.body) history.pop();
     }
-    const finalized = await finalizeForCustomer({ companyId, chatId: message.from, text, history, departmentNames: seen.departmentNames || [] });
+    const finalized = await finalizeForCustomer({
+      companyId, chatId: message.from, text, history, departmentNames: seen.departmentNames || [],
+      // Dibaca sekali di buildReplyContext; pertanyaan yang dibuat giliran ini juga terhitung.
+      openQuestion: seen.ctx ? Boolean(seen.ctx.openDepartmentQuestion || seen.ctx.departmentAsked?.length) : undefined,
+    });
     if (!finalized.text) {
       app.log.warn({ companyId, chatId: message.from }, 'Balasan AI hanya berisi catatan untuk staf; tidak dikirim, staf diberi tahu');
       notifyHandoff(companyId, message, text).catch((error) => app.log.warn({ err: error }, 'Pemberitahuan (catatan staf dibuang) gagal'));
@@ -3759,6 +3768,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Use this company's own knowledge client from DB — never another tenant's
     const ctx = await buildReplyContext({ companyId, text: customerText, chatId: message.from, allowDepartments: true, allowOrders: true, agentMode, sender: opsSender, mediaOutbox: true, funnelInbound: 'live' });
     seen.departmentNames = ctx.departmentNames || [];
+    seen.ctx = ctx;
 
     // Fetch recent conversation history so the AI knows what was already said.
     //
@@ -8636,7 +8646,7 @@ Aturan:
         if (teks) {
           teks = (await finalizeForCustomer({
             companyId, chatId: request.body.chatId || null, text: teks, history,
-            departmentNames: ctx.departmentNames || [], openQuestion: simulatedQuestions.length > 0,
+            departmentNames: ctx.departmentNames || [], openQuestion: Boolean(ctx.openDepartmentQuestion) || simulatedQuestions.length > 0,
           })).text;
         }
       }
@@ -16829,6 +16839,10 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
    */
   async function handledByStaff(row) {
     if (!row.chatId || String(row.chatId).endsWith('@g.us')) return false;
+    // Hanya pertanyaan untuk customer. Kendaraan Lalamove dan pertanyaan staf lewat nomor operasi
+    // tetap butuh jawaban walau chatnya dipegang manusia.
+    if (row.kind && row.kind !== 'general') return false;
+    if (await resolveAgentMode(row.companyId, row.chatId).catch(() => 'standard') === 'internal_ops') return false;
     const routing = await getRouting(row.chatId, row.companyId).catch(() => null);
     if (routing?.mode === 'human') return true;
     if (row.createdAt && canCall('getLastHumanReplyAt')) {

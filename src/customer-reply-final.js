@@ -18,8 +18,10 @@
 
 const sentenceSplit = require('./sentences');
 
-// "customer" sebagai orang ketiga. AI menyapa customer dengan "kak"/nama, tidak pernah "customer".
-const CUSTOMER_THIRD_PERSON = /\bcustomer\b(?!\s+(?:service|care|support|success|experience)\b)/i;
+// "customer" yang dibicarakan sebagai pihak ketiga dalam catatan untuk staf. Sengaja sempit: Beweix
+// menjual Agnee dan balasannya sah menyebut "customer" milik calon pengguna ("hanya ke customer yang
+// pernah membalas"), dan Rose membalas dalam bahasa Inggris.
+const CUSTOMER_THIRD_PERSON = /\b(?:ke|kepada)\s+customer\b(?!\s+(?:service|care|support|success|experience|yang|kakak|kak|anda|kamu|bapak|ibu|mu)\b)|\b(?:si\s+|sang\s+)?customer\s+(?:minta|meminta|menanyakan|bertanya|sebelumnya|tersebut|ini\s+(?:minta|menanyakan|bertanya))\b/i;
 const STAFF_NOTE = [
   /\bcatatan\s+(?:internal|untuk\s+(?:staf|tim|cs|admin))\b/i,
   /\bjangan\s+(?:kirim|sampaikan|berikan|kasih|teruskan)\b[^.!?\n]{0,60}\bke\s+(?:customer|pelanggan)\b/i,

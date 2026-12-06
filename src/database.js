@@ -2339,7 +2339,7 @@ class Database {
         SET reminder_count = reminder_count + 1, last_reminded_at = NOW(),
             status = CASE WHEN reminder_count + 1 >= $3 THEN 'unresolved' ELSE status END
         WHERE q.id = $1 AND q.status = 'open' AND q.reminder_count = $2
-        RETURNING q.id, q.company_id AS "companyId", q.department_id AS "departmentId", q.third_party_id AS "thirdPartyId", q.chat_id AS "chatId",
+        RETURNING q.id, q.company_id AS "companyId", q.department_id AS "departmentId", q.third_party_id AS "thirdPartyId", q.chat_id AS "chatId", q.kind,
                   q.question, q.reminder_count AS "reminderCount", (q.reminder_count >= $3) AS final,
                   q.created_at AS "createdAt", q.payload
       `, [q.id, q.reminderCount, reminderSchedule.REMINDER_WORK_MINUTES.length]);

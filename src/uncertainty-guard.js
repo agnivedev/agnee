@@ -178,7 +178,7 @@ function toolFailures(toolOutputs = []) {
  */
 function assess({
   customerText = '', rawText = '', finalText = '', priceSource = '', factSource = '', toolText = '',
-  toolOutputs = [], quantityText = '', departmentAsked = false, openQuestion = false,
+  toolOutputs = [], quantityText = '', departmentAsked = false, openQuestion = false, forwardGuard = false,
 } = {}) {
   const reasons = [];
   const add = (code, topic, sentence) => {
@@ -259,7 +259,7 @@ function assess({
     }
     // "Saya teruskan ke tim" tanpa pertanyaan yang benar-benar terbuka: janji kosong apa pun topiknya
     // (ESBEJE 16 Nov: customer membalas "Baik", AI berjanji meneruskan, tak ada yang ditanyakan).
-    if (!openQuestion && !reasons.some((r) => r.code === 'empty_promise')) {
+    if (forwardGuard && !openQuestion && !reasons.some((r) => r.code === 'empty_promise')) {
       const claim = splitSentences(reply).find((sentence) => !/\?\s*$/.test(sentence) && FORWARD_CLAIM.test(sentence));
       if (claim) add('empty_promise', RISK_WORDS.test(claim) ? topicOfSentence(claim) : (risky[0] || customerTopics[0] || 'harga'), claim);
     }

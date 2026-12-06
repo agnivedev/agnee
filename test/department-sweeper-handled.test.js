@@ -16,13 +16,13 @@ const ROW = {
   department: 'Management', whatsappGroupId: '120363@g.us', members: [{ userId: 'u1', whatsappNumber: '628123456789' }], payload: null,
 };
 
-async function harness(t, { lastHumanAt = null, routingMode = 'ai' } = {}) {
+async function harness(t, { lastHumanAt = null, routingMode = 'ai', kind = 'general' } = {}) {
   const state = { closed: [], outbound: [] };
   const known = {
     enabled: true, connected: true,
     async connect() {}, async close() {},
     status() { return { driver: 'postgresql', connected: true }; },
-    async claimDueDepartmentReminders() { return [{ ...ROW }]; },
+    async claimDueDepartmentReminders() { return [{ ...ROW, kind }]; },
     async getLastHumanReplyAt() { return lastHumanAt; },
     async getConversationRouting() { return { chatId: CHAT, mode: routingMode }; },
     async closeDepartmentQuestion(id) { state.closed.push(id); return { id }; },
@@ -55,6 +55,12 @@ test('chat dipegang manusia: ditutup, tanpa pengingat', async (t) => {
 
 test('balasan CS sebelum pertanyaan dibuat tidak menutup; pengingat tetap jalan', async (t) => {
   const { server, state } = await harness(t, { lastHumanAt: new Date('2026-11-17T04:00:00Z') });
+  await server.sweepDepartmentQuestionsForTest();
+  assert.deepEqual(state.closed, []);
+});
+
+test('review P1: pertanyaan kendaraan Lalamove tidak ditutup walau chat dipegang manusia', async (t) => {
+  const { server, state } = await harness(t, { routingMode: 'human', kind: 'lalamove_vehicle' });
   await server.sweepDepartmentQuestionsForTest();
   assert.deepEqual(state.closed, []);
 });

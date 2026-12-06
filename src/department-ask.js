@@ -400,6 +400,7 @@ const RELAY_RULES = `Aturan keras:
 - Jangan menceritakan apa yang terjadi di dalam: tanpa kata "tim", "internal", "departemen", "divisi", "bagian", "supplier", "pabrik", "vendor", tanpa nama orang atau divisi, tanpa "sudah kami tanyakan/bahas". Sampaikan hasilnya saja. Menahan detail proses itu boleh; memalsukannya tidak.
 - JANGAN berbohong: jangan mengaku melakukan hal yang tidak kamu lakukan (mis. "sudah saya cek langsung ke gudang"), jangan mengarang sumber, angka, atau kepastian. Hanya katakan apa yang memang ada di hasil di atas.
 - Nada santun, hangat, dan rendah hati. Tidak menggurui, tidak sombong, tidak menyalahkan, tidak membesar-besarkan, tidak berlebihan memohon maaf. Singkat (1–3 kalimat), sesuai persona.
+- Hasil di atas menjawab hal yang kamu pastikan itu, walau customer sudah menulis hal lain sesudahnya. Sampaikan hasilnya SEKARANG dan sebut barangnya. JANGAN menulis bahwa kamu akan memastikan, mengecek, menanyakan, atau meneruskan lagi.
 - Keluarkan HANYA pesannya.`;
 
 function historyBlock(history = []) {
@@ -415,8 +416,9 @@ function historyBlock(history = []) {
 }
 
 /** Perintah ke model untuk menyusun balasan ke customer dari jawaban yang sudah ditinjau. */
-function relayPrompt({ customerText, question, answer, history = [], strict = false, numbersStrict = false, stageNote = '' }) {
+function relayPrompt({ customerText, question, answer, history = [], strict = false, numbersStrict = false, promiseStrict = false, stageNote = '' }) {
   const notes = [];
+  if (promiseStrict) notes.push('PERHATIAN: percobaan sebelumnya menjanjikan akan memastikan lagi padahal hasilnya sudah ada. Tulis hasilnya saja, tanpa janji mengecek atau menanyakan.');
   if (stageNote) notes.push(stageNote);
   if (strict) notes.push('PERHATIAN: percobaan sebelumnya menyebut proses internal. Ulangi tanpa menyebut siapa pun atau proses apa pun, hanya hasilnya.');
   if (numbersStrict) notes.push('PERHATIAN: percobaan sebelumnya memuat angka yang tidak ada di hasil. Tulis hanya angka yang tertulis persis di hasil, tanpa total atau hitungan.');
@@ -474,12 +476,19 @@ function foreignAmounts(text, answer) {
   return [...moneyAmounts(text)].filter((v) => !allowed.has(v));
 }
 
-/** Bacaan model: pasti / belum pasti / bocor / angka asing. */
+const RELAY_PROMISE = /\b(?:saya|kami|aku)\s+(?:akan\s+|coba\s+)?(?:pastikan|cek(?:kan)?|periksa|tanyakan|konfirmasi(?:kan)?|teruskan)\b|\b(?:akan|masih)\s+(?:saya|kami)\s+(?:pastikan|cek|tanyakan|konfirmasi(?:kan)?)\b|\b(?:mohon|harap)\s+(?:ditunggu|menunggu|tunggu)\b|\bnanti\s+(?:saya|kami|aku)\s+(?:kabari|kabarkan|info(?:kan)?)\b/i;
+
+/** Bacaan model: pasti / belum pasti / bocor / janji lagi / angka asing. */
 function judgeRelay(text, answer = null) {
   const clean = String(text || '').trim();
   if (!clean) return { kind: 'empty' };
   if (clean.includes(UNSURE_TOKEN)) return { kind: 'unsure' };
   if (leaksInternal(clean)) return { kind: 'leak' };
+  // Relay yang berjanji memastikan lagi bukan jawaban (ESBEJE 16 Nov: "Ada yang varian merah" diteruskan
+  // sebagai "diameternya akan saya pastikan dulu"). Kalimat janjinya dibuang; sisanya dinilai ulang.
+  const parts = sentenceSplit.split(clean);
+  const kept = parts.filter((part) => !RELAY_PROMISE.test(part));
+  if (kept.length !== parts.length) return { kind: 'promise', stripped: kept.join('\n') };
   if (answer != null) {
     const foreign = foreignAmounts(clean, answer);
     if (foreign.length) return { kind: 'numbers', foreign };

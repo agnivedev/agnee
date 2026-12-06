@@ -2517,7 +2517,13 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       ).catch(() => null);
       verdict = departmentAsk.judgeRelay(stripLinks(result?.text || ''), row.answer);
       if (verdict.kind === 'ok' || verdict.kind === 'unsure') break;
-      retry = { strict: verdict.kind === 'leak', numbersStrict: verdict.kind === 'numbers' };
+      retry = { strict: verdict.kind === 'leak', numbersStrict: verdict.kind === 'numbers', promiseStrict: verdict.kind === 'promise' };
+    }
+    // Masih berjanji memastikan lagi: kirim sisanya bila ada isi yang lolos penilaian, selain itu staf diberi tahu.
+    if (verdict.kind === 'promise') {
+      const rest = verdict.stripped ? departmentAsk.judgeRelay(verdict.stripped, row.answer) : { kind: 'empty' };
+      verdict = rest.kind === 'ok' ? rest : { kind: 'promise' };
+      if (verdict.kind === 'promise') app.log.warn({ companyId, chatId: row.chatId }, 'Relay jawaban departemen hanya berisi janji memastikan lagi; tidak dikirim');
     }
     if (verdict.kind === 'numbers') {
       app.log.warn({ companyId, chatId: row.chatId, foreign: verdict.foreign }, 'Relay jawaban departemen memuat angka yang tidak ada di jawaban; tidak dikirim');

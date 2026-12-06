@@ -158,3 +158,36 @@ test('helper: angka rupiah dan jawaban yang bukan untuk customer', () => {
   assert.equal(departmentAsk.answerProblem('Stok Ready, harga 193.500 per batang'), null);
   assert.equal(departmentAsk.answerProblem('Kami tidak jual'), null);
 });
+
+// ESBEJE 16 Nov (chat 15152644): "Ada yang varian merah" diteruskan sebagai janji memastikan diameter.
+test('judgeRelay: janji memastikan lagi bukan jawaban', () => {
+  const v = departmentAsk.judgeRelay('Maaf kak, untuk besi beton polos 8mm x 12 meter yang varian merah, diameternya akan saya pastikan dulu ya kak.', 'Ada yang varian merah');
+  assert.equal(v.kind, 'promise');
+  assert.equal(v.stripped, '');
+  const mixed = departmentAsk.judgeRelay('Besi beton polos 8mm yang ada varian merah ya kak. Untuk diameternya saya cek dulu.', 'Ada yang varian merah');
+  assert.equal(mixed.kind, 'promise');
+  assert.equal(mixed.stripped, 'Besi beton polos 8mm yang ada varian merah ya kak.');
+  assert.equal(departmentAsk.judgeRelay('Besi beton polos 8mm yang tersedia varian merah ya kak.', 'Ada yang varian merah').kind, 'ok');
+});
+
+// Pengiriman WhatsApp tidak tersedia di harness ini; yang diuji: percobaan ulang dengan peringatan janji.
+test('relay yang berjanji memastikan lagi dicoba ulang dengan peringatan', async (t) => {
+  const { server, state, dm } = await harness(t, {
+    replies: [
+      'Untuk pipa Rucika 4 inch D Rp 193.500 per batang, sisanya saya pastikan dulu ya kak.',
+      'Pipa Rucika 4 inch D Rp 193.500 per batang dan 3/4 inch AW Rp 37.000 per batang, kak. Mohon ditunggu untuk ongkirnya.',
+    ],
+  });
+  await server.handleInboundMessage('co-1', dm('Harga Pipa Rucika 4in D 193.500 per batang\nHarga Pipa Rucika 3/4in AW 37.000 per batang'));
+  const prompts = relayPrompts(state);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /menjanjikan akan memastikan lagi/);
+  assert.match(prompts[0], /JANGAN menulis bahwa kamu akan memastikan/);
+});
+
+test('relay yang hanya janji tidak dikirim; supervisor diberi tahu', async (t) => {
+  const { server, state, dm } = await harness(t, { replies: ['Untuk paralonnya saya pastikan dulu ya kak.'] });
+  await server.handleInboundMessage('co-1', dm('Harga Pipa Rucika 4in D 193.500 per batang\nHarga Pipa Rucika 3/4in AW 37.000 per batang'));
+  assert.equal(state.relayed.length, 0);
+  assert.equal(state.supervisor.length, 1);
+});

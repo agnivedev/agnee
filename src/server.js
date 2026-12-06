@@ -16548,6 +16548,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   app.decorate('whatsappManager', manager);
   app.decorate('askDepartment', askDepartment);
   app.decorate('relayDepartmentAnswerForTest', relayDepartmentAnswer);
+  app.decorate('sweepDepartmentQuestionsForTest', sweepDepartmentQuestions);
   app.decorate('applyAnswerCorrection', applyAnswerCorrection);
   app.decorate('handleOwnMessage', handleOwnMessage);
   app.decorate('sweepAutoAssigned', sweepAutoAssigned);
@@ -16821,56 +16822,79 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     return true;
   }
 
-  function startDepartmentQuestionSweeper() {
-    const jalankan = async () => {
-      const due = await database.claimDueDepartmentReminders().catch((error) => {
-        app.log.warn({ err: error }, 'Penyapu pengingat departemen gagal');
-        return [];
-      });
-      for (const row of due) {
+  /**
+   * Chat sudah ditangani manusia sejak pertanyaan dibuat: CS membalas customer, atau chat dipegang
+   * manusia. Pengingat ke grup tidak berguna lagi (audit ESBEJE 18 Nov: customer sudah datang ke toko,
+   * pengingat tetap jalan).
+   */
+  async function handledByStaff(row) {
+    if (!row.chatId || String(row.chatId).endsWith('@g.us')) return false;
+    const routing = await getRouting(row.chatId, row.companyId).catch(() => null);
+    if (routing?.mode === 'human') return true;
+    if (row.createdAt && canCall('getLastHumanReplyAt')) {
+      const humanAt = await database.getLastHumanReplyAt(row.companyId, row.chatId).catch(() => null);
+      if (humanAt && new Date(humanAt).getTime() > new Date(row.createdAt).getTime()) return true;
+    }
+    return false;
+  }
+
+  async function sweepDepartmentQuestions() {
+    const due = await database.claimDueDepartmentReminders().catch((error) => {
+      app.log.warn({ err: error }, 'Penyapu pengingat departemen gagal');
+      return [];
+    });
+    for (const row of due) {
+      if (await handledByStaff(row)) {
+        await database.closeDepartmentQuestion(row.id, row.companyId).catch(() => null);
         broadcastEvent(row.companyId, 'department_question', { id: row.id, department: row.department });
-        const customerLabel = await customerLabelFor(row.companyId, row.chatId);
-        const notice = departmentAsk.buildReminderNotice({
+        app.log.info({ companyId: row.companyId, chatId: row.chatId }, 'Pertanyaan departemen ditutup: chat sudah ditangani staf, pengingat tidak dikirim');
+        continue;
+      }
+      broadcastEvent(row.companyId, 'department_question', { id: row.id, department: row.department });
+      const customerLabel = await customerLabelFor(row.companyId, row.chatId);
+      const notice = departmentAsk.buildReminderNotice({
+        department: row.department, question: row.question,
+        customerLabel,
+        reminderCount: row.reminderCount, final: row.final, brief: row.payload?.brief || null,
+        code: departmentAsk.questionCode(row.id), dm: true,
+      });
+      // 12 jam tanpa jawaban: customer diberi kabar jujur, bukan dibiarkan menunggu.
+      // Chat yang dipegang manusia dilewati (supervisor sudah dilonceng).
+      if (row.final && row.chatId && !String(row.chatId).endsWith('@g.us')) {
+        try {
+          const routing = await getRouting(row.chatId, row.companyId).catch(() => null);
+          if (routing?.mode !== 'human' && await unresolvedNoticeStillUseful(row)) {
+            const text = departmentAsk.unresolvedCustomerNotice();
+            const sent = await sendOutbound(row.companyId, row.chatId, text);
+            await database.recordOutboundReply({ chatId: row.chatId, messageId: sent?.messageId || null, author: 'ai', body: text }, row.companyId).catch(() => {});
+          }
+        } catch (error) {
+          app.log.warn({ err: error, companyId: row.companyId }, 'Kabar pertanyaan tak terjawab ke customer gagal terkirim');
+        }
+      }
+      if (row.whatsappGroupId) {
+        await notifyDepartmentGroup(row.companyId, row.id, row.whatsappGroupId, departmentAsk.buildReminderNotice({
           department: row.department, question: row.question,
           customerLabel,
           reminderCount: row.reminderCount, final: row.final, brief: row.payload?.brief || null,
-          code: departmentAsk.questionCode(row.id), dm: true,
-        });
-        // 12 jam tanpa jawaban: customer diberi kabar jujur, bukan dibiarkan menunggu.
-        // Chat yang dipegang manusia dilewati (supervisor sudah dilonceng).
-        if (row.final && row.chatId && !String(row.chatId).endsWith('@g.us')) {
-          try {
-            const routing = await getRouting(row.chatId, row.companyId).catch(() => null);
-            if (routing?.mode !== 'human' && await unresolvedNoticeStillUseful(row)) {
-              const text = departmentAsk.unresolvedCustomerNotice();
-              const sent = await sendOutbound(row.companyId, row.chatId, text);
-              await database.recordOutboundReply({ chatId: row.chatId, messageId: sent?.messageId || null, author: 'ai', body: text }, row.companyId).catch(() => {});
-            }
-          } catch (error) {
-            app.log.warn({ err: error, companyId: row.companyId }, 'Kabar pertanyaan tak terjawab ke customer gagal terkirim');
-          }
-        }
-        if (row.whatsappGroupId) {
-          await notifyDepartmentGroup(row.companyId, row.id, row.whatsappGroupId, departmentAsk.buildReminderNotice({
-            department: row.department, question: row.question,
-            customerLabel,
-            reminderCount: row.reminderCount, final: row.final, brief: row.payload?.brief || null,
-            code: departmentAsk.questionCode(row.id), group: true,
-          }));
-        }
-        for (const member of row.members) {
-          if (!member.whatsappNumber) continue;
-          try {
-            const target = normalizeChatId(member.whatsappNumber, config.defaultCountryCode);
-            const sent = await sendOutbound(row.companyId, target, notice);
-            await database.recordOutboundReply({ chatId: target, messageId: sent?.messageId || null, author: 'ai', body: notice }, row.companyId).catch(() => {});
-          } catch (error) {
-            app.log.warn({ err: error, recipient: `…${String(member.whatsappNumber).slice(-4)}` }, 'Pengingat departemen via WhatsApp gagal');
-          }
+          code: departmentAsk.questionCode(row.id), group: true,
+        }));
+      }
+      for (const member of row.members) {
+        if (!member.whatsappNumber) continue;
+        try {
+          const target = normalizeChatId(member.whatsappNumber, config.defaultCountryCode);
+          const sent = await sendOutbound(row.companyId, target, notice);
+          await database.recordOutboundReply({ chatId: target, messageId: sent?.messageId || null, author: 'ai', body: notice }, row.companyId).catch(() => {});
+        } catch (error) {
+          app.log.warn({ err: error, recipient: `…${String(member.whatsappNumber).slice(-4)}` }, 'Pengingat departemen via WhatsApp gagal');
         }
       }
-    };
-    const timer = setInterval(() => { jalankan().catch(() => {}); }, 60_000);
+    }
+  }
+
+  function startDepartmentQuestionSweeper() {
+    const timer = setInterval(() => { sweepDepartmentQuestions().catch(() => {}); }, 60_000);
     timer.unref?.();
   }
 

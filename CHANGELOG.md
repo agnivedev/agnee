@@ -1,5 +1,28 @@
 ## [Unreleased]
 
+- **Inbox: saran "/" tidak lagi galat "belum ada pesan customer", dan panel percakapan menampilkan status memuat
+  (Bull Babe 4 Des 2026).**
+  Akar: pesan customer yang masuk saat nomor putus (Bull Babe tanpa inbound 30 Nov–2 Des; "Mau tau dlu" 01 Des)
+  di luar jendela penyusul 60 menit tidak pernah tercatat di `inbound_messages`, dan WhatsApp yang baru tertaut
+  ulang hanya memuat jendela pesan terbaru. Saran "/" membaca DB saja, jadi chat `17953063989287@lid` yang DB-nya
+  cuma berisi balasan staf ditolak. Kini `/v1/chats/:chatId/reply-suggestions` menggabungkan riwayat DB dengan
+  WhatsApp bila DB belum cukup (tanpa pesan customer, atau tim sudah membalas sesudahnya; 20 pesan, batas 8 dtk,
+  termasuk pesan terakhir di metadata chat; duplikat dihitung sekali), dan bila pesan
+  terakhir dari tim atau chat belum punya pesan customer sama sekali memberi saran follow-up (`followUp: true`,
+  kepala panel "Follow-up, customer belum membalas sejak: …"). Galat yang tersisa hanya chat tanpa pesan apa pun
+  (`suggest.empty`, ID/EN). `fullConversation` kini membawa `ts`. Balasan AI otomatis tidak diubah: ia sudah
+  memakai ingatan DB di samping riwayat WhatsApp, jadi tes alur `/v1/coach/simulate` tidak berubah; jalur saran
+  dites lewat rute dengan model tiruan.
+  Panel percakapan (klik chat `56028116861164@lid` dulu kosong total): endpoint baru
+  `/v1/chats/:chatId/stored-messages` (riwayat DB, bentuk pesan UI, `stored: true`) diminta bersamaan dengan
+  `/messages`; pesan DB yang tidak dimuat WhatsApp disisipkan sesuai waktunya (catatan "sebagian dari riwayat
+  tersimpan"). Status bertahap dengan progress bar tak tentu: "Memuat percakapan…", setelah 5 dtk "Masih
+  menghubungi WhatsApp…", "Menampilkan riwayat tersimpan…" bila DB datang lebih dulu; gagal/lewat 45 dtk = pesan
+  jelas + Coba lagi (riwayat DB tetap tampil bila ada); kosong sungguhan = "Belum ada pesan". Pesan tersimpan
+  tidak bisa dikutip/disunting. Panel lead menampilkan "Memuat informasi lead…" selagi riwayat/ringkasan belum
+  termuat, bukan "0 intent". Sisa: pesan yang masuk saat nomor putus lebih dari 60 menit tetap tidak tercatat di
+  DB (perlu backfill di jalur penyusul WhatsApp).
+
 - **Bull Babe: pendaftar baru sesudah OTP langsung diberi link daftar broker, bukan "Processing" (kasus 3 Des 2026 23.57).**
   Pendaftar yang menekan Kirim teks terkunci "saya mau mendaftar akun Valetax" dibalas "Akun Valetax Kakak masih
   Processing" lalu ditanya soal rebate, padahal akun brokernya belum ada (sign up di situs membuat baris akun

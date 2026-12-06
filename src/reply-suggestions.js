@@ -49,15 +49,71 @@ function toTranscript(turns) {
   })).filter((t) => t.text);
 }
 
-/** Catatan system prompt bila tim sudah membalas setelah pesan customer terakhir. */
+/**
+ * Catatan system prompt bila tim sudah membalas setelah pesan customer terakhir:
+ * customer belum membalas lagi, jadi saran yang dibutuhkan adalah follow-up.
+ */
 function afterNote(after) {
   const sent = (Array.isArray(after) ? after : []).map((t) => clean(t.body)).filter(Boolean).slice(-4);
   if (!sent.length) return '';
   return [
     '## Sudah terkirim setelah pesan customer terakhir',
-    'Tim sudah mengirim pesan berikut sesudah pesan customer itu. Tulis lanjutan yang tidak mengulang isinya dan tidak menyapa ulang.',
+    'Tim sudah mengirim pesan berikut sesudah pesan customer itu, dan customer belum membalas. Tulis pesan follow-up yang menyambung pesan tim terakhir: jangan menjawab ulang pesan customer, jangan mengulang isinya, jangan menyapa ulang.',
     ...sent.map((body) => `- ${body.replace(/\s+/g, ' ').slice(0, 400)}`),
   ].join('\n');
+}
+
+/**
+ * Pesan "customer" untuk jalur balasan saat chat belum punya pesan customer
+ * sama sekali (dibuka tim, broadcast, atau pesan customer tidak terbaca):
+ * yang diminta pesan follow-up, bukan jawaban.
+ */
+const FOLLOW_UP_INSTRUCTION = '[Bukan pesan customer. Customer belum membalas pesan tim di atas. Tulis SATU pesan follow-up singkat dengan persona kamu yang menyambung pesan tim terakhir dan memudahkan customer membalas. Jangan menyapa ulang, jangan mengulang isi pesan sebelumnya, jangan mengarang fakta.]';
+
+// Jenis pesan WhatsApp yang bukan percakapan.
+const WA_SKIP_TYPES = new Set(['e2e_notification', 'protocol', 'notification_template', 'gp2', 'call_log', 'revoked', 'notification', 'ciphertext']);
+
+/**
+ * Giliran dari pesan WhatsApp (bentuk getMessagesForUi + withReplyAuthors).
+ * Pesan keluar tanpa penulis AI dianggap staf (diketik di HP atau inbox).
+ */
+function turnsFromWhatsapp(messages, markerFn = () => '') {
+  return (Array.isArray(messages) ? messages : [])
+    .filter((m) => m && !WA_SKIP_TYPES.has(m.type))
+    .map((m) => {
+      const body = clean(m.body || m.caption) || clean(markerFn(m));
+      const from = !m.fromMe ? 'customer' : (m.authorKind === 'ai' || m.authorKind === 'broadcast' ? 'ai' : 'staf');
+      return { from, body, ts: Number(m.timestamp) || 0 };
+    })
+    .filter((t) => t.body);
+}
+
+const sideOf = (turn) => (turn.from === 'customer' ? 'customer' : 'team');
+const normBody = (text) => clean(text).replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Gabungan riwayat DB dan WhatsApp, urut waktu. DB tidak memuat pesan yang
+ * masuk saat nomor terputus; WhatsApp yang baru tertaut ulang hanya memuat
+ * jendela pesan terbaru. Pesan yang ada di keduanya (sisi dan isi sama, waktu
+ * berdekatan) dihitung sekali.
+ */
+function mergeTurns(dbTurns, waTurns, { toleranceSec = 300 } = {}) {
+  const base = (Array.isArray(dbTurns) ? dbTurns : []).filter((t) => clean(t?.body));
+  const extra = (Array.isArray(waTurns) ? waTurns : []).filter((t) => clean(t?.body));
+  const used = new Set();
+  const added = extra.filter((w) => {
+    const hit = base.findIndex((d, i) => !used.has(i)
+      && sideOf(d) === sideOf(w)
+      && normBody(d.body) === normBody(w.body)
+      && (!d.ts || !w.ts || Math.abs(Number(d.ts) - Number(w.ts)) <= toleranceSec));
+    if (hit < 0) return true;
+    used.add(hit);
+    return false;
+  });
+  return [...base, ...added]
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => (Number(a.t.ts) || 0) - (Number(b.t.ts) || 0) || a.i - b.i)
+    .map(({ t }) => t);
 }
 
 const VARIANT_SYSTEM = `Kamu membantu staf customer service menulis ulang draf balasan WhatsApp.
@@ -138,13 +194,16 @@ function pickSuggestions(primary, variants = []) {
 }
 
 module.exports = {
+  FOLLOW_UP_INSTRUCTION,
   MAX_SUGGESTIONS,
   VARIANT_SYSTEM,
   afterNote,
   anchorFromTurns,
+  mergeTurns,
   parseVariants,
   pickSuggestions,
   toTranscript,
+  turnsFromWhatsapp,
   unsupportedFacts,
   variantPrompt,
 };

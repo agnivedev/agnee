@@ -16,6 +16,7 @@ import { customerLabel } from '@/lib/customer-label';
 import type { Chat, MediaTarget, Message, WhatsappStatus } from './types';
 import type { InboxApi } from './useInbox';
 import { numberStatusKey } from './connection-status';
+import { describeHistory, type HistoryState } from './history-status';
 
 export function ConversationPane({
   inbox,
@@ -301,6 +302,11 @@ export function ConversationPane({
           aria-live="polite"
           className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-[clamp(16px,5vw,70px)] py-[30px] overscroll-contain"
         >
+          <HistoryStatus
+            state={inbox.history}
+            messageCount={inbox.messages.length}
+            onRetry={() => void inbox.retryHistory()}
+          />
           {inbox.hasMoreMessages ? (
             <button
               type="button"
@@ -411,6 +417,43 @@ function HeadIcon({
     >
       {glyph}
     </button>
+  );
+}
+
+/**
+ * Status memuat riwayat di atas percakapan: memuat, masih menghubungi
+ * WhatsApp, riwayat tersimpan, gagal (coba lagi), atau kosong sungguhan.
+ */
+function HistoryStatus({ state, messageCount, onRetry }: { state: HistoryState; messageCount: number; onRetry: () => void }) {
+  const { t } = useI18n();
+  const view = describeHistory(state, messageCount);
+  if (!view.key) return null;
+  return (
+    <div
+      role={view.tone === 'danger' ? 'alert' : 'status'}
+      className={cn(
+        'grid w-full max-w-[420px] gap-2 self-center rounded-xl border px-3.5 py-2.5 text-center text-xs',
+        view.tone === 'danger' && 'border-danger/25 bg-white/80 text-danger',
+        view.tone === 'warn' && 'border-[#d59b34]/30 bg-white/80 text-ink',
+        view.tone === 'muted' && 'border-border bg-white/65 text-muted',
+      )}
+    >
+      <span>{t(view.key)}</span>
+      {view.progress ? (
+        <div role="progressbar" aria-label={t(view.key)} aria-busy="true" className="wa-progress-track">
+          <span className="wa-progress-indeterminate" />
+        </div>
+      ) : null}
+      {view.retry ? (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="cursor-pointer justify-self-center rounded-[9px] border border-border bg-white px-3 py-1.5 font-mono text-[10px] font-medium text-green-dark hover:bg-green/8"
+        >
+          {t('history.retry')}
+        </button>
+      ) : null}
+    </div>
   );
 }
 

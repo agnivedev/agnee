@@ -375,6 +375,25 @@ function normalizeMessageForUi(message) {
   };
 }
 
+/**
+ * Giliran fullConversation (DB) dalam bentuk pesan UI. Id-nya bukan id
+ * WhatsApp (`stored:`), jadi `stored: true` menandai pesan yang tidak bisa
+ * dibalas-kutip, disunting, atau dibuka medianya.
+ */
+function storedMessagesForUi(turns) {
+  return (Array.isArray(turns) ? turns : []).map((turn, index) => ({
+    id: `stored:${Number(turn.ts) || 0}:${index}`,
+    body: typeof turn.body === 'string' ? turn.body : '',
+    fromMe: turn.from !== 'customer',
+    timestamp: Number(turn.ts) || 0,
+    // 'album' tidak dikenal panel percakapan; tampil sebagai foto.
+    type: turn.type === 'album' ? 'image' : (turn.type && turn.type !== 'text' ? turn.type : 'chat'),
+    ack: 0,
+    stored: true,
+    ...(turn.from === 'ai' ? { authorKind: 'ai' } : turn.from === 'staf' ? { authorKind: 'human' } : {}),
+  }));
+}
+
 function isConversationMessageForUi(message) {
   if (!message) return false;
   const hiddenTypes = new Set(['e2e_notification', 'protocol', 'notification_template', 'gp2']);
@@ -9268,6 +9287,37 @@ Aturan:
     return entry.count > SUGGEST_MAX_PER_HOUR;
   }
 
+  // Batas baca WhatsApp untuk "/": staf menunggu di kotak tulis; lewat batas
+  // saran tetap dibuat dari DB saja.
+  const SUGGEST_WA_DEADLINE_MS = 8_000;
+  async function whatsappTurnsForSuggest(companyId, chatId) {
+    if (config.demoMode) return [];
+    try {
+      if (await getWhatsappProvider(companyId) === 'cloud_api') return [];
+      const { client: wa, state } = await waFor(companyId, chatId);
+      if (!wa || state?.phase !== 'ready') return [];
+      const { messages = [] } = await withDeadline(getMessagesForUi(wa, chatId, 20), SUGGEST_WA_DEADLINE_MS, 'Riwayat WhatsApp untuk saran');
+      let list = messages;
+      // Pesan terakhir di metadata chat (pratinjau daftar chat) bisa tidak ada
+      // di jendela pesan yang dimuat setelah nomor tertaut ulang.
+      const last = await withDeadline(wa.getChatById(chatId).then((chat) => chat?.lastMessage || null), 4_000, 'Pesan terakhir chat')
+        .catch(() => null);
+      const lastId = last?.id?._serialized || null;
+      if (last && !list.some((m) => (lastId && m.id === lastId) || (m.timestamp === last.timestamp && m.body === last.body))) {
+        list = [...list, {
+          id: lastId, body: typeof last.body === 'string' ? last.body : '', caption: last._data?.caption || '',
+          fromMe: Boolean(last.fromMe), timestamp: Number(last.timestamp || 0), type: last.type || 'chat',
+          mimetype: last._data?.mimetype || null,
+        }];
+      }
+      list = await withReplyAuthors(companyId, chatId, list).catch(() => list);
+      return replySuggestions.turnsFromWhatsapp(list, mediaMarker);
+    } catch (error) {
+      app.log.warn({ err: error, companyId, chatId }, 'Riwayat WhatsApp untuk saran tidak terbaca; saran memakai riwayat DB saja');
+      return [];
+    }
+  }
+
   app.post('/v1/chats/:chatId/reply-suggestions', {
     schema: { params: { type: 'object', required: ['chatId'], properties: { chatId: { type: 'string', minLength: 1, maxLength: 128 } } } },
   }, async (request, reply) => {
@@ -9281,16 +9331,41 @@ Aturan:
       return reply.code(429).send({ error: 'Terlalu banyak permintaan saran. Coba lagi beberapa menit.', reasonKey: 'suggest.rateLimited' });
     }
 
-    const turns = canCall('fullConversation')
+    // Riwayat DB digabung dengan WhatsApp: pesan yang masuk saat nomor
+    // terputus tidak pernah tercatat di DB, dan WhatsApp yang baru tertaut
+    // ulang hanya memuat jendela terbaru. Bull Babe 4 Des: "Mau tau dlu"
+    // (01 Des, nomor putus) hanya ada di WhatsApp, DB hanya punya balasan staf,
+    // dan "/" menolak dengan "belum ada pesan customer".
+    const dbTurns = canCall('fullConversation')
       ? chatRecall.withMedia(await database.fullConversation(companyId, chatId, 150).catch(() => []), mediaMarker)
       : [];
-    const anchor = replySuggestions.anchorFromTurns(turns);
-    if (!anchor) return reply.code(409).send({ error: 'Belum ada pesan customer untuk dijawab.', reasonKey: 'suggest.noCustomer' });
+    // WhatsApp hanya dibaca bila DB belum cukup: tidak ada pesan customer, atau
+    // tim sudah membalas sesudahnya (pesan customer yang lebih baru bisa saja
+    // tidak tercatat). Tiap baca menjalankan Puppeteer di server 1 vCPU, dan
+    // batas waktunya tidak menghentikan pekerjaan yang sudah berjalan.
+    const dbAnchor = replySuggestions.anchorFromTurns(dbTurns);
+    const waTurns = !dbAnchor || dbAnchor.after.length ? await whatsappTurnsForSuggest(companyId, chatId) : [];
+    const turns = waTurns.length ? replySuggestions.mergeTurns(dbTurns, waTurns) : dbTurns;
+    if (!turns.length) {
+      return reply.code(409).send({
+        error: 'Belum ada pesan di chat ini yang terbaca Agnee. Tulis pesan sendiri, atau coba lagi setelah WhatsApp selesai sinkron.',
+        reasonKey: 'suggest.empty',
+      });
+    }
+    // Tanpa pesan customer sama sekali (chat dibuka tim, broadcast): saran
+    // follow-up dari pesan tim, bukan galat.
+    const anchor = replySuggestions.anchorFromTurns(turns)
+      || { customerText: '', before: turns, after: [], followUpOnly: true };
+    const followUp = Boolean(anchor.followUpOnly || anchor.after.length);
 
-    const customerText = await mapsLink.readCustomerText({ type: 'chat', body: anchor.customerText }).catch(() => anchor.customerText);
+    const customerText = anchor.followUpOnly
+      ? replySuggestions.FOLLOW_UP_INSTRUCTION
+      : await mapsLink.readCustomerText({ type: 'chat', body: anchor.customerText }).catch(() => anchor.customerText);
+    // Konteks (knowledge, playbook) dicari dari pesan tim terakhir bila tidak ada pesan customer.
+    const contextText = anchor.followUpOnly ? turns[turns.length - 1].body : customerText;
     const agentMode = await resolveAgentMode(companyId, chatId, null).catch(() => 'standard');
     const ctx = await buildReplyContext({
-      companyId, text: customerText, chatId, agentMode,
+      companyId, text: contextText, chatId, agentMode,
       funnelInbound: 'dry', funnelTranscript: replySuggestions.toTranscript(anchor.before),
     });
     const history = chatRecall.historyFromTurns(anchor.before);
@@ -9316,7 +9391,7 @@ Aturan:
     }).catch(() => ({ result: null, enforced: null }));
     const raw = result?.text ? staffContext.stripStaffLabel(result.text) : '';
     if (!raw) return reply.code(502).send({ error: 'AI belum bisa membuat saran. Coba lagi.', reasonKey: 'suggest.failed' });
-    if (isSilentReply(raw)) return { suggestions: [], silent: true, customerMessage: anchor.customerText.slice(0, 300) };
+    if (isSilentReply(raw)) return { suggestions: [], silent: true, followUp, customerMessage: anchor.customerText.slice(0, 300) };
 
     const enforced = enforcedByEscalation || await enforceReplyContract(llmService, {
       text: raw,
@@ -9333,7 +9408,8 @@ Aturan:
     const primary = guarded.text ? limitLinks(guarded.text).text : '';
     if (!primary) return reply.code(502).send({ error: 'Saran AI dibuang karena melanggar aturan balasan. Coba lagi.', reasonKey: 'suggest.failed' });
 
-    const rewritten = await llmService.generateReply(replySuggestions.variantPrompt(primary, anchor.customerText), {
+    const variantSource = anchor.followUpOnly ? `(customer belum membalas; pesan tim terakhir: ${turns[turns.length - 1].body})` : anchor.customerText;
+    const rewritten = await llmService.generateReply(replySuggestions.variantPrompt(primary, variantSource), {
       systemPrompt: replySuggestions.VARIANT_SYSTEM, companyId, purpose: 'reply_suggest', modelChain: companyAi.modelChain,
     }).catch(() => null);
     const variants = replySuggestions.parseVariants(rewritten?.text)
@@ -9342,6 +9418,7 @@ Aturan:
     return {
       suggestions: replySuggestions.pickSuggestions(primary, variants),
       customerMessage: anchor.customerText.slice(0, 300),
+      followUp,
     };
   });
 
@@ -15053,6 +15130,26 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     return { ...hasil, messages: await withReplyAuthors(companyId, chatId, hasil.messages) };
   });
 
+  /**
+   * Riwayat chat dari DB (inbound_messages, outbound_replies, phone_replies),
+   * bentuknya sama dengan /messages. Panel percakapan memintanya bersamaan
+   * dengan /messages: WhatsApp yang lambat atau baru tertaut ulang bisa butuh
+   * puluhan detik atau tidak memuat pesan lama, dan tanpa ini panel kosong
+   * tanpa penjelasan (Bull Babe 4 Des). Tanpa DB: daftar kosong.
+   */
+  app.get('/v1/chats/:chatId/stored-messages', {
+    schema: {
+      params: { type: 'object', required: ['chatId'], properties: { chatId: { type: 'string', minLength: 1, maxLength: 128 } } },
+      querystring: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 400, default: 60 } } },
+    },
+  }, async (request) => {
+    const companyId = request.agneeSession.companyId;
+    const { chatId } = request.params;
+    if (config.demoMode || !canCall('fullConversation')) return { messages: [] };
+    const turns = await database.fullConversation(companyId, chatId, request.query.limit || 60).catch(() => []);
+    return { messages: storedMessagesForUi(turns) };
+  });
+
   app.get('/v1/chats/:chatId/info', {
     schema: { params: { type: 'object', required: ['chatId'], properties: {
       chatId: { type: 'string', minLength: 1, maxLength: 128 },
@@ -16820,4 +16917,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { buildApp, loadConfig, normalizeChatId, inboundMessageId, inlineImageFromBody, messagePreviewForUi, normalizeMessageForUi, isConversationMessageForUi, isConversationForUi, requestsHumanAgent, parseConversationInsight };
+module.exports = { buildApp, loadConfig, normalizeChatId, inboundMessageId, inlineImageFromBody, messagePreviewForUi, normalizeMessageForUi, storedMessagesForUi, isConversationMessageForUi, isConversationForUi, requestsHumanAgent, parseConversationInsight };

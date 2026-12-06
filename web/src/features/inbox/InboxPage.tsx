@@ -468,6 +468,7 @@ export function InboxPage() {
       <div className={cn('hidden h-full min-h-0 min-w-0 xl:block', contextOpen ? 'xl:block' : 'xl:hidden')}>
         <ContextPanel
           chat={inbox.activeChat}
+          historyLoading={inbox.history.phase === 'loading'}
           reloadToken={routingToken}
           onClose={() => setContextOpen(false)}
           onRoutingSaved={async () => {

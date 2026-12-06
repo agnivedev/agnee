@@ -51,6 +51,8 @@ export type Message = {
    *  was deleted (see `withRevokedBodies` server-side). Absent when we never
    *  had a copy — the deleted placeholder is shown instead. */
   revokedBody?: string | null;
+  /** Dari riwayat DB (/stored-messages), bukan WhatsApp: tidak bisa dikutip, disunting, atau dibuka medianya. */
+  stored?: boolean;
 };
 
 export type WhatsappConnectionState = {

@@ -2053,12 +2053,13 @@ class Database {
    * dan balasan yang diketik langsung di HP. Dipakai sebagai ingatan AI saat membalas;
    * `limit` giliran terbaru. Pesan customer berupa berkas ikut dengan `type`-nya
    * (body kosong bila tanpa caption); pemanggil menggantinya dengan penanda.
+   * `ts` = detik epoch, untuk digabung dengan riwayat WhatsApp.
    */
   async fullConversation(companyId, chatId, limit = 150) {
     if (!this.enabled) return [];
     const n = Math.min(Math.max(Number(limit) || 150, 1), 400);
     const { rows } = await this.pool.query(`
-      SELECT who, body, type FROM (
+      SELECT who, body, type, ts FROM (
         SELECT 'customer' AS who, COALESCE(TRIM(body), '') AS body, message_type AS type, "timestamp"::bigint AS ts FROM inbound_messages
           WHERE company_id = $1 AND chat_id = $2
             AND ((message_type IN ('text', 'chat') AND COALESCE(TRIM(body), '') <> '')
@@ -2071,7 +2072,10 @@ class Database {
           FROM phone_replies WHERE company_id = $1 AND chat_id = $2 AND COALESCE(TRIM(body), '') <> ''
       ) x ORDER BY ts DESC LIMIT $3
     `, [companyId, chatId, n]);
-    return rows.reverse().map((r) => (r.type ? { from: r.who, body: r.body, type: r.type } : { from: r.who, body: r.body }));
+    return rows.reverse().map((r) => {
+      const ts = Number(r.ts) || 0;
+      return r.type ? { from: r.who, body: r.body, type: r.type, ts } : { from: r.who, body: r.body, ts };
+    });
   }
 
   /** Percakapan terakhir satu chat dari DB (customer, AI, staf), lama ke baru, plus pesan pertama customer. */

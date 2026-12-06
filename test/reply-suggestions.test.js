@@ -185,17 +185,115 @@ test('rute: model gagal membuat versi lain, saran utama tetap keluar', async (t)
   assert.equal(body.suggestions.length, 1);
 });
 
-test('rute: chat tanpa pesan customer ditolak 409, grup ditolak 400', async (t) => {
-  const { suggest, agentCookie } = await setup(t, { conversation: [{ from: 'staf', body: 'Halo kak' }] });
+test('rute: chat tanpa pesan customer dapat saran follow-up, bukan galat', async (t) => {
+  const { seen, suggest, agentCookie } = await setup(t, {
+    conversation: [{ from: 'staf', body: 'Halo Kak, Bull Babe kasih rebate 90% dari komisi IB. Sudah punya akun broker?', ts: 100 }],
+  });
+  const res = await suggest(agentCookie);
+  assert.equal(res.statusCode, 200, res.body);
+  const body = res.json();
+  assert.equal(body.followUp, true);
+  assert.equal(body.customerMessage, '');
+  assert.ok(body.suggestions.length >= 1);
+  const main = seen.find((s) => s.options.purpose === 'reply_suggest' && s.options.systemPrompt !== rs.VARIANT_SYSTEM);
+  assert.equal(main.message, rs.FOLLOW_UP_INSTRUCTION);
+  assert.equal(main.options.history.length, 1);
+  assert.equal(main.options.history[0].role, 'assistant');
+});
+
+test('rute: staf sudah membalas pesan customer terakhir, saran ditandai follow-up', async (t) => {
+  const { seen, suggest, agentCookie } = await setup(t, {
+    conversation: [...CHAT, { from: 'staf', body: 'Singkatnya Bull Babe kasih rebate 90% dari komisi IB kak.' }],
+  });
+  const body = (await suggest(agentCookie)).json();
+  assert.equal(body.followUp, true);
+  assert.equal(body.customerMessage, 'Mau tau dlu');
+  const main = seen.find((s) => s.options.purpose === 'reply_suggest' && s.options.systemPrompt !== rs.VARIANT_SYSTEM);
+  assert.match(main.options.systemPrompt, /customer belum membalas/i);
+});
+
+test('rute: chat tanpa pesan sama sekali ditolak 409 suggest.empty, grup ditolak 400', async (t) => {
+  const { suggest, agentCookie } = await setup(t, { conversation: [] });
   const none = await suggest(agentCookie);
   assert.equal(none.statusCode, 409);
-  assert.equal(none.json().reasonKey, 'suggest.noCustomer');
+  assert.equal(none.json().reasonKey, 'suggest.empty');
   const group = await suggest(agentCookie, '12345@g.us');
   assert.equal(group.statusCode, 400);
+});
+
+test('turnsFromWhatsapp: peran dari fromMe/authorKind, notifikasi sistem dibuang, berkas diberi penanda', () => {
+  const turns = rs.turnsFromWhatsapp([
+    { type: 'e2e_notification', body: '', fromMe: false, timestamp: 1 },
+    { type: 'chat', body: 'Mau tau dlu', fromMe: false, timestamp: 2 },
+    { type: 'image', body: '', fromMe: false, timestamp: 3 },
+    { type: 'chat', body: 'Halo Kak', fromMe: true, authorKind: 'human', timestamp: 4 },
+    { type: 'chat', body: 'Ini AI', fromMe: true, authorKind: 'ai', timestamp: 5 },
+    { type: 'revoked', body: '', fromMe: false, timestamp: 6 },
+  ], (m) => (m.type === 'image' ? '[Customer mengirim foto]' : null));
+  assert.deepEqual(turns.map((x) => `${x.from}:${x.body}:${x.ts}`), [
+    'customer:Mau tau dlu:2', 'customer:[Customer mengirim foto]:3', 'staf:Halo Kak:4', 'ai:Ini AI:5',
+  ]);
+});
+
+test('mergeTurns: pesan customer yang hanya ada di WhatsApp masuk di urutan waktunya, duplikat dihitung sekali', () => {
+  // Bull Babe 4 Des: DB hanya punya balasan staf 03 Des; "Mau tau dlu" 01 Des hanya di WhatsApp.
+  const db = [{ from: 'staf', body: 'Halo Kak, maaf baru sempat balas.', ts: 1000 }];
+  const wa = [
+    { from: 'customer', body: 'Mau tau dlu', ts: 500 },
+    { from: 'staf', body: 'Halo Kak,  maaf baru sempat balas.', ts: 1003 },
+  ];
+  const merged = rs.mergeTurns(db, wa);
+  assert.deepEqual(merged.map((x) => `${x.from}:${x.body}`), ['customer:Mau tau dlu', 'staf:Halo Kak, maaf baru sempat balas.']);
+  const anchor = rs.anchorFromTurns(merged);
+  assert.equal(anchor.customerText, 'Mau tau dlu');
+  assert.equal(anchor.after.length, 1);
+});
+
+test('mergeTurns: isi sama tapi waktu berjauhan tetap dua pesan; sisi berbeda tidak dianggap duplikat', () => {
+  const merged = rs.mergeTurns(
+    [{ from: 'customer', body: 'ok', ts: 100 }],
+    [{ from: 'customer', body: 'ok', ts: 5000 }, { from: 'ai', body: 'ok', ts: 101 }],
+  );
+  assert.equal(merged.length, 3);
+  assert.deepEqual(rs.mergeTurns([], []), []);
 });
 
 test('rute: tanpa login ditolak', async (t) => {
   const { suggest } = await setup(t, { conversation: CHAT });
   const res = await suggest('');
   assert.equal(res.statusCode, 401);
+});
+
+// ── Riwayat tersimpan untuk panel percakapan ───────────────────────────────
+
+const { storedMessagesForUi } = require('../src/server');
+
+test('storedMessagesForUi: bentuk pesan UI, ditandai stored, penulis dari peran', () => {
+  const out = storedMessagesForUi([
+    { from: 'customer', body: 'Mau tau dlu', ts: 100, type: 'chat' },
+    { from: 'customer', body: '', ts: 101, type: 'album' },
+    { from: 'ai', body: 'Halo kak', ts: 102 },
+    { from: 'staf', body: 'Singkatnya...', ts: 103 },
+  ]);
+  assert.deepEqual(out.map((m) => [m.fromMe, m.type, m.authorKind || null, m.timestamp, m.stored]), [
+    [false, 'chat', null, 100, true], [false, 'image', null, 101, true], [true, 'chat', 'ai', 102, true], [true, 'chat', 'human', 103, true],
+  ]);
+  assert.equal(new Set(out.map((m) => m.id)).size, 4);
+  assert.ok(out.every((m) => m.id.startsWith('stored:')));
+});
+
+test('rute stored-messages: riwayat DB company sendiri, agent boleh membaca', async (t) => {
+  const calls = [];
+  const app = await buildApp({ logger: false, startupEnabled: false, demoMode: false, sessionSecret: 'stored-msg', database: fakeDatabase(CHAT.map((c, i) => ({ ...c, ts: 100 + i })), calls), llmService: { enabled: false } });
+  t.after(() => app.close());
+  const login = await app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: AGENT.email, password: 'password-123' } });
+  const cookie = login.headers['set-cookie'].split(';')[0];
+  const res = await app.inject({ method: 'GET', url: `/v1/chats/${encodeURIComponent('17953063989287@lid')}/stored-messages?limit=20`, headers: { cookie } });
+  assert.equal(res.statusCode, 200, res.body);
+  const body = res.json();
+  assert.equal(body.messages.length, 3);
+  assert.equal(body.messages[2].body, 'Mau tau dlu');
+  assert.ok(calls.some((c) => c[0] === 'fullConversation' && c[1] === 'company-1' && c[2] === '17953063989287@lid'));
+  const anon = await app.inject({ method: 'GET', url: `/v1/chats/${encodeURIComponent('17953063989287@lid')}/stored-messages` });
+  assert.equal(anon.statusCode, 401);
 });

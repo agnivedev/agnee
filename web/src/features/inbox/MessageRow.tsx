@@ -133,9 +133,9 @@ export function MessageRow({
   const body = messagePreview(message, t) || MEDIA_FALLBACK[message.type] || t('message.unsupported');
   // Dokumen membawa thumbnail halaman pertama di `inlineImage`; itu bukan
   // fotonya, jadi dokumen punya kartu sendiri dan tidak lewat BubbleImage.
-  const hasDocument = message.type === 'document' && Boolean(message.id);
-  const hasImage = !hasDocument && Boolean(message.inlineImage || (message.id && ['image', 'sticker'].includes(message.type)));
-  const hasVideo = message.type === 'video' && message.id;
+  const hasDocument = message.type === 'document' && Boolean(message.id) && !message.stored;
+  const hasImage = !hasDocument && Boolean(message.inlineImage || (message.id && !message.stored && ['image', 'sticker'].includes(message.type)));
+  const hasVideo = message.type === 'video' && message.id && !message.stored;
   const hideBody = (hasImage || hasVideo || hasDocument) && !message.body;
   // WhatsApp hanya mengizinkan edit pesan TEKS milik kita sendiri, dan hanya
   // dalam jendela waktu singkat — server yang menegakkan jendelanya (WhatsApp
@@ -175,10 +175,10 @@ export function MessageRow({
         </span>
       ) : null}
 
-      {mine ? <QuickReply onClick={() => onReply(message)} className="order-first" /> : null}
+      {mine && !message.stored ? <QuickReply onClick={() => onReply(message)} className="order-first" /> : null}
 
       <div
-        onDoubleClick={() => onReply(message)}
+        onDoubleClick={message.stored ? undefined : () => onReply(message)}
         className={cn(
           'max-w-[min(72%,540px)] bg-white px-3.5 pt-[11px] pb-2 shadow-[0_7px_18px_rgba(28,50,42,.06)]',
           mine ? 'rounded-[18px_8px_18px_18px] bg-[#d9ffd6]' : 'rounded-[8px_18px_18px_18px]',
@@ -271,11 +271,11 @@ export function MessageRow({
 
         <time className="mt-[5px] block text-right font-mono text-[9px] text-muted">
           {formatMessageTime(message.timestamp)}
-          {mine ? <AckMark ack={Number(message.ack)} /> : null}
+          {mine && !message.stored ? <AckMark ack={Number(message.ack)} /> : null}
         </time>
       </div>
 
-      {editing ? null : (
+      {editing || message.stored ? null : (
         <MessageActions
           canEdit={canEdit}
           canDeleteForEveryone={canDeleteForEveryone}
@@ -288,7 +288,7 @@ export function MessageRow({
           className={mine ? 'order-first' : undefined}
         />
       )}
-      {mine ? null : <QuickReply onClick={() => onReply(message)} />}
+      {mine || message.stored ? null : <QuickReply onClick={() => onReply(message)} />}
     </div>
   );
 }

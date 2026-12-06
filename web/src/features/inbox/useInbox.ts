@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import type { Chat, InboxNumber, Message, WhatsappStatus } from './types';
 import { withLocalQrExpiry } from './connection-status';
+import { HISTORY_SLOW_MS, HISTORY_TIMEOUT_MS, IDLE_HISTORY, historyErrorKey, mergeHistory, type HistoryState } from './history-status';
 
 export type InboxTab = 'inbox' | 'archived';
 export type InboxFilter = 'all' | 'unread' | 'qualified';
@@ -34,6 +35,13 @@ export function useInbox() {
   const [activeChat, setActiveChat] = useState<Chat | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  // Status memuat riwayat chat yang terbuka (lihat history-status.ts).
+  const [history, setHistory] = useState<HistoryState>(IDLE_HISTORY);
+  const historyRun = useRef(0);
+  // Riwayat chat yang terbuka dari dua sumber; yang tampil = gabungannya.
+  const loaded = useRef<{ chatId: string | null; wa: Message[] | null; waHasMore: boolean; stored: Message[] | null }>({
+    chatId: null, wa: null, waHasMore: false, stored: null,
+  });
   const [whatsapp, setWhatsapp] = useState<WhatsappStatus | null>(null);
   const [tab, setTab] = useState<InboxTab>('inbox');
   const [filter, setFilter] = useState<InboxFilter>('all');
@@ -109,6 +117,7 @@ export function useInbox() {
           else {
             setActiveChat(null);
             setMessages([]);
+            setHistory(IDLE_HISTORY);
           }
         }
         setNameHints((current) => {
@@ -146,14 +155,80 @@ export function useInbox() {
   loadChatsRef.current = loadChats;
   useEffect(() => () => clearTimeout(syncTimer.current), []);
 
-  const loadMessages = useCallback(async (chatId: string) => {
+  /** Tampilkan gabungan riwayat WhatsApp + DB; hasilnya sumber untuk status (stored = ada pesan dari DB). */
+  const showLoaded = useCallback((chatId: string) => {
+    const l = loaded.current;
+    if (l.chatId !== chatId) return null;
+    const merged = mergeHistory(l.wa || [], l.stored || [], l.waHasMore);
+    setMessages(merged.messages);
+    return merged.extraStored > 0 ? ('stored' as const) : ('whatsapp' as const);
+  }, []);
+
+  const loadMessages = useCallback(async (chatId: string, options: { run?: number; timeoutMs?: number } = {}) => {
     const data = await api<MessagesResponse>(
       `/v1/chats/${encodeURIComponent(chatId)}/messages?limit=${messageLimit.current}`,
+      options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {},
     );
     if (activeChatId.current !== chatId) return;
-    setMessages(data.messages || []);
+    // Jawaban dari pemuatan pertama yang sudah diganti "Coba lagi" diabaikan.
+    if (options.run !== undefined && options.run !== historyRun.current) return;
+    if (loaded.current.chatId !== chatId) loaded.current = { chatId, wa: null, waHasMore: false, stored: null };
+    loaded.current.wa = data.messages || [];
+    loaded.current.waHasMore = Boolean(data.hasMore);
+    const source = showLoaded(chatId) || 'whatsapp';
+    setHistory({ phase: 'done', slow: false, source });
     setHasMoreMessages(Boolean(data.hasMore) && messageLimit.current < MESSAGE_CEILING);
-  }, []);
+  }, [showLoaded]);
+
+  /**
+   * Pemuatan pertama saat chat dibuka: WhatsApp dan DB diminta bersamaan.
+   * Riwayat DB tampil lebih dulu bila WhatsApp belum menjawab; status
+   * bertahap ("memuat", "masih menghubungi WhatsApp", "riwayat tersimpan")
+   * sampai WhatsApp menjawab, gagal, atau lewat batas waktu.
+   */
+  const openHistory = useCallback(async (chatId: string) => {
+    const run = ++historyRun.current;
+    const current = () => historyRun.current === run && activeChatId.current === chatId;
+    let waAnswered = false;
+    loaded.current = { chatId, wa: null, waHasMore: false, stored: null };
+    setHistory({ phase: 'loading', slow: false, source: null });
+    const slowTimer = setTimeout(() => {
+      if (current() && !waAnswered) setHistory((h) => (h.phase === 'loading' ? { ...h, slow: true } : h));
+    }, HISTORY_SLOW_MS);
+    const stored = api<MessagesResponse>(`/v1/chats/${encodeURIComponent(chatId)}/stored-messages?limit=60`)
+      .then((data) => data.messages || [])
+      .catch(() => [] as Message[]);
+    void stored.then((list) => {
+      if (!current() || !list.length || loaded.current.chatId !== chatId) return;
+      loaded.current.stored = list;
+      const source = showLoaded(chatId);
+      if (loaded.current.wa === null) setHasMoreMessages(false);
+      setHistory((h) => (h.phase === 'error' ? h : { ...h, source: h.phase === 'loading' ? 'stored' : source }));
+    });
+    try {
+      await loadMessages(chatId, { run, timeoutMs: HISTORY_TIMEOUT_MS });
+      waAnswered = true;
+    } catch (error) {
+      waAnswered = true;
+      if (!current()) return;
+      const timedOut = error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      const errorKey = historyErrorKey(error instanceof ApiError ? error.status : null, timedOut);
+      const fallback = await stored;
+      if (!current()) return;
+      if (fallback.length) {
+        loaded.current.stored = fallback;
+        showLoaded(chatId);
+        setHasMoreMessages(false);
+      }
+      setHistory({ phase: 'error', slow: false, source: fallback.length ? 'stored' : null, errorKey });
+    } finally {
+      clearTimeout(slowTimer);
+    }
+  }, [loadMessages, showLoaded]);
+
+  const retryHistory = useCallback(async () => {
+    if (activeChatId.current) await openHistory(activeChatId.current);
+  }, [openHistory]);
 
   const loadOlderMessages = useCallback(async () => {
     if (!activeChatId.current || !hasMoreMessages) return;
@@ -195,9 +270,10 @@ export function useInbox() {
           );
         })
         .catch(() => {});
-      await loadMessages(chat.id);
+      if (switching) await openHistory(chat.id);
+      else await loadMessages(chat.id).catch(() => {});
     },
-    [filter, tab, loadMessages],
+    [filter, tab, loadMessages, openHistory],
   );
 
   openChatRef.current = openChat;
@@ -266,6 +342,8 @@ export function useInbox() {
     setActiveChat,
     messages,
     hasMoreMessages,
+    history,
+    retryHistory,
     whatsapp,
     setWhatsapp,
     tab,

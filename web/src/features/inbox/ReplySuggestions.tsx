@@ -17,10 +17,10 @@ export type Suggestion = { kind: SuggestionKind; text: string };
 type State =
   | { phase: 'idle' }
   | { phase: 'loading' }
-  | { phase: 'ready'; items: Suggestion[]; customerMessage: string }
+  | { phase: 'ready'; items: Suggestion[]; customerMessage: string; followUp: boolean }
   | { phase: 'error'; message: string };
 
-type Response = { suggestions: Suggestion[]; customerMessage?: string; silent?: boolean };
+type Response = { suggestions: Suggestion[]; customerMessage?: string; silent?: boolean; followUp?: boolean };
 
 export function useReplySuggestions(chatId: string) {
   const { t } = useI18n();
@@ -45,10 +45,16 @@ export function useReplySuggestions(chatId: string) {
       const res = await api<Response>(`/v1/chats/${encodeURIComponent(chatId)}/reply-suggestions`, { method: 'POST' });
       if (id !== request.current) return;
       if (!res.suggestions.length) {
-        setState({ phase: 'error', message: t(res.silent ? 'suggest.silent' : 'suggest.failed') });
+        const silentKey = res.followUp && !res.customerMessage ? 'suggest.followUpSilent' : 'suggest.silent';
+        setState({ phase: 'error', message: t(res.silent ? silentKey : 'suggest.failed') });
         return;
       }
-      const ready = { phase: 'ready' as const, items: res.suggestions, customerMessage: res.customerMessage || '' };
+      const ready = {
+        phase: 'ready' as const,
+        items: res.suggestions,
+        customerMessage: res.customerMessage || '',
+        followUp: Boolean(res.followUp),
+      };
       cache.current.set(chatId, ready);
       setState(ready);
     } catch (error) {
@@ -114,9 +120,11 @@ export function ReplySuggestionsPanel({
       <div className="flex items-center justify-between gap-3 border-b border-border px-3.5 py-2">
         <div className="grid min-w-0 gap-0.5">
           <strong className="text-xs text-ink">{t('suggest.title')}</strong>
-          {state.phase === 'ready' && state.customerMessage ? (
+          {state.phase === 'ready' && (state.customerMessage || state.followUp) ? (
             <span className="truncate text-[11px] text-muted">
-              {t('suggest.answering', { text: state.customerMessage.replace(/\s+/g, ' ') })}
+              {!state.customerMessage
+                ? t('suggest.followUp')
+                : t(state.followUp ? 'suggest.followUpAfter' : 'suggest.answering', { text: state.customerMessage.replace(/\s+/g, ' ') })}
             </span>
           ) : null}
         </div>

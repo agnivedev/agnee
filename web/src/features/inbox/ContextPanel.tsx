@@ -17,8 +17,11 @@ export function ContextPanel({
   onClose,
   onRoutingSaved,
   reloadToken,
+  historyLoading = false,
 }: {
   chat: Chat | null;
+  /** Riwayat percakapan belum termuat: skor dan judul lead belum bisa dipercaya. */
+  historyLoading?: boolean;
   onClose: () => void;
   onRoutingSaved: () => Promise<void> | void;
   /** Bumped by the live stream so routing and notes reload without a poll. */
@@ -28,6 +31,8 @@ export function ContextPanel({
   const { user, isSupervisor } = useSession();
 
   const [lead, setLead] = useState<Lead | null>(null);
+  // Permintaan lead dan ringkasan chat ini belum selesai.
+  const [leadLoading, setLeadLoading] = useState(false);
   const [summary, setSummary] = useState('');
   const [labels, setLabels] = useState<string[]>([]);
   const [editing, setEditing] = useState<'summary' | 'labels' | null>(null);
@@ -49,6 +54,7 @@ export function ContextPanel({
   const [saving, setSaving] = useState(false);
 
   const chatId = chat?.id ?? null;
+  const leadPending = Boolean(chatId) && (leadLoading || historyLoading);
 
   const loadRouting = useCallback(async () => {
     if (!chatId) return;
@@ -75,12 +81,14 @@ export function ContextPanel({
     setLead(null);
     setSummary(t('lead.summarizing'));
     setLabels([]);
-    void api<Lead>(`/v1/chats/${encodeURIComponent(chatId)}/lead`)
-      .then(setLead)
+    setLeadLoading(true);
+    let cancelled = false;
+    const leadRequest = api<Lead>(`/v1/chats/${encodeURIComponent(chatId)}/lead`)
+      .then((data) => { if (!cancelled) setLead(data); })
       .catch(() => {
         /* keep the neutral context state */
       });
-    void api<{
+    const summaryRequest = api<{
       summary?: string;
       labels?: string[];
       summaryEditedByName?: string | null;
@@ -91,6 +99,7 @@ export function ContextPanel({
       qualificationDetail?: string;
     }>(`/v1/chats/${encodeURIComponent(chatId)}/summary?locale=${encodeURIComponent(locale)}`)
       .then((data) => {
+        if (cancelled) return;
         setSummary(data.summary || t('lead.summaryUnavailable'));
         setLabels(data.labels || []);
         setEditedBy({ summary: data.summaryEditedByName || null, labels: data.labelsEditedByName || null });
@@ -110,7 +119,11 @@ export function ContextPanel({
           );
         }
       })
-      .catch(() => setSummary(t('lead.summaryUnavailable')));
+      .catch(() => { if (!cancelled) setSummary(t('lead.summaryUnavailable')); });
+    void Promise.allSettled([leadRequest, summaryRequest]).then(() => { if (!cancelled) setLeadLoading(false); });
+    return () => {
+      cancelled = true;
+    };
     // The dependency list deliberately omits `t`: re-running on a language
     // switch would re-request the summary for every open conversation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -254,12 +267,14 @@ export function ContextPanel({
         {/* flex-none: the badge is a circle, and a circle that shrinks to fit a
             long sentence beside it is an oval. */}
         <div className="grid size-[52px] flex-none place-content-center rounded-full bg-lime text-center text-ink">
-          <span className="text-lg leading-none font-bold">{lead?.score ?? '—'}</span>
+          <span className="text-lg leading-none font-bold">{leadPending ? '…' : lead?.score ?? '—'}</span>
           <small className="font-mono text-[8px]">{t('lead.intent')}</small>
         </div>
-        <div>
-          <strong>{lead?.title || t('lead.unqualified')}</strong>
-          <p className="mt-1 mb-0 text-xs text-white/58">{lead?.detail || t('lead.notAnalyzed')}</p>
+        <div aria-busy={leadPending}>
+          <strong>{leadPending ? t('lead.loadingTitle') : lead?.title || t('lead.unqualified')}</strong>
+          <p className="mt-1 mb-0 text-xs text-white/58">
+            {leadPending ? t('lead.loadingDetail') : lead?.detail || t('lead.notAnalyzed')}
+          </p>
         </div>
       </div>
 

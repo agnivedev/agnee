@@ -71,11 +71,36 @@ function simplify(text) {
     .replace(/\b(?:rt|rw)\.?\s*\d+(?:\s*\/\s*\d+)?/gi, ' ')
     .replace(/\bno(?:mor)?\.?\s*[\w-]+/gi, ' ')
     .replace(/\bblok\s*[\w-]+/gi, ' ')
-    .replace(/\b(?:kel|kelurahan|kec|kecamatan|kab|kabupaten|desa)\.?\s+/gi, ' ')
+    .replace(/\b(?:kel|kelurahan|kec|kecamatan|kab|kabupaten|desa|ds|dsn|dusun|kp|kmp|kampung)\.?\s+/gi, ' ')
     .replace(/\b(?:jl|jln)\.?\s+/gi, 'Jalan ')
     .replace(/\s+/g, ' ')
     .replace(/\s*,\s*(?:,\s*)+/g, ', ')
     .trim();
+}
+
+// Penanda wilayah di alamat pedesaan. Nominatim jarang mengenal "Kp. X Ds. Y Kec. Z" utuh,
+// tapi mengenal "Y, Z" (ESBEJE 17 Nov: Situgadung, Pagedangan).
+const ADMIN_MARKERS = [
+  ['kampung', /\b(?:kp|kmp|kampung|dsn|dusun)\.?\s+/i],
+  ['desa', /\b(?:ds|desa|kel|kelurahan)\.?\s+/i],
+  ['kecamatan', /\b(?:kec|kecamatan)\.?\s+/i],
+  ['kabupaten', /\b(?:kab|kabupaten|kota)\.?\s+/i],
+];
+const ADMIN_STOP = /\s+(?:rt|rw|no|nomor|blok|kp|kmp|kampung|dsn|dusun|ds|desa|kel|kelurahan|kec|kecamatan|kab|kabupaten|kota)\b\.?|[,\n]|$/i;
+
+/** Nama kampung/desa/kecamatan/kabupaten yang ditandai penanda wilayah, atau {} bila tak ada. */
+function adminParts(text) {
+  const out = {};
+  const raw = String(text || '');
+  for (const [key, marker] of ADMIN_MARKERS) {
+    const m = marker.exec(raw);
+    if (!m) continue;
+    const rest = raw.slice(m.index + m[0].length);
+    const stop = ADMIN_STOP.exec(rest);
+    const name = rest.slice(0, stop ? stop.index : rest.length).replace(/\s+/g, ' ').trim();
+    if (name.length >= 3 && !/^\d/.test(name)) out[key] = name;
+  }
+  return out;
 }
 
 /**
@@ -89,9 +114,15 @@ function variants(text) {
   const parts = simple.split(',').map((p) => p.trim()).filter(Boolean);
   const detailed = [...new Set([raw, simple].filter((v) => v.length >= 3))];
   const area = parts.length > 2 ? parts.slice(-2).join(', ') : '';
+  const admin = adminParts(text);
+  const region = [admin.desa, admin.kecamatan, admin.kabupaten].filter(Boolean);
+  const adminAreas = region.length >= 2
+    ? [...(admin.kampung ? [[admin.kampung, ...region].join(', ')] : []), region.join(', ')]
+    : [];
+  const areas = [...adminAreas, ...(area.length >= 3 ? [area] : [])];
   return [
     ...detailed.map((q) => ({ q, areaOnly: false })),
-    ...(area.length >= 3 && !detailed.includes(area) ? [{ q: area, areaOnly: true }] : []),
+    ...[...new Set(areas)].filter((q) => !detailed.includes(q)).map((q) => ({ q, areaOnly: true })),
   ];
 }
 

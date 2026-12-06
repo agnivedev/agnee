@@ -212,3 +212,18 @@ test('simulator: tanpa kunci Serper, tempat yang sama tetap ditanyakan share loc
   const { say } = await setup(t, {});
   assert.match(await say('dekat Mall Kota Kasablanka Jakarta'), /share location/);
 });
+
+// ESBEJE 17 Nov 09.09 (chat 28142409): alamat kampung/desa tak terbaca peta.
+test('alamat kampung/desa: penanda Kp./Ds./Kec. dibuang dan "desa, kecamatan" dicoba sebagai wilayah', () => {
+  const raw = 'Kp. Cisauk Rt.007/004 No 41 Ds. Situgadung Kec. Pagedangan';
+  assert.equal(addressCheck.simplify(raw), 'Cisauk Situgadung Pagedangan');
+  const list = addressCheck.variants(raw);
+  assert.ok(list.filter((v) => v.areaOnly).every((v) => !/\b(?:Kp|Ds|Kec)\b/.test(v.q)), JSON.stringify(list));
+  assert.deepEqual(list.find((v) => v.q === 'Situgadung, Pagedangan'), { q: 'Situgadung, Pagedangan', areaOnly: true });
+  assert.deepEqual(list.find((v) => v.q === 'Cisauk, Situgadung, Pagedangan'), { q: 'Cisauk, Situgadung, Pagedangan', areaOnly: true });
+});
+
+test('penanda wilayah lengkap: desa, kecamatan, kabupaten', () => {
+  const list = addressCheck.variants('Dusun Krajan RT 02 Desa Sukamaju Kecamatan Cibadak Kabupaten Sukabumi');
+  assert.ok(list.some((v) => v.q === 'Sukamaju, Cibadak, Sukabumi' && v.areaOnly), JSON.stringify(list));
+});

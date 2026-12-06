@@ -260,7 +260,8 @@ test('P2 askedCustomerBefore', () => {
   ];
   assert.equal(uncertainty.askedCustomerBefore({ topic: 'harga', history: asked }), true);
   assert.equal(uncertainty.askedCustomerBefore({ topic: 'harga', history: [{ role: 'user', content: 'harga semen?' }] }), false);
-  assert.equal(uncertainty.askedCustomerBefore({ topic: 'harga', history: asked.slice(0, 1) }), false, 'belum dijawab customer');
+  assert.equal(uncertainty.askedCustomerBefore({ topic: 'harga', history: asked.slice(0, 1) }), true, 'pertanyaan turn terakhir: pesan giliran ini jawabannya');
+  assert.equal(uncertainty.askedCustomerBefore({ topic: 'ongkir', history: asked }), false, 'topik beda');
   assert.equal(uncertainty.askedCustomerBefore({ topic: 'harga', history: [{ role: 'assistant', content: 'Baik kak.' }, { role: 'user', content: 'ok' }] }), false);
 });
 

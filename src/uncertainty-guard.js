@@ -464,7 +464,8 @@ const looksEnglish = (text) => /\b(?:the|how much|price|stock|shipping|do you|ca
 
 /**
  * Apakah AI sudah bertanya balik ke customer untuk `topic` dan customer sudah menjawab?
- * Salah satu dari 3 pesan AI terakhir berakhir tanda tanya, topiknya sama, dan sesudahnya ada pesan customer.
+ * Salah satu dari 3 pesan AI terakhir berakhir tanda tanya, topiknya sama, dan sesudahnya ada pesan customer
+ * (atau pertanyaan itu turn terakhir, jadi pesan customer giliran ini adalah jawabannya).
  */
 function askedCustomerBefore({ topic, history = [] } = {}) {
   const turns = Array.isArray(history) ? history : [];
@@ -475,7 +476,8 @@ function askedCustomerBefore({ topic, history = [] } = {}) {
     const question = splitSentences(content).filter((x) => /\?\s*$/.test(x)).pop() || content;
     const sameTopic = topicOfSentence(question) === topic || detectTopics(question).includes(topic);
     if (!sameTopic) continue;
-    if (turns.slice(idx + 1).some((t) => t?.role === 'user' || t?.role === 'customer')) return true;
+    // Pesan customer giliran ini belum ada di `history`: bila pertanyaan itu turn terakhir, pesan ini jawabannya.
+    if (idx === turns.length - 1 || turns.slice(idx + 1).some((t) => t?.role === 'user' || t?.role === 'customer')) return true;
   }
   return false;
 }

@@ -1965,7 +1965,32 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const isRepeat = (q) => (q.customerText && customerText && departmentAsk.sameQuestion(q.customerText, customerText))
       || departmentAsk.sameQuestion(q.question, question, 0.75)
       || departmentAsk.sameTopic(q.question, question);
-    if (openHere.some(isRepeat) || openHere.length >= 3) {
+    const repeatOf = openHere.find(isRepeat);
+    // Pesan customer BARU untuk barang yang sama ("Diameter full?" saat stok besi masih ditanyakan):
+    // detailnya disusulkan ke pertanyaan yang terbuka. Dulu ditelan diam-diam, padahal customer sudah
+    // dijanjikan "saya pastikan dulu" (ESBEJE 16 Nov, temuan 2 audit grup).
+    if (repeatOf && customerText && !departmentAsk.sameQuestion(repeatOf.customerText || '', customerText)
+      && !departmentAsk.sameQuestion(repeatOf.question, question, 0.75)) {
+      const addition = `${question} (pesan customer: "${String(customerText).replace(/\s+/g, ' ').trim().slice(0, 160)}")`;
+      if (meta.dryRun) {
+        meta.dryRun.push({ department: dept.name, question: addition, kind: 'followup' });
+        return { status: 'already_asked', department: dept.name, appended: true };
+      }
+      const appended = canCall('appendDepartmentQuestionFollowup')
+        ? await database.appendDepartmentQuestionFollowup(repeatOf.id, companyId, addition).catch(() => null)
+        : null;
+      if (appended) {
+        broadcastEvent(companyId, 'department_question', { id: repeatOf.id, department: dept.name });
+        const customerLabel = await customerLabelFor(companyId, chatId);
+        const code = departmentAsk.questionCode(repeatOf.id);
+        if (dept.whatsappGroupId) {
+          await notifyDepartmentGroup(companyId, repeatOf.id, dept.whatsappGroupId,
+            departmentAsk.buildFollowupNotice({ department: dept.name, customerLabel, addition, code, group: true }));
+        }
+        return { status: 'already_asked', department: dept.name, appended: true };
+      }
+    }
+    if (repeatOf || openHere.length >= 3) {
       return { status: 'already_asked', department: dept.name };
     }
     // Sudah dijawab dalam 3 jam terakhir untuk barang yang sama: pakai jawaban itu, jangan tanya lagi.

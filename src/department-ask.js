@@ -356,6 +356,22 @@ function buildQuestionNotice({ department, question, customerLabel, askerLabel =
 }
 
 /** Pesan WhatsApp ke anggota departemen yang di-mention di komentar samping chat. */
+/**
+ * Detail susulan customer untuk pertanyaan yang masih terbuka. Kode sama dengan pertanyaan aslinya,
+ * jadi reply ke pesan ini atau #kode menjawab pertanyaan yang sama.
+ */
+function buildFollowupNotice({ department, customerLabel, addition, code, group = false, dm = false }) {
+  const cut = String(addition || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  return [
+    `*Tambahan dari customer untuk pertanyaan ${department} #${code}*`,
+    `Customer: ${customerLabel}`,
+    `Tambahan: ${cut}`,
+    '',
+    'Pertanyaannya masih terbuka; mohon dijawab sekalian.',
+    answerHint({ code, group, dm }),
+  ].join('\n');
+}
+
 function buildMentionNotice({ department, authorName, customerLabel, body }) {
   const cut = (v, n) => { const t = String(v || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
   return [
@@ -474,4 +490,4 @@ function judgeRelay(text, answer = null) {
 module.exports = {
   sameTopic, topicTokens, answerProblem, moneyAmounts, foreignAmounts, historyBlock,
   sameQuestion, unresolvedCustomerNotice, ambiguousDmNotice,
-  classifyGroupReply, nonAnswerNotice, compoundProblem, questionCode, codeInText, buildMentionNotice, guideOps, guideThirdPartiesOps, judgeRelay, leaksInternal, UNSURE_TOKEN, guideThirdParties, toolSpecThirdParty, buildThirdPartyMessage, mentionsWaiting, ensureHolding, keepOneHolding, buildReminderNotice, REMINDER_MINUTES, guide, toolSpec, buildQuestionNotice, relayPrompt, HOLDING_FALLBACK, QUESTION_MAX };
+  classifyGroupReply, nonAnswerNotice, compoundProblem, questionCode, codeInText, buildMentionNotice, buildFollowupNotice, guideOps, guideThirdPartiesOps, judgeRelay, leaksInternal, UNSURE_TOKEN, guideThirdParties, toolSpecThirdParty, buildThirdPartyMessage, mentionsWaiting, ensureHolding, keepOneHolding, buildReminderNotice, REMINDER_MINUTES, guide, toolSpec, buildQuestionNotice, relayPrompt, HOLDING_FALLBACK, QUESTION_MAX };

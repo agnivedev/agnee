@@ -20,8 +20,8 @@ const MGMT = { id: 'dept-m', name: 'Management', description: 'stok, harga di lu
 // ESBEJE 12 Nov 17.21: catatan untuk staf di balasan ke customer.
 const LEAK = 'Keramik Milan 25x40 juga tidak ketemu di daftar kami.\nSaya sudah menanyakan ke Management soal harga dan isi per dus yang berlaku. Sebelum jawabannya masuk, jangan kirim angka itu ke customer sebagai harga final.';
 
-async function harness(t, { reply, openQuestions = [], templateRecently = false, recent = [] }) {
-  const state = { prompts: [], sent: [], handoffs: 0 };
+async function harness(t, { reply, openQuestions = [], templateRecently = false, recent = [], onTools = null }) {
+  const state = { prompts: [], sent: [], handoffs: 0, appended: [], toolOut: [] };
   const known = {
     enabled: true, connected: true,
     async connect() {}, async close() {},
@@ -42,6 +42,7 @@ async function harness(t, { reply, openQuestions = [], templateRecently = false,
     async listDepartmentQuestions(companyId, { status } = {}) { return status === 'open' ? openQuestions : []; },
     async recordSimulationRun() { return { id: 'run-1' }; },
     async getUncertaintyGuard() { return 'off'; },
+    async appendDepartmentQuestionFollowup(id, companyId, addition) { state.appended.push({ id, addition }); return { id, question: addition }; },
   };
   const database = new Proxy(known, {
     get(target, prop) {
@@ -52,7 +53,11 @@ async function harness(t, { reply, openQuestions = [], templateRecently = false,
   });
   const llmService = {
     enabled: true, model: 'tiruan',
-    async generateReply(text) { state.prompts.push(text); return { text: reply, model: 'tiruan', usage: {} }; },
+    async generateReply(text, options = {}) {
+      state.prompts.push(text);
+      if (onTools && options.tools?.length) state.toolOut.push(await onTools(options.tools));
+      return { text: reply, model: 'tiruan', usage: {} };
+    },
     async generateJson() { return null; },
   };
   const server = await buildApp({ logger: false, startupEnabled: false, demoMode: true, database, llmService, llmEnabled: true, openrouterApiKey: 'k', sessionSecret: 'p1-departemen' });
@@ -109,4 +114,36 @@ test('temuan 1 (regresi 462a6c5): customer PMI sesudah template silent tetap dij
   const { state, send } = await harness(t, { templateRecently: true, reply: 'Bisa kak, pasir dijual eceran.' });
   await send('Pesan 20 kg pasir, 7 kg semen dan 10 kg kerikil / batu korel bisa min ?\nJika ada pipa besi galvanis ukuran 1 inch dengan tebal 2 mm dan panjang 1 meter pak.');
   assert.equal(state.sent.length, 1);
+});
+
+// ESBEJE 16 Nov (chat 15152644): stok besi 8 mm ditanyakan, lalu "Diameter full?" ditelan sebagai pertanyaan sama.
+test('temuan 2a: detail susulan customer ditambahkan ke pertanyaan terbuka, bukan ditelan', async (t) => {
+  const open = [{ id: 'q-besi', chatId: CHAT, departmentId: MGMT.id, question: 'Stok Besi Beton Polos 8MMX12MTR varian biru dan merah?', customerText: 'Ada besi 8 full?' }];
+  const { state, send } = await harness(t, {
+    reply: 'Untuk diameternya saya pastikan dulu ya kak.',
+    openQuestions: open,
+    onTools: async (tools) => {
+      const ask = tools.find((x) => (x.name || x.spec?.name) === 'ask_department');
+      return ask ? ask.run({ department: 'Management', question: 'Apakah Besi Beton Polos 8MMX12MTR diameternya full 8 mm?' }) : 'tanpa alat';
+    },
+  });
+  await send('Diameter full?');
+  assert.equal(state.toolOut[0]?.status, 'already_asked', JSON.stringify(state.toolOut));
+  assert.equal(state.toolOut[0]?.appended, true);
+  assert.equal(state.appended.length, 1);
+  assert.equal(state.appended[0].id, 'q-besi');
+  assert.match(state.appended[0].addition, /diameternya full 8 mm.*Diameter full\?/);
+});
+
+test('temuan 2a: pesan customer yang sama persis tidak disusulkan lagi', async (t) => {
+  const open = [{ id: 'q-besi', chatId: CHAT, departmentId: MGMT.id, question: 'Stok Besi Beton Polos 8MMX12MTR varian biru dan merah?', customerText: 'Ada besi 8 full?' }];
+  const { state, send } = await harness(t, {
+    reply: 'Saya pastikan dulu ya kak.',
+    openQuestions: open,
+    onTools: async (tools) => tools.find((x) => (x.name || x.spec?.name) === 'ask_department')
+      ?.run({ department: 'Management', question: 'Stok besi beton polos 8MMX12MTR?' }),
+  });
+  await send('Ada besi 8 full?');
+  assert.equal(state.toolOut[0]?.status, 'already_asked');
+  assert.equal(state.appended.length, 0);
 });

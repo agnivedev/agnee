@@ -2227,6 +2227,25 @@ class Database {
     return result.rows[0] || null;
   }
 
+  /**
+   * Customer menyusulkan detail untuk pertanyaan yang masih terbuka ("Diameter full?" setelah stok besi
+   * ditanyakan): ditambahkan ke teks pertanyaan sebagai baris "Tambahan customer: ...". Sekali per teks,
+   * paling banyak 3 tambahan. Mengembalikan { id, question } atau null (tidak ditambahkan).
+   */
+  async appendDepartmentQuestionFollowup(id, companyId, addition) {
+    if (!this.enabled) return null;
+    const line = `Tambahan customer: ${String(addition || '').replace(/\s+/g, ' ').trim().slice(0, 300)}`;
+    if (line.length <= 'Tambahan customer: '.length) return null;
+    const result = await this.pool.query(`
+      UPDATE department_questions SET question = question || E'\n' || $3
+      WHERE id = $1 AND company_id = $2 AND status = 'open'
+        AND position($3 in question) = 0
+        AND (length(question) - length(replace(question, 'Tambahan customer: ', ''))) / length('Tambahan customer: ') < 3
+      RETURNING id, question
+    `, [id, companyId, line]);
+    return result.rows[0] || null;
+  }
+
   /** Staf menutup pertanyaan tanpa jawaban (pesanan batal): berhenti diingatkan, tidak diteruskan. */
   async closeDepartmentQuestion(id, companyId) {
     if (!this.enabled) return null;

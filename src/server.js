@@ -9485,6 +9485,8 @@ Aturan:
     }
     if (!requireCoachDb(reply)) return;
     const body = request.body || {};
+    // Kunci tak dikenal sudah dibuang validator; tanpa kunci sah satu pun, permintaan ini salah.
+    if (!Object.keys(body).length) return reply.code(400).send({ error: 'Tidak ada pengaturan yang diubah.' });
     if (Object.prototype.hasOwnProperty.call(body, 'waitUpdates') && body.waitUpdates !== null) {
       const problem = waitUpdates.validateMinutes(body.waitUpdates);
       if (problem) return reply.code(400).send({ error: problem });

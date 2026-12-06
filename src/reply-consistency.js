@@ -1,5 +1,7 @@
 'use strict';
 
+const sentenceSplit = require('./sentences');
+
 /**
  * Penjaga konsistensi balasan terhadap RIWAYAT percakapan sendiri.
  *
@@ -19,7 +21,7 @@
 const { STAFF_PREFIX } = require('./staff-context');
 
 function splitSentences(text) {
-  return String(text || '').split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  return sentenceSplit.split(text);
 }
 
 function squash(text) {

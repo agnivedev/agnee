@@ -1,5 +1,7 @@
 'use strict';
 
+const sentenceSplit = require('./sentences');
+
 /**
  * "Kalau tidak yakin, jangan menebak."
  *
@@ -91,10 +93,7 @@ const EMPTY_PROMISE = /\b(?:saya|aku|kami)\s+(?:(?:sedang|lagi)\s+)?(?:pastikan|
 // ── Kalimat ─────────────────────────────────────────────────────────────────
 
 function splitSentences(text) {
-  return String(text || '')
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
+  return sentenceSplit.split(text);
 }
 
 const RISK_WORDS = /\b(?:harga|rp|stok|stock|ready|tersedia|ongkir|ongkos|kirim|dikirim|pengiriman|transfer|bayar|pembayaran|rekening|diskon|potongan|promo|lunas|sampai|tiba|estimasi|total)\w*/i;

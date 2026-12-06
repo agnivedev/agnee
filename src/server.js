@@ -1,5 +1,7 @@
 'use strict';
 
+const sentenceSplit = require('./sentences');
+
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
@@ -3451,7 +3453,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // Model sudah bertanya ke departemen: yang dibuang hanya kalimat tebakannya.
       byModel = true;
       plan = { action: 'ask_department', department: ctx.departmentAsked[0] };
-      const kept = finalText.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter((x) => x && !claimSentences.has(x)).join('\n');
+      const kept = sentenceSplit.split(finalText).filter((x) => !claimSentences.has(x)).join('\n');
       text = departmentAsk.ensureHolding(kept);
     } else if (assessment.reasons.every((r) => r.code === 'tool_no_result') && finalText.includes('?')) {
       // Alat tidak menemukan apa-apa dan model sudah bertanya balik ke customer.

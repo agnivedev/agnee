@@ -1,5 +1,7 @@
 'use strict';
 
+const sentenceSplit = require('./sentences');
+
 /**
  * AI bertanya ke departemen: bila jawaban tidak ada di playbook/pengetahuan,
  * AI tidak boleh menebak. Ia memanggil alat `ask_department`, semua anggota
@@ -24,7 +26,7 @@ function mentionsWaiting(text) { return WAITING.test(String(text || '')); }
  * kalimat tanya ke customer dibuang dan sisanya (fakta, kabar tunggu) dipertahankan.
  */
 function dropQuestionsBesideHolding(text) {
-  const parts = String(text).split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+  const parts = sentenceSplit.split(text);
   const kept = parts.filter((part) => !/\?\s*(?:\p{Extended_Pictographic}|\s)*$/u.test(part));
   return kept.length && kept.length !== parts.length && kept.some(mentionsWaiting) ? kept.join('\n') : String(text);
 }

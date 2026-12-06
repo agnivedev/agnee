@@ -1,5 +1,7 @@
 'use strict';
 
+const sentenceSplit = require('./sentences');
+
 /**
  * Penjaga harga karangan.
  *
@@ -133,10 +135,7 @@ function explainer(sourceText, { quantityText = '', replyAmounts = [] } = {}) {
 }
 
 function splitSentences(text) {
-  return String(text || '')
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9👉✅🙏])|\n+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
+  return sentenceSplit.split(text, /(?<=[.!?])\s+(?=[A-Z0-9👉✅🙏])|\n+/);
 }
 
 /**
@@ -441,4 +440,4 @@ function stripInventedPrices(reply, sourceText, options) {
   return splitSentences(reply).filter((s) => !bad.has(s)).join('\n').trim();
 }
 
-module.exports = { SHIPPING_MARK, extractAmounts, extractNumbers, explainer, findInventedPrices, findMismatchedPrices, findBadTotals, stripInventedPrices, rupiah };
+module.exports = { splitSentencesForTest: splitSentences, SHIPPING_MARK, extractAmounts, extractNumbers, explainer, findInventedPrices, findMismatchedPrices, findBadTotals, stripInventedPrices, rupiah };

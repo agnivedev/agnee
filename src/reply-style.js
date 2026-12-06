@@ -1,5 +1,7 @@
 'use strict';
 
+const sentenceSplit = require('./sentences');
+
 /**
  * Klaim hasil dan klaim tingkat risiko.
  *
@@ -142,10 +144,7 @@ const HARD_VIOLATION_PATTERNS = [...CLAIM_PATTERNS, ...PLACEHOLDER_LEAK_PATTERNS
 
 /** Pecah jadi kalimat, tetap menyimpan baris supaya daftar tidak hancur. */
 function splitSentences(text) {
-  return String(text || '')
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
+  return sentenceSplit.split(text);
 }
 
 /** @returns {{sentence: string, label: string, isPlaceholderLeak: boolean, isClarificationQuestion: boolean, isInternalLeak: boolean}[]} */

@@ -1,5 +1,7 @@
 'use strict';
 
+const sentenceSplit = require('./sentences');
+
 /**
  * Penjaga nomor rekening karangan.
  *
@@ -20,10 +22,7 @@ const MAX_DIGITS = 16;
 const TAIL = 9;
 
 function splitSentences(text) {
-  return String(text || '')
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9])|\n+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
+  return sentenceSplit.split(text, /(?<=[.!?])\s+(?=[A-Z0-9])|\n+/);
 }
 
 /** Deret angka panjang di teks, hanya digitnya. */

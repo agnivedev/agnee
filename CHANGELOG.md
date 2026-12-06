@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+- **P2 core fix F0–F1: AI mencari dulu sebelum melempar ke tim, mengabari customer saat tim/staf lambat, dan menahan
+  janji kebijakan tanpa sumber (migrasi 118, SEMUA saklar mati bawaan per company).**
+  F0 (selalu jalan, hanya mencatat): balasan yang melempar ke tim ("saya tanyakan ke tim dulu") dicatat di
+  `ai_behavior_events` (`kind='deflect'`), terbaca di `GET /v1/ai-behavior/stats`; teks balasan tidak berubah.
+  F1 (per company, Latih AI > "AI tidak menebak" > "Sebelum menyerahkan ke tim", atau `PUT /v1/ai-behavior/settings`,
+  supervisor saja, audit `ai_behavior.changed`): (1) *cari dulu* (`ai_search_first`): sebelum `guardUncertainty`, di
+  balasan sungguhan, `/v1/coach/simulate`, dan saran "/", jawaban dicari di playbook, Fakta, jawaban departemen segar
+  (harga/stok ≤ 3 jam, lain ≤ 7 hari) dan riwayat balasan toko, lalu regenerasi satu kali tanpa alat; angka dari
+  pencarian internal sah sebagai sumber; (2) *web umum* (`ai_web_general`, butuh `SERPER_API_KEY`): hanya pengetahuan
+  umum tanpa topik niaga/kebijakan, ditandai `[INFO UMUM DARI WEB]` dan bukan sumber harga; (3) *tanya balik sekali*:
+  customer yang sudah ditanyai balik untuk topik itu dinaikkan ke departemen/staf; (4) *penjaga janji*
+  (`ai_promise_guard`): garansi/retur/tukar/refund/"dijamin" tanpa sumber atau dengan durasi beda ditahan, alasan
+  `policy_claim`, topik `kebijakan` ke Management; (5) *kabar tunggu* (`customer_wait_updates`, bawaan [5, 60] menit
+  jam buka): penyapu 60 dtk, klaim atomik, dilewati bila chat dipegang manusia atau staf sudah membalas, template tetap
+  id/en, kabar terakhir melonceng supervisor; pertanyaan yang dibuat di luar jam kerja langsung memakai "besok (Selasa)
+  mulai jam 09.00"; (6) *staf diam* (`human_silence_minutes`): chat dipegang manusia dan belum dibalas dikabari ke
+  customer dan melonceng assignee + supervisor, satu kabar per pesan customer, hanya jam buka. Tes: `ai-behavior-db`,
+  `deflection-guard`, `answer-search`, `wait-updates*`, `search-first-chat`, `ai-behavior-api`,
+  `f1-scenarios-simulate`. Status dan cara menyalakan: `docs/P2-CORE-FIX-F0-F1.md`.
+
 - **Inbox: saran "/" tidak lagi galat "belum ada pesan customer", dan panel percakapan menampilkan status memuat
   (Bull Babe 4 Des 2026).**
   Akar: pesan customer yang masuk saat nomor putus (Bull Babe tanpa inbound 30 Nov–2 Des; "Mau tau dlu" 01 Des)

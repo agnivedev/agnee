@@ -275,6 +275,8 @@ Tiap fase = satu sesi dan satu worktree dari `origin/main` terbaru, deploy sendi
 | **P10** | F6 mode baru | HR, Purchasing/Vendor, Penagihan | `knowledge/modes/{hr,purchasing,collection}/` | Set skenario per mode | Hanya nomor/kontak yang dipasang | P7, P8 |
 | **P11** | F7 uji kepatuhan model | 5.7 | `/superhuman`, `scripts/model-compliance.js` | Stub di CI; model asli atas perintah Hanny | Tidak ada | P7 |
 
+**Status P2 (6 Des 2026): selesai di cabang `claude/p2-core-fix-233fa0` (migrasi 118), belum push; lihat `docs/P2-CORE-FIX-F0-F1.md`.**
+
 Urutan yang disarankan: **P1 → P2 → P4**, dengan P3 dan P5 paralel di sesi lain, lalu P6 → P7 → P8, dan P9–P11 menyusul.
 
 ## 9. Dampak ke yang sedang berjalan (wajib)

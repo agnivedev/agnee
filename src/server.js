@@ -103,6 +103,12 @@ const DEPOSIT_REPORT_RE = /\b(?:sudah|udah|udh|sdh|dah)\s*(?:deposit|depo|dp)\b|
 const nervaTools = require('./nerva-tools.js');
 const nervaProactive = require('./nerva-proactive.js');
 const uncertainty = require('./uncertainty-guard.js');
+const deflection = require('./deflection-guard.js');
+const answerSearch = require('./answer-search.js');
+const waitUpdates = require('./wait-updates.js');
+const humanSilence = require('./human-silence.js');
+const serperSearch = require('./serper-search.js');
+const reminderSchedule = require('./reminder-schedule.js');
 const confidenceScore = require('./confidence-score.js');
 const escalationLib = require('./escalation.js');
 const handoffCard = require('./handoff-card.js');
@@ -3108,9 +3114,12 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Kosong bila tak satu pun habis, jadi penjaga tidak berjalan sama sekali.
     const stockKnown = priceItems.filter((i) => (i.source === 'dealpos' || i.unitPrice !== undefined) && stockOf(i).state !== 'tidak_diketahui');
     const stockItems = stockKnown.some((i) => stockOf(i).state === 'habis') ? stockKnown : null;
+    // Setelan perilaku AI per company (cari dulu, penjaga janji, kabar tunggu); semua mati bawaan.
+    const aiBehavior = (dbLive && canCall('getAiBehavior') ? await database.getAiBehavior(companyId).catch(() => null) : null) || AI_BEHAVIOR_OFF;
     return {
       stockItems,
       kb,
+      aiBehavior,
       relevantFaqs,
       product,
       ks: ksInstalls.length > 0,
@@ -3396,6 +3405,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // "Saya teruskan ke tim" hanya dijaga bila ada departemen yang bisa ditanya dan customer tidak
       // sedang minta manusia (Beweix: "Baik, saya teruskan ke tim Agnee" adalah serah-terima sah).
       forwardGuard: Boolean(ctx.departmentNames?.length) && !requestsHumanAgent(customerText),
+      checkPromises: Boolean(ctx.aiBehavior?.promiseGuard),
     });
   }
 
@@ -3463,6 +3473,103 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       : { result: first, enforced: enforcedFirst, escalation };
   }
 
+  const AI_BEHAVIOR_OFF = Object.freeze({ searchFirst: false, webGeneral: false, promiseGuard: false, waitUpdates: null, humanSilenceMinutes: null });
+
+  /** Kalimat tunggu di luar jam kerja ("besok jam X"), atau null bila saklar kabar tunggu mati / sedang jam kerja. */
+  async function offHoursHoldingFor({ ctx, companyId, customerText, nowMs = Date.now() }) {
+    if (!ctx.aiBehavior?.waitUpdates) return null;
+    const zone = ctx.companyConfig?.timezone || 'Asia/Jakarta';
+    const schedules = canCall('listOpeningSchedules') ? await database.listOpeningSchedules(companyId).catch(() => []) : [];
+    const windows = reminderSchedule.windowsFromSchedules(schedules);
+    if (reminderSchedule.inWorkHours(nowMs, zone, windows)) return null;
+    const lang = uncertainty.looksEnglish(customerText) ? 'en' : 'id';
+    const opening = waitUpdates.nextOpening({ nowMs, zone, windows, lang });
+    return waitUpdates.offHoursHolding({ opening, lang, we: ['chatbot', 'company'].includes(ctx.companyConfig?.aiIdentity) });
+  }
+
+  /** Buang kalimat "tunggu ya" buatan model lalu pasang kalimat jam kerja. */
+  function withOffHours(text, offHours) {
+    const kept = sentenceSplit.split(String(text || '')).filter((x) => !departmentAsk.mentionsWaiting(x));
+    return [...kept, offHours].join('\n');
+  }
+
+  /**
+   * "Cari dulu" (P2 / F1): bila balasan menunda/melempar ke tim atau penjaga menilai ragu, jawaban dicari di
+   * playbook, fakta, jawaban departemen yang masih segar, dan riwayat balasan toko (web hanya untuk
+   * pengetahuan umum). Ada hasil: regenerasi SATU kali dengan hasil itu di prompt. Dijalankan tepat sebelum
+   * guardUncertainty oleh balasan sungguhan, simulator, dan saran balasan. Mati bawaan per company.
+   * `dryRun` hanya membaca (tanpa catatan), jadi simulator sejalur dengan balasan sungguhan.
+   */
+  async function searchBeforeGuard({ ctx, companyId, chatId = null, customerText, history = [], rawText = '', enforced, genContext, toolCalls = [], dryRun = false }) {
+    const same = { rawText, enforced, search: null };
+    const behavior = ctx.aiBehavior || AI_BEHAVIOR_OFF;
+    const text = enforced?.text || '';
+    if (!behavior.searchFirst || ctx.ks || ctx.agentMode === 'internal_ops' || ctx.departmentAsked?.length || ctx.openDepartmentQuestion) return same;
+    if (!(text || rawText) || !genContext) return same;
+    if ((toolCalls || []).some((call) => SIDE_EFFECT_TOOL.test(call?.name || ''))) return same;
+    if (uncertainty.isAckOnly(customerText)) return same;
+    const unsure = assessReply({ ctx, companyId, chatId, customerText, history, rawText, finalText: text }).unsure;
+    if (!unsure && !deflection.detect(text).deflect) return same;
+
+    const contentOf = (turn) => String(turn?.content ?? turn?.text ?? '');
+    const priorCustomer = uncertainty.isTerse(customerText)
+      ? (history || []).filter((turn) => turn?.role === 'user' || turn?.role === 'customer').slice(-2).map(contentOf) : [];
+    const query = [customerText, ...priorCustomer].join(' ');
+    const topics = uncertainty.detectTopics(customerText);
+    const topic = topics.find((t) => t === 'harga' || t === 'stok') || topics[0] || null;
+    const [playbookText, facts, answered] = await Promise.all([
+      canCall('getPlaybookContext') ? database.getPlaybookContext(companyId, { allProducts: true }).catch(() => '') : '',
+      canCall('listPlaybookFacts') ? database.listPlaybookFacts(companyId, { onlyAnswered: true }).catch(() => []) : [],
+      canCall('listDepartmentQuestions') ? database.listDepartmentQuestions(companyId, { status: 'answered', limit: 200 }).catch(() => []) : [],
+    ]);
+    const historyTexts = (history || []).filter((turn) => turn?.role === 'assistant').map(contentOf)
+      .filter((t) => t && !deflection.detect(t).deflect).slice(-10);
+    let { hits } = answerSearch.searchInternal({
+      query, topic, playbookText: typeof playbookText === 'string' ? playbookText : '',
+      facts: Array.isArray(facts) ? facts : [], departmentAnswers: Array.isArray(answered) ? answered : [], historyTexts, nowMs: Date.now(),
+    });
+    if (!hits.length && answerSearch.allowWeb({ customerText, webGeneral: behavior.webGeneral }) && serperSearch.enabled()) {
+      hits = await answerSearch.searchWebGeneral(customerText);
+    }
+    const record = (kind, extra = {}) => {
+      if (dryRun || !canCall('recordAiBehaviorEvent')) return;
+      database.recordAiBehaviorEvent({ chatId, kind, customerText, replyText: extra.replyText || '', detail: extra.detail || {} }, companyId)
+        .catch((error) => app.log.warn({ err: error }, 'Jejak perilaku AI gagal dicatat'));
+    };
+    if (!hits.length) {
+      record('search_empty');
+      return { ...same, search: { found: 0, sources: [], regenerated: false } };
+    }
+
+    const block = answerSearch.section(hits);
+    const withHits = `${ctx.systemPrompt}\n\n${block}`;
+    // Tanpa alat: regenerasi hanya menjawab dari hasil pencarian, tidak boleh menanyai departemen atau membuat pesanan.
+    const regen = await llmService.generateReply(customerText, { ...genContext, tools: undefined, systemPrompt: withHits }).catch(() => null);
+    const leak = regen?.text ? escalationLib.stripToolLeak(regen.text) : { text: '' };
+    if (!leak.text) {
+      record('search_empty', { detail: { regenerated: false, sources: hits.map((h) => h.source) } });
+      return { ...same, search: { found: hits.length, sources: [...new Set(hits.map((h) => h.source))], regenerated: false } };
+    }
+    // Angka dari pencarian INTERNAL sah sebagai sumber; baris berpenanda web tidak pernah.
+    const trusted = answerSearch.sectionWithoutWeb(hits);
+    if (trusted) {
+      ctx.systemPrompt = `${ctx.systemPrompt}\n\n${trusted}`;
+      ctx.factSource = `${ctx.factSource || ''}\n\n${trusted}`;
+    }
+    const enforcedNew = await enforceReplyContract(llmService, {
+      text: leak.text,
+      systemPrompt: withHits,
+      userMessage: customerText,
+      history,
+      priceSource: priceSourceOf(ctx, { userMessage: customerText, history, companyId, chatId }),
+      stockItems: ctx.stockItems,
+      expectations: replyExpectationsOf(ctx),
+    });
+    const sources = [...new Set(hits.map((h) => h.source))];
+    record('search_found', { replyText: enforcedNew?.text || leak.text, detail: { sources, regenerated: true } });
+    return { rawText: leak.text, enforced: enforcedNew, search: { found: hits.length, sources, regenerated: true } };
+  }
+
   async function guardUncertainty({ ctx, companyId, chatId = null, customerText, history = [], rawText = '', enforced, dryRun = false }) {
     const finalText = enforced?.text || '';
     const passthrough = { text: finalText || null, event: null };
@@ -3493,7 +3600,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       byModel = true;
       plan = { action: 'ask_department', department: ctx.departmentAsked[0] };
       const kept = sentenceSplit.split(finalText).filter((x) => !claimSentences.has(x)).join('\n');
-      text = departmentAsk.ensureHolding(kept);
+      const offHours = await offHoursHoldingFor({ ctx, companyId, customerText });
+      text = offHours ? withOffHours(kept, offHours) : departmentAsk.ensureHolding(kept);
     } else if (assessment.reasons.every((r) => r.code === 'tool_no_result') && finalText.includes('?')) {
       // Alat tidak menemukan apa-apa dan model sudah bertanya balik ke customer.
       byModel = true;
@@ -3510,9 +3618,12 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         proofGiven: uncertainty.PROOF_MARKER.test(customerText),
         proofMissing: assessment.reasons.some((r) => r.code === 'proof_not_attached'),
         customerText,
+        // Tangga K8: tanya balik customer maksimal sekali per topik (hanya bila "cari dulu" nyala).
+        askedCustomerBefore: Boolean(ctx.aiBehavior?.searchFirst) && uncertainty.askedCustomerBefore({ topic: assessment.topic, history }),
       });
       if (!dryRun) plan = await executeUncertaintyPlan({ plan, assessment, ctx, askTool, companyId, chatId, customerText, finalText, history });
-      text = uncertainty.compose({ finalText, customerText, assessment, plan });
+      const offHours = plan.action === 'ask_department' ? await offHoursHoldingFor({ ctx, companyId, customerText }) : null;
+      text = uncertainty.compose({ finalText, customerText, assessment, plan, holding: offHours });
     }
 
     const event = {
@@ -3923,7 +4034,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Alat ask_department sudah jalan: customer HARUS dapat kabar tunggu. Dipaksa
     // di sini, bukan dititipkan ke model, yang kadang menjawab tanpa menyebutnya.
     if (ctx.departmentAsked?.length) {
-      const holding = departmentAsk.ensureHolding(result?.text);
+      const offHours = await offHoursHoldingFor({ ctx, companyId, customerText });
+      const holding = offHours ? withOffHours(result?.text, offHours) : departmentAsk.ensureHolding(result?.text);
       if (!result?.text) return holding;
       result.text = holding;
     }
@@ -3950,9 +4062,24 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       stockItems: ctx.stockItems,
       expectations: replyExpectationsOf(ctx),
     });
-    const guarded = await guardUncertainty({
+    const searched = await searchBeforeGuard({
       ctx, companyId, chatId: message.from, customerText, history: conversationHistory, rawText: result.text, enforced,
+      toolCalls: result.toolCalls,
+      genContext: {
+        systemPrompt: ctx.systemPrompt, relevantFaqs: ctx.relevantFaqs, leadState: ctx.leadState, history: conversationHistory,
+        historyLimit: chatRecall.HISTORY_LIMIT, companyId, purpose: 'auto_reply', modelChain: companyAi.modelChain,
+      },
+    }).catch((error) => { app.log.warn({ err: error }, 'Cari dulu gagal; balasan lama dipakai'); return { rawText: result.text, enforced, search: null }; });
+    const guarded = await guardUncertainty({
+      ctx, companyId, chatId: message.from, customerText, history: conversationHistory, rawText: searched.rawText, enforced: searched.enforced,
     });
+    if (guarded.text && canCall('recordAiBehaviorEvent') && deflection.detect(guarded.text).deflect) {
+      // F0: pengukuran saja, teks balasan tidak diubah.
+      database.recordAiBehaviorEvent({
+        chatId: message.from, kind: 'deflect', customerText, replyText: guarded.text,
+        detail: { departmentAsked: Boolean(ctx.departmentAsked?.length), guardAction: guarded.event?.action || null },
+      }, companyId).catch((error) => app.log.warn({ err: error }, 'Jejak deflection gagal dicatat'));
+    }
     if (!guarded.text) {
       // Tidak ada isi aman yang tersisa. Diam lebih baik daripada mengirim
       // janji hasil; percakapan jatuh ke agent manusia.
@@ -8590,6 +8717,7 @@ Aturan:
     let aiReply = null;
     let aiModel = null;
     let uncertaintyEvent = null;
+    let searchEvent = null;
     let escalationEvent = null;
     let aiUsage = null;
     if (mode === 'ai' || compareWithAi) {
@@ -8638,8 +8766,16 @@ Aturan:
           stockItems: ctx.stockItems,
           expectations: replyExpectationsOf(ctx),
         });
+        const searchedSim = await searchBeforeGuard({
+          ctx, companyId, customerText: customerRead, history, rawText: teks, enforced: enforcedSim, toolCalls: generated?.toolCalls, dryRun: true,
+          genContext: {
+            systemPrompt: ctx.systemPrompt, relevantFaqs: ctx.relevantFaqs, leadState: ctx.leadState, history, companyId,
+            purpose: 'simulate', modelChain: companyAi.modelChain,
+          },
+        }).catch(() => ({ rawText: teks, enforced: enforcedSim, search: null }));
+        searchEvent = searchedSim.search;
         const guardedSim = await guardUncertainty({
-          ctx, companyId, customerText: customerRead, history, rawText: teks, enforced: enforcedSim, dryRun: true,
+          ctx, companyId, customerText: customerRead, history, rawText: searchedSim.rawText, enforced: searchedSim.enforced, dryRun: true,
         });
         uncertaintyEvent = guardedSim.event;
         teks = guardedSim.text ? limitLinks(guardedSim.text).text : null;
@@ -8698,6 +8834,8 @@ Aturan:
       model: aiModel,
       // Alasan "AI tidak yakin" bila balasan ini diubah penjaga (null bila tidak).
       uncertainty: uncertaintyEvent,
+      // Hasil "cari dulu" (null bila saklar mati atau tidak terpicu): { found, sources, regenerated }.
+      search: searchEvent,
       departmentQuestions: simulatedQuestions,
       escalation: escalationEvent,
       usage: aiUsage,
@@ -9324,6 +9462,53 @@ Aturan:
     return { mode };
   });
 
+  // ── Perilaku AI (P2): cari dulu, web umum, penjaga janji, kabar tunggu, kabar staf diam ──
+
+  const aiBehaviorView = async (companyId) => ({
+    ...(canCall('getAiBehavior') ? await database.getAiBehavior(companyId).catch(() => AI_BEHAVIOR_OFF) : AI_BEHAVIOR_OFF),
+    webAvailable: serperSearch.enabled(),
+  });
+
+  app.get('/v1/ai-behavior/settings', async (request) => aiBehaviorView(request.agneeSession.companyId));
+
+  app.put('/v1/ai-behavior/settings', {
+    schema: { body: { type: 'object', additionalProperties: false, properties: {
+      searchFirst: { type: 'boolean' },
+      webGeneral: { type: 'boolean' },
+      promiseGuard: { type: 'boolean' },
+      waitUpdates: { anyOf: [{ type: 'null' }, { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 3 }] },
+      humanSilenceMinutes: { anyOf: [{ type: 'null' }, { type: 'integer' }] },
+    } } },
+  }, async (request, reply) => {
+    if (!isSupervisor(request.agneeSession)) {
+      return reply.code(403).send({ error: 'Hanya supervisor yang dapat mengubah pengaturan ini.' });
+    }
+    if (!requireCoachDb(reply)) return;
+    const body = request.body || {};
+    if (Object.prototype.hasOwnProperty.call(body, 'waitUpdates') && body.waitUpdates !== null) {
+      const problem = waitUpdates.validateMinutes(body.waitUpdates);
+      if (problem) return reply.code(400).send({ error: problem });
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'humanSilenceMinutes')) {
+      const problem = humanSilence.validateMinutes(body.humanSilenceMinutes);
+      if (problem) return reply.code(400).send({ error: problem });
+    }
+    const companyId = request.agneeSession.companyId;
+    await database.setAiBehavior(companyId, body);
+    await catatAudit(request, 'ai_behavior.changed', { entityType: 'company', entityId: companyId, metadata: { changed: Object.keys(body) } });
+    return aiBehaviorView(companyId);
+  });
+
+  app.get('/v1/ai-behavior/stats', {
+    schema: { querystring: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 90, default: 30 } } } },
+  }, async (request, reply) => {
+    if (!isSupervisor(request.agneeSession)) {
+      return reply.code(403).send({ error: 'Hanya supervisor yang dapat melihat ini.' });
+    }
+    if (!canCall('aiBehaviorStats')) return { aiReplies: 0, deflect: 0, searchFound: 0, searchEmpty: 0, waitUpdates: 0, humanSilence: 0 };
+    return database.aiBehaviorStats(request.agneeSession.companyId, { days: request.query.days });
+  });
+
   app.get('/v1/ai-uncertainty/events', {
     schema: { querystring: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 200, default: 30 } } } },
   }, async (request, reply) => {
@@ -9483,8 +9668,15 @@ Aturan:
       stockItems: ctx.stockItems,
       expectations: replyExpectationsOf(ctx),
     });
+    const searchedSuggest = await searchBeforeGuard({
+      ctx, companyId, customerText, history, rawText: raw, enforced, toolCalls: result?.toolCalls, dryRun: true,
+      genContext: {
+        systemPrompt: ctx.systemPrompt, relevantFaqs: ctx.relevantFaqs, leadState: ctx.leadState, history,
+        historyLimit: chatRecall.HISTORY_LIMIT, companyId, purpose: 'reply_suggest', modelChain: companyAi.modelChain,
+      },
+    }).catch(() => ({ rawText: raw, enforced, search: null }));
     const guarded = await guardUncertainty({
-      ctx, companyId, customerText, history, rawText: raw, enforced, dryRun: true,
+      ctx, companyId, customerText, history, rawText: searchedSuggest.rawText, enforced: searchedSuggest.enforced, dryRun: true,
     });
     const primary = guarded.text ? limitLinks(guarded.text).text : '';
     if (!primary) return reply.code(502).send({ error: 'Saran AI dibuang karena melanggar aturan balasan. Coba lagi.', reasonKey: 'suggest.failed' });
@@ -16559,6 +16751,8 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   app.decorate('askDepartment', askDepartment);
   app.decorate('relayDepartmentAnswerForTest', relayDepartmentAnswer);
   app.decorate('sweepDepartmentQuestionsForTest', sweepDepartmentQuestions);
+  app.decorate('sweepCustomerWaitUpdatesForTest', sweepCustomerWaitUpdates);
+  app.decorate('sweepHumanSilenceForTest', sweepHumanSilence);
   app.decorate('applyAnswerCorrection', applyAnswerCorrection);
   app.decorate('handleOwnMessage', handleOwnMessage);
   app.decorate('sweepAutoAssigned', sweepAutoAssigned);
@@ -16907,6 +17101,82 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     }
   }
 
+  /**
+   * Kabar tunggu ke customer saat tim belum menjawab (P2 / F1, K8): 5 dan 60 menit jam kerja (bawaan saat
+   * dinyalakan). Klaim atomik di database; chat yang dipegang manusia atau sudah dibalas staf dilewati.
+   * Kalimatnya template tetap id/en. Kabar terakhir juga melonceng supervisor.
+   */
+  async function sweepCustomerWaitUpdates() {
+    const due = await database.claimDueCustomerWaitUpdates(Date.now()).catch((error) => {
+      app.log.warn({ err: error }, 'Penyapu kabar tunggu customer gagal');
+      return [];
+    });
+    for (const row of due) {
+      try {
+        if (await handledByStaff(row)) continue;
+        const lang = uncertainty.looksEnglish(row.customerText) ? 'en' : 'id';
+        const text = waitUpdates.message({ index: row.index, topic: waitUpdates.topicPhrase(row.customerText), lang });
+        const sent = await sendOutbound(row.companyId, row.chatId, text);
+        await database.recordOutboundReply({ chatId: row.chatId, messageId: sent?.messageId || null, author: 'ai', body: text }, row.companyId).catch(() => {});
+        if (canCall('recordAiBehaviorEvent')) {
+          await database.recordAiBehaviorEvent({
+            chatId: row.chatId, kind: 'wait_update', customerText: row.customerText, replyText: text,
+            detail: { questionId: row.id, index: row.index },
+          }, row.companyId).catch(() => {});
+        }
+        if (row.last) {
+          const label = await customerLabelFor(row.companyId, row.chatId).catch(() => row.chatId);
+          await notifyStaffText(row.companyId, `${label} masih menunggu jawaban tim: "${String(row.customerText).slice(0, 120)}"`, '*Agnee: customer masih menunggu tim*');
+        }
+      } catch (error) {
+        app.log.warn({ err: error, companyId: row.companyId }, 'Kabar tunggu ke customer gagal terkirim');
+      }
+    }
+    return due.length;
+  }
+
+  function startCustomerWaitSweeper() {
+    const timer = setInterval(() => { sweepCustomerWaitUpdates().catch(() => {}); }, 60_000);
+    timer.unref?.();
+  }
+
+  /** Chat dipegang staf tetapi customer belum dibalas lewat `human_silence_minutes`: customer dikabari, staf dilonceng. */
+  async function sweepHumanSilence() {
+    const rows = await database.claimSilentHumanChats({ nowMs: Date.now() }).catch((error) => {
+      app.log.warn({ err: error }, 'Penyapu staf diam gagal');
+      return [];
+    });
+    for (const row of rows) {
+      try {
+        const lang = uncertainty.looksEnglish(row.body) ? 'en' : 'id';
+        const text = humanSilence.message(lang);
+        const sent = await sendOutbound(row.companyId, row.chatId, text);
+        await database.recordOutboundReply({ chatId: row.chatId, messageId: sent?.messageId || null, author: 'ai', body: text }, row.companyId).catch(() => {});
+        if (canCall('recordAiBehaviorEvent')) {
+          await database.recordAiBehaviorEvent({
+            chatId: row.chatId, kind: 'human_silence', customerText: row.body || '', replyText: text, detail: { assigneeUserId: row.assigneeUserId },
+          }, row.companyId).catch(() => {});
+        }
+        const label = await customerLabelFor(row.companyId, row.chatId).catch(() => row.chatId);
+        const body = `*Agnee: customer menunggu balasan staf* ${label} belum dibalas; sudah dikabari bahwa tim segera membalas.`;
+        if (canCall('createHubReminder')) {
+          const notified = [];
+          if (row.assigneeUserId) notified.push(...await database.createHubReminder({ chatId: row.chatId, body, userId: row.assigneeUserId }, row.companyId).catch(() => []));
+          notified.push(...await database.createHubReminder({ chatId: row.chatId, body }, row.companyId).catch(() => []));
+          notifyUsers(row.companyId, notified);
+        }
+      } catch (error) {
+        app.log.warn({ err: error, companyId: row.companyId }, 'Kabar staf diam ke customer gagal terkirim');
+      }
+    }
+    return rows.length;
+  }
+
+  function startHumanSilenceSweeper() {
+    const timer = setInterval(() => { sweepHumanSilence().catch(() => {}); }, 5 * 60_000);
+    timer.unref?.();
+  }
+
   function startDepartmentQuestionSweeper() {
     const timer = setInterval(() => { sweepDepartmentQuestions().catch(() => {}); }, 60_000);
     timer.unref?.();
@@ -16966,6 +17236,8 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     if (database.enabled && database.connected) startAutoAssignSweeper();
     if (database.enabled && database.connected) startSlaSweeper();
     if (canCall('claimDueDepartmentReminders')) startDepartmentQuestionSweeper();
+    if (canCall('claimDueCustomerWaitUpdates')) startCustomerWaitSweeper();
+    if (canCall('claimSilentHumanChats')) startHumanSilenceSweeper();
     if (canCall('listActiveSupervisorReports')) startSupervisorReportSweeper();
     if (database.enabled && database.connected) startHubFollowUpSweeper();
     if (canCall('listDealposCompaniesPendingDetail')) void resumeDealposDetailJobs();

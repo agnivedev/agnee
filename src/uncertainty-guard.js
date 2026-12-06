@@ -488,7 +488,7 @@ const DELAY_SENTENCE = /\b(?:pastikan|cek|konfirmasi(?:kan)?|tanyakan)\s+(?:dulu
  * langkah nyata. Kalimat yang memicu ketidakyakinan dan kalimat menunda
  * kosong dibuang; kalimat lain (sapaan, info yang sah) dipertahankan.
  */
-function compose({ finalText = '', customerText = '', assessment, plan }) {
+function compose({ finalText = '', customerText = '', assessment, plan, holding = null }) {
   const lang = looksEnglish(customerText) ? 'en' : 'id';
   const flagged = new Set(assessment.reasons.map((r) => r.sentence).filter(Boolean));
   const kept = splitSentences(finalText).filter((sentence) => !flagged.has(sentence) && !DELAY_SENTENCE.test(sentence));
@@ -501,7 +501,7 @@ function compose({ finalText = '', customerText = '', assessment, plan }) {
     ? FOLLOW[lang].resend_proof
     : plan.action === 'ask_customer'
     ? FOLLOW[lang].ask_customer[topic === 'ongkir' ? 'ongkir' : (topic === 'transfer' ? 'transfer' : 'default')]
-    : FOLLOW[lang][plan.action];
+    : (plan.action === 'ask_department' && holding ? holding : FOLLOW[lang][plan.action]);
   const resend = plan.action === 'ask_customer' && assessment.reasons.some((r) => r.code === 'proof_not_attached');
   const intro = plan.action === 'handoff' || resend ? '' : INTRO[lang][topic] || INTRO[lang].harga;
   return [...kept, intro, follow].filter(Boolean).join('\n');

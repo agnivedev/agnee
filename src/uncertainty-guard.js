@@ -90,6 +90,9 @@ const ORDER_DONE = /\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:proses|diproses|d
 /** Menunda tanpa isi; sama maksudnya dengan EMPTY_DELAY_PATTERNS di reply-style. */
 const EMPTY_PROMISE = /\b(?:saya|aku|kami)\s+(?:(?:sedang|lagi)\s+)?(?:pastikan|cek|periksa|konfirmasi(?:kan)?|tanyakan)\b[^.!?\n]{0,40}?\b(?:dulu|terlebih\s+dahulu)\b|\b(?:sedang|lagi)\s+(?:saya\s+|kami\s+)?(?:pastikan|cek|periksa|konfirmasi(?:kan)?|tanyakan)\b|\b(?:mohon|harap|silakan)\s+(?:ditunggu|menunggu|tunggu)\b|\bnanti\s+(?:saya|aku|kami)\s+(?:info(?:kan)?|kabari|kabarkan|kasih\s+tahu|hubungi)\b/i;
 
+/** Mengaku meneruskan/menanyakan ke orang dalam ("saya teruskan ke tim", "sudah saya tanyakan ke admin"). */
+const FORWARD_CLAIM = /\b(?:saya|kami|aku)\s+(?:akan\s+)?(?:teruskan|sampaikan|tanyakan|konfirmasikan|eskalasikan)\b[^.!?\n]{0,80}?\b(?:ke|kepada)\s+(?:tim|bagian|atasan|admin|management|manajemen|gudang|finance|kasir|pusat|supervisor|owner)\b|\b(?:sudah|telah)\s+(?:saya|kami)\s+(?:teruskan|sampaikan|tanyakan)\s+(?:ke|kepada)\b/i;
+
 // ── Kalimat ─────────────────────────────────────────────────────────────────
 
 function splitSentences(text) {
@@ -175,7 +178,7 @@ function toolFailures(toolOutputs = []) {
  */
 function assess({
   customerText = '', rawText = '', finalText = '', priceSource = '', factSource = '', toolText = '',
-  toolOutputs = [], quantityText = '', departmentAsked = false,
+  toolOutputs = [], quantityText = '', departmentAsked = false, openQuestion = false,
 } = {}) {
   const reasons = [];
   const add = (code, topic, sentence) => {
@@ -253,6 +256,12 @@ function assess({
     for (const sentence of splitSentences(reply)) {
       if (/\?\s*$/.test(sentence) || !EMPTY_PROMISE.test(sentence)) continue;
       if (RISK_WORDS.test(sentence) || risky.length) { add('empty_promise', RISK_WORDS.test(sentence) ? topicOfSentence(sentence) : risky[0], sentence); break; }
+    }
+    // "Saya teruskan ke tim" tanpa pertanyaan yang benar-benar terbuka: janji kosong apa pun topiknya
+    // (ESBEJE 16 Nov: customer membalas "Baik", AI berjanji meneruskan, tak ada yang ditanyakan).
+    if (!openQuestion && !reasons.some((r) => r.code === 'empty_promise')) {
+      const claim = splitSentences(reply).find((sentence) => !/\?\s*$/.test(sentence) && FORWARD_CLAIM.test(sentence));
+      if (claim) add('empty_promise', RISK_WORDS.test(claim) ? topicOfSentence(claim) : (risky[0] || customerTopics[0] || 'harga'), claim);
     }
   }
 

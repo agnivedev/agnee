@@ -20,7 +20,7 @@ const MGMT = { id: 'dept-m', name: 'Management', description: 'stok, harga di lu
 // ESBEJE 12 Nov 17.21: catatan untuk staf di balasan ke customer.
 const LEAK = 'Keramik Milan 25x40 juga tidak ketemu di daftar kami.\nSaya sudah menanyakan ke Management soal harga dan isi per dus yang berlaku. Sebelum jawabannya masuk, jangan kirim angka itu ke customer sebagai harga final.';
 
-async function harness(t, { reply, openQuestions = [], templateRecently = false, recent = [], onTools = null }) {
+async function harness(t, { reply, openQuestions = [], templateRecently = false, recent = [], onTools = null, guardMode = 'off' }) {
   const state = { prompts: [], sent: [], handoffs: 0, appended: [], toolOut: [] };
   const known = {
     enabled: true, connected: true,
@@ -41,7 +41,7 @@ async function harness(t, { reply, openQuestions = [], templateRecently = false,
     async listDepartments() { return [MGMT]; },
     async listDepartmentQuestions(companyId, { status } = {}) { return status === 'open' ? openQuestions : []; },
     async recordSimulationRun() { return { id: 'run-1' }; },
-    async getUncertaintyGuard() { return 'off'; },
+    async getUncertaintyGuard() { return guardMode; },
     async appendDepartmentQuestionFollowup(id, companyId, addition) { state.appended.push({ id, addition }); return { id, question: addition }; },
   };
   const database = new Proxy(known, {
@@ -146,4 +146,21 @@ test('temuan 2a: pesan customer yang sama persis tidak disusulkan lagi', async (
   await send('Ada besi 8 full?');
   assert.equal(state.toolOut[0]?.status, 'already_asked');
   assert.equal(state.appended.length, 0);
+});
+
+// ESBEJE 16 Nov 13.41: "Baik" -> "Saya teruskan lagi ya pertanyaan diameter ... ke tim" tanpa pertanyaan baru.
+test('temuan 2c: klaim meneruskan ke tim tanpa tindakan ditangkap penjaga (simulator)', async (t) => {
+  const { simulate } = await harness(t, { guardMode: 'on', reply: 'Baik kak. Saya teruskan lagi ya pertanyaan diameter besi 8mm full ke tim.' });
+  const sim = await simulate('Baik', { chatId: CHAT });
+  assert.equal(sim.status, 200);
+  assert.ok(sim.body.uncertainty, 'penjaga bertindak');
+  assert.ok(sim.body.uncertainty.reasons.some((r) => r.code === 'empty_promise'));
+});
+
+test('temuan 2c: pertanyaan departemen masih terbuka: klaim meneruskan dibiarkan', async (t) => {
+  const open = [{ id: 'q1', chatId: CHAT, departmentId: MGMT.id, question: 'Diameter besi 8 mm?', customerText: 'Diameter full?' }];
+  const { simulate } = await harness(t, { guardMode: 'on', openQuestions: open, reply: 'Baik kak. Saya teruskan lagi ya pertanyaan diameter besi 8mm full ke tim.' });
+  const sim = await simulate('Baik', { chatId: CHAT });
+  assert.equal(sim.status, 200);
+  assert.equal(sim.body.uncertainty, null);
 });

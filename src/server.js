@@ -3137,6 +3137,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       toolOutputs,
       departmentAsked,
       departmentNames: guardDepartmentNames,
+      // Pertanyaan departemen yang masih terbuka untuk chat ini: "saya teruskan ke tim" bukan janji kosong.
+      openDepartmentQuestion: guardDepartmentNames.length && chatId ? await hasOpenDepartmentQuestion(companyId, chatId) : false,
       // Fakta perusahaan tanpa aturan percakapan Agnee: aturan itu menyebut kata
       // "diskon" atau "stok" sebagai larangan, bukan sebagai sumber fakta.
       factSource: `${basePrompt}\n\n${factSections}`,
@@ -3389,6 +3391,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       toolOutputs: ctx.toolOutputs || [],
       quantityText,
       departmentAsked: Boolean(ctx.departmentAsked?.length),
+      openQuestion: Boolean(ctx.openDepartmentQuestion),
     });
   }
 

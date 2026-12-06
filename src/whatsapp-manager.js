@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const QRCode = require('qrcode');
 const { Client, LocalAuth } = require('whatsapp-web.js');
+const { readHeadroom, hasRoomForChromium } = require('./memory-gate.js');
 
 // Watchdog pemulihan sesi. Angka-angka ini yang menentukan berapa lama sebuah
 // client boleh "menggantung" sebelum dianggap wedged dan dilaporkan sebagai
@@ -25,6 +26,8 @@ const SYNC_STALL_MS = 45_000;
 const QR_IDLE_MS = Number(process.env.WA_QR_IDLE_MS) || 4 * 60_000;
 // Rentang antara wa.logout() dan event 'disconnected' yang ditimbulkannya.
 const SELF_LOGOUT_WINDOW_MS = 60_000;
+// Dua crash Chromium dalam rentang ini dibaca sebagai kekurangan memori.
+const CRASH_WINDOW_MS = 10 * 60_000;
 const BUSY_PHASES = new Set(['starting', 'authenticated', 'syncing', 'waiting_for_qr']);
 
 /**
@@ -40,6 +43,23 @@ function qrExpiresInMs(state) {
 // otherPairingInProgress). Lebih lama dari ini dianggap basi.
 const PAIRING_SLOT_MAX_MS = 10 * 60_000;
 const PAIRING_PHASES = new Set(['starting', 'waiting_for_qr']);
+
+/**
+ * Flag Chromium. Mode hemat (bawaan) diukur lokal di halaman WhatsApp Web:
+ * 334–434 MB jadi 237–262 MB, QR tetap tampil. Gambar di halaman tidak dipakai
+ * Agnee (QR dari data-ref, media lewat downloadMedia). WA_CHROMIUM_LEAN=0 mematikan.
+ */
+function chromiumArgs(env = process.env) {
+  const base = ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'];
+  if (env.WA_CHROMIUM_LEAN === '0') return base;
+  return [
+    ...base,
+    '--renderer-process-limit=2',
+    '--disable-site-isolation-trials',
+    '--blink-settings=imagesEnabled=false',
+    '--disk-cache-size=33554432',
+  ];
+}
 
 function resolveBrowserExecutable() {
   if (process.env.PUPPETEER_EXECUTABLE_PATH) return process.env.PUPPETEER_EXECUTABLE_PATH;
@@ -219,7 +239,8 @@ class WhatsappManager {
 
   static SSE_MAX_TOTAL = 200;
 
-  constructor() {
+  constructor({ memoryProbe = readHeadroom } = {}) {
+    this.memoryProbe = memoryProbe;
     // Kunci entry adalah connectionId (satu baris whatsapp_connections), BUKAN
     // companyId: satu company boleh punya beberapa nomor, masing-masing dengan
     // profil Chromium sendiri.
@@ -402,6 +423,36 @@ class WhatsappManager {
     return null;
   }
 
+  /** Sisa memori host tidak cukup untuk satu Chromium lagi (lihat src/memory-gate.js). */
+  memoryShort() {
+    try {
+      return !hasRoomForChromium(this.memoryProbe());
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Hentikan nomor ini dan tandai menunggu memori, alih-alih restart yang
+   * memperparah OOM. Pemulih nomor error menyalakannya lagi saat memori lega.
+   */
+  waitForMemory(connectionId, callbacks = {}, why = null) {
+    const entry = this._entries.get(connectionId);
+    if (!entry) return;
+    clearTimeout(entry.restoredSessionTimer);
+    entry.restoredSessionTimer = null;
+    this.stopClient(connectionId).catch(() => {});
+    const state = entry.state;
+    state.phase = 'error';
+    state.syncPercent = null;
+    state.qrDataUrl = null;
+    state.lowMemory = true;
+    state.lastError = 'Server kekurangan memori untuk nomor ini; dinyalakan lagi otomatis saat memori lega.';
+    callbacks.log?.warn?.({ connectionId, why }, 'WhatsApp menunggu memori server');
+    this.broadcast(entry.companyId, 'whatsapp_phase', { phase: 'error', error: state.lastError, lowMemory: true, connectionId });
+    callbacks.onStatusUpdate?.(entry.companyId, 'error', null, connectionId)?.catch?.(() => {});
+  }
+
   /** Logout berikutnya dari nomor ini diminta supervisor lewat Agnee. */
   markSelfLogout(connectionId) {
     const entry = this._entries.get(connectionId);
@@ -424,6 +475,7 @@ class WhatsappManager {
       hasQr: Boolean(s.qrDataUrl) || demoMode,
       demoMode,
       lastError: s.lastError,
+      lowMemory: Boolean(s.lowMemory),
       disconnectReason: s.disconnectReason || null,
       qrGeneratedAt: s.qrGeneratedAt || null,
       qrExpiresAt: s.qrExpiresAt || null,
@@ -814,7 +866,7 @@ class WhatsappManager {
         headless: true,
         executablePath: resolveBrowserExecutable(),
         protocolTimeout: 240_000,
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+        args: chromiumArgs(),
       },
     });
 
@@ -977,6 +1029,7 @@ class WhatsappManager {
 
     const { log } = callbacks;
     entry.state.phase = 'starting';
+    entry.state.lowMemory = false;
 
     let initRetries = 0;
     const initWithRetry = () => {
@@ -1107,6 +1160,13 @@ class WhatsappManager {
         if (entry.client !== wa) return;
         if (!PENDING_PHASES.includes(entry.state.phase) && entry.state.phase !== 'ready') return;
         log?.error({ why }, 'WhatsApp browser died');
+        // Crash beruntun atau memori tipis = OOM (XL 4 Des: 4 crash dalam 6 menit
+        // di LXC 2 GB). Restart langsung hanya mengulang crash dan menekan nomor lain.
+        const now = Date.now();
+        entry.crashTimes = [...(entry.crashTimes || []).filter((t) => now - t < CRASH_WINDOW_MS), now];
+        if (this.memoryShort() || entry.crashTimes.length >= 2) {
+          return this.waitForMemory(connectionId, callbacks, why);
+        }
         if (restarts >= MAX_RESTARTS) return giveUp(`Browser WhatsApp berhenti: ${why}`);
         restartOnce(why).catch(() => {});
       };
@@ -1335,4 +1395,4 @@ function pairingBusyBody(holder, companyId) {
   };
 }
 
-module.exports = { WhatsappManager, isNonConversationSender, isTransientRuntimeError, MAX_KEPT_SESSION_RETRIES, pairingBusyBody, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };
+module.exports = { WhatsappManager, chromiumArgs, isNonConversationSender, isTransientRuntimeError, MAX_KEPT_SESSION_RETRIES, pairingBusyBody, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };

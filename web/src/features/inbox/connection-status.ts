@@ -17,6 +17,8 @@ export type PairingStatus = {
   qrExpired?: boolean;
   qrExpiresAt?: string | null;
   qrExpiresInMs?: number | null;
+  /** Server menahan nomor ini karena memori host tidak cukup untuk Chromium-nya. */
+  lowMemory?: boolean;
 };
 
 export type PairingView =
@@ -34,7 +36,9 @@ export type PairingView =
   | { kind: 'failed'; cause: DisconnectKind | 'authFailure'; detail: string | null }
   /** Server hanya menyiapkan satu QR sekaligus (RAM); ini antrean, bukan galat. */
   | { kind: 'queued'; since: number; retryAt: number; holderId: string | null }
-  | { kind: 'locked' };
+  | { kind: 'locked' }
+  /** Memori server tidak cukup; server menyalakan nomor ini lagi sendiri. */
+  | { kind: 'waitingMemory' };
 
 export type Progress =
   | { mode: 'determinate'; value: number; max: number }
@@ -106,6 +110,7 @@ export function viewFromStatus(
   if (phase === 'syncing') {
     return { kind: 'syncing', percent: finitePercent(status?.syncPercent), restoring: !afterScan, since };
   }
+  if (phase === 'error' && status?.lowMemory) return { kind: 'waitingMemory' };
   if (phase === 'error') {
     return { kind: 'failed', cause: classifyDisconnect(status?.lastError) || 'other', detail: status?.lastError?.trim() || null };
   }
@@ -248,7 +253,17 @@ export function describeView(view: PairingView, now: number): ViewCopy {
           : { status: 'wa.queueSoon' as MessageKey, progress: { mode: 'indeterminate' } as Progress }),
       };
     }
+    case 'waitingMemory':
+      return { title: 'wa.memoryTitle', copy: 'wa.memoryCopy', status: null, progress: null, tone: 'pending', notice: null };
     case 'locked':
       return { title: 'wa.pairingLocked', copy: 'wa.pairingLockedCopy', status: null, progress: null, tone: 'idle', notice: null };
   }
+}
+
+/** Label status singkat satu nomor untuk tab dan header inbox. */
+export function numberStatusKey(item: { phase?: string | null; lowMemory?: boolean }): MessageKey {
+  if (item.phase === 'ready' || item.phase === 'demo') return 'wa.connected';
+  if (item.lowMemory) return 'wa.memoryShort';
+  if (item.phase === 'starting' || item.phase === 'authenticated' || item.phase === 'syncing' || item.phase === 'waiting_for_qr') return 'wa.connecting';
+  return 'wa.connectAction';
 }

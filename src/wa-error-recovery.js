@@ -42,6 +42,7 @@ function isRecoverable(conn, phase) {
  *   getPhase: (connectionId) => string|null,
  *   restart: (conn) => Promise<void>,
  *   busyElsewhere?: () => unknown,
+ *   hasMemory?: () => boolean,
  *   log?: object,
  *   now?: () => number,
  * }} deps
@@ -64,6 +65,8 @@ function createWaErrorRecovery(deps) {
       // Nomor yang sedang dipasangkan berstatus DB 'starting'/'waiting_for_qr'
       // dan tidak ada di daftar di atas; `busyElsewhere` melihat semua Chromium.
       if ([...phases.values()].some((p) => BUSY_PHASES.has(p)) || deps.busyElsewhere?.()) return { skipped: 'busy' };
+      // Memori host tipis: menunggu tidak menghabiskan jatah percobaan.
+      if (deps.hasMemory && !deps.hasMemory()) return { skipped: 'low_memory' };
 
       const t = now();
       const due = conns.find((conn) => isRecoverable(conn, phases.get(conn.id))

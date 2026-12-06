@@ -15,6 +15,7 @@ import { dayKey, dayLabel, messagePreview, runPosition } from './format';
 import { customerLabel } from '@/lib/customer-label';
 import type { Chat, MediaTarget, Message, WhatsappStatus } from './types';
 import type { InboxApi } from './useInbox';
+import { numberStatusKey } from './connection-status';
 
 export function ConversationPane({
   inbox,
@@ -216,10 +217,10 @@ export function ConversationPane({
         : t('wa.connectAction')
     : ready
       ? t('wa.connected')
-      : t('wa.connectAction');
+      : inbox.whatsapp?.lowMemory ? t('wa.memoryShort') : t('wa.connectAction');
   const connectionTitle = perNumber
     ? numbers
-        .map((item) => `${item.label || item.account || item.connectionId}: ${item.phase === 'ready' || item.phase === 'demo' ? t('wa.connected') : t('wa.connectAction')}`)
+        .map((item) => `${item.label || item.account || item.connectionId}: ${t(numberStatusKey(item))}`)
         .join('\n')
     : undefined;
 

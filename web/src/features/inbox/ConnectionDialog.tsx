@@ -144,6 +144,10 @@ export function ConnectionDialog({
         }));
         return;
       }
+      if (error instanceof ApiError && error.status === 503 && (error.body as { code?: string } | undefined)?.code === 'low_memory') {
+        setView({ kind: 'waitingMemory' });
+        return;
+      }
       const body = error instanceof ApiError ? (error.body || {}) as QrNotReadyBody : null;
       if (error instanceof ApiError && error.status === 404 && body?.code === 'qr_not_ready') {
         setView((current) => viewFromQrNotReady(body, { canPair, current }));
@@ -264,7 +268,7 @@ export function ConnectionDialog({
       ? pairingCode ? t('wa.codeCopy') : t('wa.phoneCopy')
       : t(described.copy, described.copyVars);
   const statusText = described.status ? t(described.status, described.statusVars) : '';
-  const canRetry = canPair && (view.kind === 'stopped' || (view.kind === 'failed' && view.cause !== 'blocked'));
+  const canRetry = canPair && (view.kind === 'stopped' || view.kind === 'waitingMemory' || (view.kind === 'failed' && view.cause !== 'blocked'));
 
   return (
     <Dialog open={open} onClose={onClose} labelledBy="connectionDialogTitle">

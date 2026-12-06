@@ -216,6 +216,26 @@ export function ContextPanel({
     }
   }
 
+  // Tanpa chat terpilih, state lead chat sebelumnya masih tersimpan; jangan ditampilkan.
+  if (!chat) {
+    return (
+      <aside className="h-full min-h-0 overflow-y-auto border-l border-border bg-white/52 px-5 py-7 overscroll-contain">
+        <div className="flex items-center justify-between">
+          <p className="eyebrow mb-0">{t('lead.eyebrow')}</p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('lead.close')}
+            className="grid size-9 cursor-pointer place-items-center rounded-xl border-0 bg-ink/6 text-[17px] transition hover:bg-ink/10"
+          >
+            ×
+          </button>
+        </div>
+        <p className="mt-6 text-xs text-muted">{t('lead.noChat')}</p>
+      </aside>
+    );
+  }
+
   return (
     <aside className="h-full min-h-0 overflow-y-auto border-l border-border bg-white/52 px-5 py-7 overscroll-contain">
       <div className="flex items-center justify-between">

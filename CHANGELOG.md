@@ -16,6 +16,14 @@
   `pending` hasil Hubungkan akun, `connected`, `trading`) tidak berubah. Playbook `bull-babe-capital/umum.md`
   disesuaikan (perlu dimuat ulang di produksi).
 
+- **Nomor WhatsApp kedua "off terus" (Bull Babe XL 4 Des): akar OOM, bukan bug multi-nomor.** Chromium kedua yang
+  sinkron membuat LXC 2 GB kehabisan memori (`oom_kill` naik, `Page crashed!` 4x dalam 6 menit). Chromium kini lebih
+  hemat (RSS lokal 334–434 → 237–262 MB, `WA_CHROMIUM_LEAN=0` untuk mematikan), Chromium baru tidak dinyalakan saat
+  memori host kurang (`src/memory-gate.js`, cgroup LXC di-mount ke `/host-cgroup`), crash saat memori tipis atau crash
+  kedua dalam 10 menit tidak di-restart (nomor menunggu memori, pemulih menyalakannya lagi). Layar: dialog dan tab nomor
+  menyebut "server kekurangan memori"; tab nomor yang tidak tersambung menampilkan chat tersimpan dari DB, bukan
+  "Belum ada percakapan"; panel lead kosong saat tidak ada chat terpilih. Detail: `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md`.
+
 - **Audit stuck/lambat 4 Des 2026: 13 perbaikan** (detail, bukti, dan yang sengaja tidak diperbaiki:
   `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md`).
   Stuck: nomor WhatsApp berstatus `error` kini dicoba lagi otomatis (`src/wa-error-recovery.js`: satu nomor per

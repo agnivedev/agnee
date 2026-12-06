@@ -15,7 +15,7 @@ export type Chat = {
   connectionLabel?: string | null;
 };
 
-export type InboxNumber = { id: string; label: string; phase: string };
+export type InboxNumber = { id: string; label: string; phase: string; lowMemory?: boolean };
 
 export type QuotedMessage = {
   id: string | null;
@@ -60,6 +60,7 @@ export type WhatsappConnectionState = {
   isActive?: boolean;
   phase: string;
   account?: string | null;
+  lowMemory?: boolean;
 };
 
 export type WhatsappStatus = {
@@ -80,6 +81,8 @@ export type WhatsappStatus = {
   /** Sisa umur QR menurut jam server; lihat localQrExpiry. */
   qrExpiresInMs?: number | null;
   qrExpired?: boolean;
+  /** Server menahan nomor ini karena memori host tidak cukup. */
+  lowMemory?: boolean;
 };
 
 export type Routing = {

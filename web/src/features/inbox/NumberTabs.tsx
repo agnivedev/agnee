@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { numberStatusKey } from './connection-status';
 import type { InboxNumber } from './types';
 
 /**
@@ -61,7 +62,7 @@ export function NumberTabs({
             key={number.id ?? 'all'}
             type="button"
             role="tab"
-            title={number.label}
+            title={number.id ? `${number.label}: ${t(numberStatusKey(number))}` : number.label}
             aria-selected={selected}
             onClick={() => onChange(number.id)}
             className={cn(
@@ -74,7 +75,7 @@ export function NumberTabs({
             {number.id ? (
               <span
                 aria-hidden="true"
-                className={cn('size-1.5 shrink-0 rounded-full', number.phase === 'ready' ? 'bg-green' : 'bg-muted/50')}
+                className={cn('size-1.5 shrink-0 rounded-full', number.phase === 'ready' ? 'bg-green' : number.lowMemory ? 'bg-[#d59b34]' : 'bg-muted/50')}
               />
             ) : null}
             <span className="min-w-0 truncate">{number.label}</span>

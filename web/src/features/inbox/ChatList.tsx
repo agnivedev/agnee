@@ -26,6 +26,9 @@ export function ChatList({ inbox, demoMode }: { inbox: InboxApi; demoMode: boole
   return (
     <>
       <div ref={listRef} aria-live="polite" className="grid min-h-0 content-start gap-[3px] overflow-y-auto pr-[3px] overscroll-contain">
+        {inbox.listStoredOnly && inbox.chats.length && !inbox.listError ? (
+          <p role="status" className="mx-1 mb-1 rounded-[10px] border border-[#d59b34]/35 bg-[#d59b34]/10 px-3 py-2 text-[11px] leading-snug text-ink">{t('inbox.storedOnly')}</p>
+        ) : null}
         {inbox.listError ? (
           <p className="px-3 py-6 text-center text-xs text-danger">{inbox.listError}</p>
         ) : inbox.chats.length ? (

@@ -16,7 +16,7 @@ const MESSAGE_CEILING = 600;
 const CHAT_REQUEST_TIMEOUT_MS = 45_000;
 const CHAT_SYNC_RETRY_MS = 8_000;
 
-type ChatsResponse = { chats: Chat[]; hasMore: boolean; phase?: string | null; syncing?: boolean };
+type ChatsResponse = { chats: Chat[]; hasMore: boolean; phase?: string | null; syncing?: boolean; storedOnly?: boolean };
 type MessagesResponse = { messages: Message[]; hasMore: boolean };
 /** `seen: false` = server sengaja tidak menandainya (agent mengintip chat yang belum diambil). */
 type MarkReadResponse = { success: boolean; seen?: boolean; reason?: string };
@@ -49,6 +49,8 @@ export function useInbox() {
   const [listLoading, setListLoading] = useState(true);
   // Server sudah menjawab, tapi ada nomor yang belum selesai disinkronkan.
   const [listSyncing, setListSyncing] = useState(false);
+  // Daftar berasal dari DB karena nomornya tidak tersambung.
+  const [listStoredOnly, setListStoredOnly] = useState(false);
   const loadChatsRef = useRef<(reset?: boolean) => Promise<void>>(async () => {});
   const syncTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -121,6 +123,7 @@ export function useInbox() {
         setWaPhaseForList(data.phase || null);
         setListError(undefined);
         setListSyncing(Boolean(data.syncing));
+        if (reset) setListStoredOnly(Boolean(data.storedOnly));
         clearTimeout(syncTimer.current);
         if (data.syncing) {
           syncTimer.current = setTimeout(() => void loadChatsRef.current(true), CHAT_SYNC_RETRY_MS);
@@ -258,6 +261,7 @@ export function useInbox() {
     listError,
     listLoading,
     listSyncing,
+    listStoredOnly,
     activeChat,
     setActiveChat,
     messages,

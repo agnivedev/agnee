@@ -154,6 +154,7 @@ export function InboxPage() {
         // keduanya harus ikut berubah per event, bukan menunggu /status.
         disconnectReason: reason !== undefined ? (reason ? String(reason) : null) : settled ? null : current?.disconnectReason ?? null,
         qrExpired: Boolean(payload.qrExpired),
+        lowMemory: Boolean(payload.lowMemory),
         qrExpiresAt: payload.qrExpiresAt !== undefined || payload.qrExpiresInMs !== undefined
           ? localQrExpiry({
             qrExpiresAt: payload.qrExpiresAt ? String(payload.qrExpiresAt) : null,

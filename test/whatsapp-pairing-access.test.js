@@ -198,3 +198,25 @@ test('QR belum siap: 404 terstruktur dengan fase, bukan teks mentah; QR yang ada
   assert.equal(status.json().hasQr, true);
   assert.equal(status.json().disconnectReason, 'LOGOUT');
 });
+
+test('memori server habis: qr-refresh tidak menyalakan Chromium, menjawab 503 low_memory (XL 4 Des)', async (t) => {
+  const database = fakeDatabase();
+  database.listWhatsappConnections = async (companyId) => (companyId === COMPANY ? [
+    { id: 'conn-utama', connectionKey: 'whatsapp-main', isActive: true },
+    { id: 'conn-xl', connectionKey: 'whatsapp-2', isActive: true },
+  ] : []);
+  const app = await buildApp({
+    logger: false, startupEnabled: false, demoMode: false, database, sessionSecret: 'pairing-mem',
+  });
+  t.after(() => app.close());
+  const manager = app.whatsappManager;
+  manager.memoryProbe = () => ({ availableBytes: 50 * 1024 * 1024, source: 'test' });
+  let started = 0;
+  manager.startFor = async () => { started += 1; };
+
+  const cookie = await masuk(app, SUPERVISOR);
+  const res = await app.inject({ method: 'POST', url: '/v1/whatsapp/qr-refresh', headers: { cookie }, payload: { connectionId: 'conn-xl' } });
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.json().code, 'low_memory');
+  assert.equal(started, 0);
+});

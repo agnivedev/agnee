@@ -4055,7 +4055,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
   }
 
   async function fillEmptyPreviews(chats) {
-    const missing = chats.filter((chat) => !chat.preview && chat.connectionId);
+    // Chat tersimpan milik nomor yang tidak ready: jangan sentuh halaman WhatsApp-nya.
+    const missing = chats.filter((chat) => !chat.preview && chat.connectionId && !chat.stored);
     if (!missing.length) return;
     const now = Date.now();
     const todo = [];
@@ -11465,6 +11466,13 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       // host 2 vCPU membuat Chromium tenant lain crash.
       const holder = manager.pairingSlotHolder(connConfig.id);
       if (holder) return reply.code(409).send(pairingBusyBody(holder, companyId));
+      // Chromium baru di host yang memorinya habis hanya akan crash (XL 4 Des).
+      if (manager.memoryShort()) {
+        return reply.code(503).send({
+          error: 'Server sedang kekurangan memori. Nomor ini dinyalakan otomatis begitu memori lega.',
+          code: 'low_memory',
+        });
+      }
       if (waState.phase === 'error') {
         const backupName = manager.quarantineIfCorrupt(connConfig.id, connConfig.sessionPath, connConfig.clientId, waState.lastError, app.log);
         await manager.stopClient(connConfig.id);
@@ -14725,6 +14733,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
         id: row.id,
         label: row.label || (row.connectionKey === 'whatsapp-main' ? 'Nomor utama' : row.connectionKey),
         phase: manager.getState(row.id).phase,
+        lowMemory: Boolean(manager.getState(row.id).lowMemory),
       })),
     };
   });
@@ -14749,12 +14758,23 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     const liveConns = conns.filter((conn) => manager.getClient(conn.id)
       && manager.getState(conn.id).phase === 'ready'
       && (!onlyConnection || conn.id === onlyConnection));
-    const waState = conns.length
-      ? manager.getState((conns.find((c) => c.connectionKey === 'whatsapp-main') || conns[0]).id)
-      : { phase: 'disabled' };
+    // Fase nomor yang sedang dilihat: dulu selalu nomor utama, jadi tab nomor
+    // kedua yang mati tampil "Belum ada percakapan" (Bull Babe XL 4 Des).
+    const scopeConn = onlyConnection ? conns.find((c) => c.id === onlyConnection) : null;
+    const waState = scopeConn
+      ? manager.getState(scopeConn.id)
+      : conns.length
+        ? manager.getState((conns.find((c) => c.connectionKey === 'whatsapp-main') || conns[0]).id)
+        : { phase: 'disabled' };
     const limit = request.query.limit || 12;
     const offset = request.query.offset || 0;
-    if (provider !== 'cloud_api' && !config.demoMode && !liveConns.length) {
+    // Nomor yang tidak ready tetap menampilkan chat tersimpan di DB (hanya baca).
+    const offlineConns = provider === 'cloud_api' || config.demoMode ? [] : conns.filter((conn) => !liveConns.includes(conn)
+      && (!onlyConnection || conn.id === onlyConnection));
+    const storedChats = offlineConns.length && canCall('listStoredChats')
+      ? await database.listStoredChats(companyId, offlineConns.map((c) => c.id)).catch(() => [])
+      : [];
+    if (provider !== 'cloud_api' && !config.demoMode && !liveConns.length && !storedChats.length) {
       return { chats: [], phase: waState.phase };
     }
     const query = String(request.query.q || '').trim().toLocaleLowerCase('id-ID');
@@ -14789,9 +14809,11 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
         ]).finally(() => clearTimeout(timer));
         return rows.map((chat) => ({ ...chat, connectionId: conn.id, connectionLabel: conn.label }));
       }));
+      const labelOf = new Map(conns.map((c) => [String(c.id), c.label]));
+      const stored = storedChats.map((chat) => ({ ...chat, connectionLabel: labelOf.get(String(chat.connectionId)) }));
       const seen = new Set();
       chats = [];
-      for (const chat of perConn.flat()) {
+      for (const chat of [...perConn.flat(), ...stored]) {
         if (seen.has(chat.id)) continue;
         seen.add(chat.id);
         chats.push(chat);
@@ -14824,6 +14846,8 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       chats: page,
       hasMore: offset + limit < chats.length,
       syncing,
+      // Semua yang dilihat dari DB: layar menjelaskan nomornya tidak tersambung.
+      ...(!liveConns.length && storedChats.length ? { storedOnly: true, phase: waState.phase } : {}),
     };
   });
 
@@ -15017,7 +15041,14 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       const all = demo.messages[chatId] || [];
       return { messages: all.slice(-limit), hasMore: all.length > limit };
     }
-    if (waState.phase !== 'ready') return reply.code(503).send({ error: 'WhatsApp is not ready', phase: waState.phase });
+    if (waState.phase !== 'ready') {
+      // Nomor tidak tersambung: tampilkan pesan tersimpan di DB, hanya baca.
+      if (canCall('storedChatMessages')) {
+        const stored = await database.storedChatMessages(companyId, chatId, limit).catch(() => null);
+        if (stored?.messages.length) return { ...stored, storedOnly: true, phase: waState.phase };
+      }
+      return reply.code(503).send({ error: 'WhatsApp is not ready', phase: waState.phase });
+    }
     const hasil = await getMessagesForUi(wa, chatId, limit);
     return { ...hasil, messages: await withReplyAuthors(companyId, chatId, hasil.messages) };
   });
@@ -16527,6 +16558,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       listConnections: () => database.listAllWhatsappConnections({ statuses: ['ready', 'authenticated', 'error'] }),
       getPhase: (connectionId) => manager.peekPhase(connectionId),
       busyElsewhere: () => manager.busyConnection(),
+      hasMemory: () => !manager.memoryShort(),
       restart: async (conn) => {
         // Selama Chromium lama belum tertutup profilnya masih terkunci; coba di putaran berikutnya.
         const stopped = await Promise.race([
@@ -16749,6 +16781,11 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       const otherConns = await database.listAllWhatsappConnections().catch(() => []);
       for (const conn of otherConns) {
         if (manager.getClient(conn.id)) continue;
+        if (manager.memoryShort()) {
+          manager._getEntry(conn.id, conn.companyId);
+          manager.waitForMemory(conn.id, makeWaCallbacks(), 'boot');
+          continue;
+        }
         app.log.info({ companyId: conn.companyId, connectionId: conn.id, clientId: conn.clientId }, 'Auto-resuming WhatsApp session');
         await manager.startFor(conn.id, {
           companyId: conn.companyId,

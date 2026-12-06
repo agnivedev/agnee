@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyDisconnect, viewFromStatus, viewFromQrNotReady, needsQrPolling, describeView, QR_WINDOW_MS,
-  localQrExpiry, withLocalQrExpiry,
+  localQrExpiry, withLocalQrExpiry, numberStatusKey,
 } from '../web/src/features/inbox/connection-status.ts';
 import { messages } from '../web/src/lib/messages.ts';
 
@@ -160,4 +160,23 @@ test('sinkron lambat (XL 4 Des, load 39): waktu berjalan + penjelasan jujur, buk
   assert.equal(text.status, 'wa.syncProgressElapsed');
   assert.deepEqual(text.statusVars, { percent: 40, time: '4:00' });
   assert.deepEqual(text.progress, { mode: 'determinate', value: 40, max: 100 });
+});
+
+test('nomor yang ditahan karena memori server tampil jujur, bukan "gagal" atau abu-abu', () => {
+  const view = viewFromStatus({ phase: 'error', lowMemory: true, lastError: 'Server kekurangan memori' }, sup);
+  assert.deepEqual(view, { kind: 'waitingMemory' });
+  const described = describeView(view, 0);
+  assert.equal(described.title, 'wa.memoryTitle');
+  assert.equal(described.progress, null, 'tidak ada progress palsu');
+  // Tanpa lowMemory, error tetap "gagal".
+  assert.equal(viewFromStatus({ phase: 'error', lastError: 'x' }, sup).kind, 'failed');
+  assert.equal(numberStatusKey({ phase: 'error', lowMemory: true }), 'wa.memoryShort');
+  assert.equal(numberStatusKey({ phase: 'ready', lowMemory: true }), 'wa.connected');
+  assert.equal(numberStatusKey({ phase: 'syncing' }), 'wa.connecting');
+  assert.equal(numberStatusKey({ phase: 'error' }), 'wa.connectAction');
+  for (const lang of Object.keys(messages)) {
+    for (const key of ['wa.memoryTitle', 'wa.memoryCopy', 'wa.memoryShort', 'inbox.storedOnly', 'lead.noChat']) {
+      assert.ok(messages[lang][key], `${lang} ${key}`);
+    }
+  }
 });

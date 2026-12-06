@@ -122,6 +122,29 @@ Keluhan: "suka error ga jelas pas qr code, jangan ada wrong status; selalu ada p
 ### Belum diperbaiki
 - Nomor yang dinonaktifkan (`is_active=false`) tetap dilanjutkan saat boot dan oleh pemulih bila `error`. Ini disengaja, bukan bug: menonaktifkan hanya menghentikan percakapan BARU, chat yang sudah menempel tetap dilayani nomor itu (lihat route PATCH koneksi WhatsApp), jadi client-nya harus tetap hidup.
 
+## "Kenapa nomor ini off terus? Bug kalau multiple phone?" (Hanny, 4 Des ±09.40 WIB)
+
+### Akar: OOM, bukan bug multi-nomor (data produksi, hanya baca)
+- Server = LXC 1 vCPU / 2 GB. `memory.max` LXC 2.147.483.648; `memory.current` 2,13 GB saat crash, 1,07 GB sesudahnya. `oom_kill` LXC naik 110 → 111 → 112; `memory.events` container app: `oom_kill 7`.
+- `mem_limit` container app 2560m, di atas batas LXC. Dari dalam container `/proc/meminfo` menunjukkan 4 GB (host fisik), jadi app tidak melihat batas sebenarnya.
+- Log XL `f46f6dd1`: authenticated → ready → `Page crashed!` 25–90 dtk kemudian, 4 kali antara 09.15 dan 09.20 WIB, lalu "never reached ready" → `error`. Nomor `676caf20` ikut crash setelahnya. Renderer yang mati = OOM kill saat Chromium kedua sinkron riwayat.
+- Bukan state bersama: tiap nomor punya profil sendiri (`/data/whatsapp/session-agnee-<id>` dan `-2`). Crash-loop datang dari restart otomatis yang menyalakan Chromium lagi di memori yang sama.
+
+### Perbaikan
+- **Chromium lebih hemat** (`chromiumArgs` di `src/whatsapp-manager.js`): `--renderer-process-limit=2`, `--disable-site-isolation-trials`, gambar tidak dimuat (`imagesEnabled=false`; media chat diunduh lewat API wwebjs, bukan render gambar; unduh media belum diuji di WA asli), cache disk 32 MB. Matikan dengan `WA_CHROMIUM_LEAN=0`. Ukur lokal (Chrome for Testing 146, web.whatsapp.com 25 dtk, 2 kali): biasa 9 proses, RSS 334–434 MB; hemat 7 proses, RSS 237–262 MB. QR tetap tampil. Belum diukur di produksi.
+- **Gerbang memori** (`src/memory-gate.js`): sisa memori = terkecil dari cgroup LXC (`/host-cgroup`, di-mount read-only lewat `compose.yml`), cgroup container, dan `MemAvailable`; page cache `inactive_file` dihitung bisa dilepas. Butuh 350 MB per Chromium (`WA_CHROMIUM_MIN_FREE_MB`). Tak terukur = dianggap cukup. Dipakai sebelum Chromium baru menyala: boot, pemulih nomor error (tidak memakai jatah percobaan), dan `qr-refresh` (503 `code:'low_memory'`).
+- **Tanpa crash-loop**: Chromium yang mati saat memori tipis, atau crash kedua dalam 10 menit, tidak di-restart. Nomor jadi `error` dengan `lowMemory: true` dan pemulih menyalakannya lagi saat memori lega.
+- **Status jujur**: dialog Connect menampilkan "Server kekurangan memori" (tanpa progress palsu, tombol coba lagi tetap ada); tab nomor bertitik kuning dengan judul "Menunggu memori server"; header inbox menyebut status per nomor.
+- **Chat tersimpan**: `/v1/chats` memakai fase nomor yang sedang dilihat (dulu selalu nomor utama, jadi tab XL tertulis "Belum ada percakapan"). Nomor yang tidak `ready` menampilkan chat dari DB (`inbound_messages` + tempelan `whatsapp_chat_numbers`) dengan banner "chat tersimpan"; pesannya dari `inbound_messages`, `outbound_replies`, `phone_replies`. Hanya baca.
+- **Panel lead**: tanpa chat terpilih, panel kosong dengan ajakan memilih percakapan (dulu sisa lead chat sebelumnya).
+
+### Yang perlu diperhatikan saat deploy
+- `compose.yml` menambah volume `/sys/fs/cgroup:/host-cgroup:ro`; container app dibuat ulang oleh `docker compose up -d app` di `deploy/remote-deploy.sh`. Tanpa mount itu gerbang memakai cgroup container (2,5 GB) dan `MemAvailable`, yang terlalu optimis.
+- Akar tetap ukuran server: dua Chromium sinkron bersamaan di LXC 2 GB tetap pas-pasan. Opsi permanen (butuh keputusan): naikkan LXC, atau turunkan `mem_limit` app ke bawah batas LXC supaya OOM terjadi di container, bukan acak di LXC.
+
+### Tes
+- `test/wa-low-memory.test.js` (gerbang memori, flag Chromium, crash saat memori tipis, crash kedua = OOM, pemulih tanpa jatah), `test/inbox-multi-number.test.js` (chat tersimpan, fase per nomor, pesan dari DB, `lowMemory` di daftar nomor), `test/whatsapp-pairing-access.test.js` (503 `low_memory`), `test/connection-status.test.js` (tampilan menunggu memori, teks ID/EN), `test/stored-chats-db.test.js` (query Postgres).
+
 ## Tidak diperbaiki (dan kenapa)
 
 14. **Rantai fallback model terburuk ±26 menit per balasan** (`llm-service.js`: 60 dtk per panggilan, putaran alat sampai 4, ulang sekali saat terpotong, model alat cadangan, lalu jalur tanpa alat). Kebijakan rantai model menyangkut kualitas jawaban dan biaya; perlu keputusan Hanny (mis. tenggat total 90 dtk per balasan). Tidak ada lock yang tertahan karena ini; pacer melepas setelah 120 dtk.

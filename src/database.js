@@ -8545,6 +8545,58 @@ class Database {
     return result.rows[0] || null;
   }
 
+  /**
+   * Chat tersimpan per nomor whatsapp-web.js, untuk nomor yang sedang tidak
+   * `ready`: dari pesan masuk terakhir per chat. Nomor chat diambil dari
+   * whatsapp_chat_numbers (tempelan), atau nomor penerima pesan bila belum menempel.
+   */
+  async listStoredChats(companyId, connectionIds, limit = 300) {
+    if (!this.enabled || !connectionIds?.length) return [];
+    const result = await this.pool.query(`
+      SELECT * FROM (
+        SELECT DISTINCT ON (im.chat_id)
+          im.chat_id AS "id", im.body AS "preview", im.message_type AS "type", im.timestamp::bigint AS "timestamp",
+          COALESCE(wcn.connection_id, im.connection_id)::text AS "connectionId"
+        FROM inbound_messages im
+        LEFT JOIN whatsapp_chat_numbers wcn ON wcn.company_id = im.company_id AND wcn.chat_id = im.chat_id
+        WHERE im.company_id = $1 AND im.provider = 'whatsapp_web'
+          AND COALESCE(wcn.connection_id, im.connection_id)::text = ANY($2::text[])
+          AND im.chat_id NOT LIKE '%@g.us'
+        ORDER BY im.chat_id, im.timestamp DESC
+      ) x ORDER BY "timestamp" DESC LIMIT $3
+    `, [companyId, connectionIds.map(String), limit]);
+    return result.rows.map((row) => ({
+      id: row.id, name: null, preview: row.preview || '', timestamp: Number(row.timestamp),
+      isGroup: false, pinned: false, archived: false, unreadCount: 0,
+      connectionId: row.connectionId, stored: true,
+    }));
+  }
+
+  /** Pesan satu chat dari DB (customer, AI, staf), lama ke baru, dalam bentuk pesan UI. Hanya baca. */
+  async storedChatMessages(companyId, chatId, limit = 30) {
+    if (!this.enabled) return { messages: [], hasMore: false };
+    const n = Math.min(Math.max(Number(limit) || 30, 1), 600);
+    const { rows } = await this.pool.query(`
+      SELECT * FROM (
+        SELECT 'in-' || id AS id, false AS "fromMe", COALESCE(body, '') AS body, message_type AS type, "timestamp"::bigint AS ts, NULL AS author
+          FROM inbound_messages WHERE company_id = $1 AND chat_id = $2
+        UNION ALL
+        SELECT 'out-' || id, true, body, 'chat', EXTRACT(EPOCH FROM created_at)::bigint, author
+          FROM outbound_replies WHERE company_id = $1 AND chat_id = $2 AND COALESCE(TRIM(body), '') <> ''
+        UNION ALL
+        SELECT 'phone-' || message_id, true, body, message_type, EXTRACT(EPOCH FROM created_at)::bigint, 'human'
+          FROM phone_replies WHERE company_id = $1 AND chat_id = $2 AND COALESCE(TRIM(body), '') <> ''
+      ) x ORDER BY ts DESC LIMIT $3
+    `, [companyId, chatId, n + 1]);
+    const hasMore = rows.length > n;
+    const messages = rows.slice(0, n).reverse().map((r) => ({
+      id: r.id, fromMe: r.fromMe, body: r.body, type: r.type, timestamp: Number(r.ts), ack: 0,
+      ...(r.author ? { authorKind: r.author === 'human' || r.author === 'broadcast' ? r.author : 'ai' } : {}),
+      stored: true,
+    }));
+    return { messages, hasMore };
+  }
+
   async listCloudChats(companyId) {
     if (!this.enabled) return [];
     const result = await this.pool.query(`

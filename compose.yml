@@ -49,6 +49,9 @@ services:
     volumes:
       - whatsapp-session:/data/whatsapp
       - playbook-uploads:/data/playbooks
+      # Batas memori LXC (2 GB) tidak terlihat dari dalam container; src/memory-gate.js
+      # membacanya di sini supaya Chromium tidak dinyalakan saat memori habis.
+      - /sys/fs/cgroup:/host-cgroup:ro
     shm_size: 512mb
     # Chromium + Node sudah memakai ~635 MB hanya dengan SATU company
     # tersambung. Pada 768m, sinkronisasi akun yang punya backlog menembus

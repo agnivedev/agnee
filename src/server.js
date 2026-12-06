@@ -1,6 +1,7 @@
 'use strict';
 
 const sentenceSplit = require('./sentences');
+const customerReplyFinal = require('./customer-reply-final');
 
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
@@ -3572,6 +3573,26 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     return false;
   }
 
+  /** Ada pertanyaan departemen yang masih terbuka untuk chat ini. */
+  async function hasOpenDepartmentQuestion(companyId, chatId) {
+    if (!chatId || !canCall('listDepartmentQuestions')) return false;
+    const open = await database.listDepartmentQuestions(companyId, { status: 'open', limit: 200 }).catch(() => []);
+    return open.some((q) => q.chatId === chatId);
+  }
+
+  /**
+   * Pagar terakhir (customer-reply-final): catatan untuk staf, tawaran kosong saat pertanyaan departemen
+   * masih menggantung, perkenalan berulang. Dipakai generateAutoReply dan /v1/coach/simulate.
+   */
+  async function finalizeForCustomer({ companyId, chatId = null, text, history = [], departmentNames = [], openQuestion = false }) {
+    const open = openQuestion || (departmentNames.length ? await hasOpenDepartmentQuestion(companyId, chatId) : false);
+    const out = customerReplyFinal.finalizeReply({ text, history, departmentNames, openQuestion: open });
+    if (out.dropped.length) {
+      app.log.warn({ companyId, chatId, dropped: out.dropped.map((d) => d.code) }, 'Kalimat dibuang dari balasan sebelum dikirim');
+    }
+    return out;
+  }
+
   /**
    * Balasan otomatis plus penjaga putaran: tawaran kosong ketiga berturut-turut
    * ("Ada yang bisa saya bantu?") ke orang yang tidak membicarakan jual-beli
@@ -3601,7 +3622,13 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // Pesan yang sedang dijawab sudah tercatat; jangan dihitung dua kali.
       if (history.length && history[history.length - 1].role === 'user' && history[history.length - 1].content === message.body) history.pop();
     }
-    if (!nonCustomerGuard.isStuckLoop({ history, reply: text, customerText: message.body })) return text;
+    const finalized = await finalizeForCustomer({ companyId, chatId: message.from, text, history, departmentNames: seen.departmentNames || [] });
+    if (!finalized.text) {
+      app.log.warn({ companyId, chatId: message.from }, 'Balasan AI hanya berisi catatan untuk staf; tidak dikirim, staf diberi tahu');
+      notifyHandoff(companyId, message, text).catch((error) => app.log.warn({ err: error }, 'Pemberitahuan (catatan staf dibuang) gagal'));
+      return null;
+    }
+    if (!nonCustomerGuard.isStuckLoop({ history, reply: finalized.text, customerText: message.body })) return finalized.text;
     app.log.warn({ companyId, chatId: message.from },
       'AI berputar: tiga tawaran kosong berturut-turut, chat diserahkan ke manusia');
     const members = await getTeamMembers(companyId).catch(() => []);
@@ -3697,6 +3724,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
 
     // Use this company's own knowledge client from DB — never another tenant's
     const ctx = await buildReplyContext({ companyId, text: customerText, chatId: message.from, allowDepartments: true, allowOrders: true, agentMode, sender: opsSender, mediaOutbox: true, funnelInbound: 'live' });
+    seen.departmentNames = ctx.departmentNames || [];
 
     // Fetch recent conversation history so the AI knows what was already said.
     //
@@ -3751,7 +3779,6 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // dan tanpa dicatat hanya bisa dikira-kira dari teks balasannya.
     app.log.info({ companyId, chatId: message.from, riwayat: conversationHistory.length },
       'Riwayat percakapan untuk balasan otomatis');
-    seen.history = conversationHistory;
     // Ingatan dari DB. WhatsApp hanya memberi ~10-14 pesan terakhir; hal yang
     // customer sebut lebih awal (lokasi, luas, barang) ditanyakan ulang. Seluruh
     // percakapan ada di inbound_messages/outbound_replies/phone_replies.
@@ -3772,6 +3799,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       }
     }
     app.log.info({ companyId, chatId: message.from, riwayatSumber, ingatanDb }, 'Ingatan percakapan dari DB');
+    // Sesudah cadangan DB: riwayat dari DB juga dipakai penjaga akhir (perkenalan berulang, putaran tawaran).
+    seen.history = conversationHistory;
 
     ctx.systemPrompt = staffContext.withStaffContext(ctx.systemPrompt, conversationHistory);
 
@@ -8570,6 +8599,12 @@ Aturan:
         });
         uncertaintyEvent = guardedSim.event;
         teks = guardedSim.text ? limitLinks(guardedSim.text).text : null;
+        if (teks) {
+          teks = (await finalizeForCustomer({
+            companyId, chatId: request.body.chatId || null, text: teks, history,
+            departmentNames: ctx.departmentNames || [], openQuestion: simulatedQuestions.length > 0,
+          })).text;
+        }
       }
       if (!teks && mode === 'ai') {
         return reply.code(502).send({ error: 'Balasan AI dibuang karena melanggar kontrak keluaran.' });

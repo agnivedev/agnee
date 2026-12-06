@@ -9472,7 +9472,7 @@ Aturan:
   app.get('/v1/ai-behavior/settings', async (request) => aiBehaviorView(request.agneeSession.companyId));
 
   app.put('/v1/ai-behavior/settings', {
-    schema: { body: { type: 'object', additionalProperties: false, properties: {
+    schema: { body: { type: 'object', additionalProperties: false, minProperties: 1, properties: {
       searchFirst: { type: 'boolean' },
       webGeneral: { type: 'boolean' },
       promiseGuard: { type: 'boolean' },

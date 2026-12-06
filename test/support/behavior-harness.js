@@ -7,6 +7,7 @@
  */
 
 const { buildApp } = require('../../src/server');
+const { WhatsappManager } = require('../../src/whatsapp-manager');
 
 const sup = { id: '11111111-1111-4111-8111-111111111111', userId: '11111111-1111-4111-8111-111111111111', companyId: 'co-1', email: 'sup@t.test', displayName: 'Sup', role: 'owner', status: 'active' };
 const agent = { id: '22222222-2222-4222-8222-222222222222', userId: '22222222-2222-4222-8222-222222222222', companyId: 'co-1', email: 'agent@t.test', displayName: 'Agent', role: 'agent', status: 'active' };
@@ -21,7 +22,7 @@ const OFF = { searchFirst: false, webGeneral: false, promiseGuard: false, waitUp
 async function harness(t, {
   behavior = {}, playbook = 'Toko bahan bangunan ESBEJE. MU 480 Rp 313.000 per sak.', facts = [], answered = [], script,
   departments = DEPTS, toolCalls = CHECKED, schedules = [], aiIdentity, waitRows = [], silentRows = [], lastHumanAt = null,
-  routingMode = 'ai', serperKey = '', serperBody = null, history = [], extra = {},
+  routingMode = 'ai', captureSend = false, serperKey = '', serperBody = null, history = [], extra = {},
 } = {}) {
   const state = {
     questions: [], events: [], cards: [], routing: [], prompts: [], behaviorEvents: [], outbound: [], audit: [], bell: [],
@@ -79,6 +80,10 @@ async function harness(t, {
     async getHandoffNotifyNumbers() { return []; },
     async recentToolCalls() { return toolCalls; },
     async getReplyDelaySettings() { return { replyDelayEnabled: false }; },
+    ...(captureSend ? {
+      async getWhatsappChatNumber() { return { id: 'conn-1', connectionKey: 'whatsapp-main', label: 'Utama', isActive: true }; },
+      async listWhatsappConnections() { return [{ id: 'conn-1', connectionKey: 'whatsapp-main', label: 'Utama', isActive: true }]; },
+    } : {}),
     ...extra,
   };
   const database = new Proxy(known, {
@@ -88,6 +93,16 @@ async function harness(t, {
       return async () => (String(prop).startsWith('list') ? [] : null);
     },
   });
+  state.sent = [];
+  if (captureSend) {
+    const original = { getState: WhatsappManager.prototype.getState, getClient: WhatsappManager.prototype.getClient };
+    const fakeClient = {
+      pupPage: { async evaluate(_fn, chatId, text) { state.sent.push({ chatId, text }); return { messageId: `fake-${state.sent.length}`, timestamp: 1 }; } },
+    };
+    WhatsappManager.prototype.getState = function () { return { phase: 'ready', syncPercent: null }; };
+    WhatsappManager.prototype.getClient = function () { return fakeClient; };
+    t.after(() => Object.assign(WhatsappManager.prototype, original));
+  }
   const llmCalls = [];
   const llmService = {
     enabled: true,

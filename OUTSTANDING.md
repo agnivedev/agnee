@@ -41,7 +41,8 @@ Rose = nomor Filipina (EN, +63 955 822 4733 `whatsapp-main`), Rosa = nomor XL (I
 - [ ] WhatsApp utama ESBEJE `waiting_for_qr` sejak 21 Nov: tim ESBEJE scan QR, lalu nyalakan AI (disetujui Hanny 28 Nov; AI otomatis mati saat pairing baru).
 - [ ] Pantau model baru ESBEJE (gpt-5.4-mini + haiku-4.5, 28 Nov): harga, klaim "barang sudah disiapkan" (kelemahan haiku), biaya per hari.
 - [ ] Skor keyakinan (shadow): kalibrasi ambang dari tabel `ai_confidence_scores` (perintah di `docs/PROGRESS.md`). Jangan menahan balasan sebelum ada label benar/salah.
-- [ ] Temuan audit grup 18 Nov, belum diperbaiki: `isAutomatedSender` membisukan customer asli; relay jawaban staf salah konteks; catatan internal bocor ke customer; balasan ganda; pelanggaran playbook ("Bisa kak" untuk diskon, perkenalan diulang); playbook tanpa kebijakan toko (min order, isi pcs, titip security); pertanyaan tak ditutup saat customer sudah ditangani; alamat desa tak terbaca OSM. Rinci: memory `audit-grup-esbeje-18nov.md`.
+- [ ] Temuan audit grup 18 Nov: diperbaiki di cabang `claude/p1-departemen-a68f40` (P1, 6 Des, BELUM push; status per temuan di `docs/P1-DEPARTEMEN-2026-12-04.md`). Sisa: foto + teks beruntun dibalas dua kali; "Bisa kak" untuk diskon (P2); uji model + WA asli setelah AI ESBEJE nyala.
+- [ ] Isian Hanny kebijakan toko ESBEJE untuk playbook (min order eceran, titip security, isi per kemasan, foto produk, hollow gypsum, besi telapak custom, diskon volume): daftar di `docs/P1-DEPARTEMEN-2026-12-04.md`.
 - [ ] SOP stage Agnes (MoM 16 Nov): kerjakan stage 1–2 dulu (`docs/SOP-STAGE-AGNES-ESBEJE.md`).
 - [ ] Uji di WhatsApp asli: rute departemen "get back", penjaga ketidakyakinan, pertanyaan kembar, funnel closing, penjaga harga terikat barang (188fc45).
 - [ ] Isian Hanny: alamat toko Cisauk, rekening ESBEJE (cek bukti transfer), kunci Lalamove production (ESBEJE masih sandbox = `cek_ongkir` mati di chat asli), outlet/tag/pajak DealPOS, `vehicle_mode`.

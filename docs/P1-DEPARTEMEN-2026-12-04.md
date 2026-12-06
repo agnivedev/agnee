@@ -32,9 +32,26 @@ Jawaban ini dimasukkan ke playbook ESBEJE supaya AI tidak bertanya ke Management
 
 ## Dampak per klien
 - **ESBEJE (Agnes)**: semua fix berlaku saat AI dinyalakan lagi. Grup Management menerima pesan "tambahan dari customer" untuk pertanyaan yang masih terbuka, dan pengingat berhenti untuk chat yang sudah dipegang CS.
-- **Bull Babe (Rosa/Rose), Beweix, agnive-hanny, TM**: tanpa departemen, jadi fix 2, 6, 7 tidak berlaku. Berlaku: kabar tunggu tidak ganda, kalimat untuk staf dibuang, perkenalan tidak diulang, alamat tidak dipotong di singkatan, `cek_alamat` lebih kenal desa. Pola kalimat-untuk-staf sengaja berbahasa Indonesia dan sempit ("customer" sebagai orang ketiga, bukan "customer service"), jadi balasan EN Rose tidak tersentuh kecuali menyebut "the customer".
+- **Bull Babe (Rosa/Rose), Beweix, agnive-hanny, TM**: tanpa pertanyaan departemen, jadi fix 2, 6, 7 tidak berlaku (penjaga "saya teruskan ke tim" hanya aktif bila company punya departemen yang bisa ditanya dan customer tidak minta manusia; Beweix "Baik, saya teruskan ke tim Agnee" aman). Berlaku: kabar tunggu tidak ganda, kalimat untuk staf dibuang, perkenalan tidak diulang, alamat tidak dipotong di singkatan, `cek_alamat` lebih kenal desa. Pola kalimat-untuk-staf sengaja sempit ("ke/kepada customer", "customer minta/menanyakan/sebelumnya"): balasan Beweix tentang Agnee ("hanya ke customer yang pernah membalas") dan balasan EN Rose tidak tersentuh.
 - **Citilux, AL Gold FX**: AI mati, tidak terdampak.
 - Saklar: tidak ada saklar baru (sesuai plan P1: perbaikan bug). Perubahan teks ke customer **[BREAKING ringan]**: lebih sedikit kalimat ganda dan kalimat untuk staf.
+
+## Hasil (6 Des 2026, cabang `claude/p1-departemen-a68f40`, belum push)
+| Temuan | Commit |
+|---|---|
+| 8b alamat dipotong | `e590b97` |
+| 4a kabar tunggu ganda | `ea3c6b7` |
+| 3 catatan staf, 5 tawaran/perkenalan | `5f02811` |
+| 2a detail susulan | `aeb8e9e` |
+| 2b relay berjanji lagi | `8019a6e` |
+| 2c klaim meneruskan | `1a2b786` |
+| 7 pertanyaan sudah ditangani staf | `ce8e595` |
+| 8a alamat desa | `5f33674` |
+| Temuan code review | `a943bb5` |
+
+Tes: suite penuh dengan Postgres lokal 1905 tes, 1904 lulus; 1 gagal (`migrasi 066 aman dijalankan ulang`) lulus saat dijalankan sendiri (flaky DB bersama). Tes alur: `test/p1-departemen-flow.test.js` (WhatsApp `handleInboundMessage` dan `/v1/coach/simulate`, model di-stub).
+
+Belum: foto + teks beruntun dibalas dua kali (4b); "Bisa kak" untuk diskon (P2 penjaga janji); kabar tambahan hanya ke grup departemen, tidak ke DM anggota; layar simulator menampilkan `kind: 'followup'` di daftar pertanyaan departemen apa adanya. Belum diuji model dan WA asli.
 
 ## Rencana implementasi
 Rinci per langkah ada di `docs/superpowers/plans/2026-12-04-p1-departemen.md`.

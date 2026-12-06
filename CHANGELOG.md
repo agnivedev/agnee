@@ -22,6 +22,21 @@
   tidak bisa dikutip/disunting. Panel lead menampilkan "Memuat informasi lead…" selagi riwayat/ringkasan belum
   termuat, bukan "0 intent". Sisa: pesan yang masuk saat nomor putus lebih dari 60 menit tetap tidak tercatat di
   DB (perlu backfill di jalur penyusul WhatsApp).
+- **P1 departemen: temuan audit grup ESBEJE 18 Nov ditutup** (status, bukti produksi, isian Hanny:
+  `docs/P1-DEPARTEMEN-2026-12-04.md`; rencana: `docs/superpowers/plans/2026-12-04-p1-departemen.md`).
+  Detail susulan customer ("Diameter full?") ditambahkan ke pertanyaan departemen yang masih terbuka (maks 3,
+  grup diberi pesan berkode sama) alih-alih ditelan `already_asked`; relay jawaban staf yang berjanji
+  "saya pastikan dulu" dicoba ulang lalu hanya isi jawabannya yang dikirim; klaim "saya teruskan ke tim" tanpa
+  pertanyaan terbuka dihitung `empty_promise` (hanya company yang punya departemen, bukan saat customer minta
+  manusia); penyapu menutup pertanyaan customer (status `expired`, tanpa pengingat) bila CS sudah membalas chat
+  atau chat dipegang manusia. Pagar akhir baru `src/customer-reply-final.js` (generateAutoReply dan
+  `/v1/coach/simulate`): catatan untuk staf ("ke customer", "ke Management") dibuang, tawaran "ada kebutuhan
+  lain?" dibuang selama pertanyaan departemen terbuka, perkenalan tidak diulang bila AI sudah membalas di chat
+  itu. Kabar tunggu tidak ganda ("pastikan" dikenali). Pemecah kalimat bersama `src/sentences.js`: alamat tidak
+  lagi dipotong di "No.", "Ds.", "Kec.". `cek_alamat` mencoba "desa, kecamatan" untuk alamat kampung/desa.
+  Tanpa saklar dan tanpa migrasi. **[BREAKING ringan]**: lebih sedikit kalimat ganda/kalimat untuk staf ke
+  customer, untuk semua company. Temuan 1 (`isAutomatedSender`) sudah tertutup `462a6c5` (tes regresi
+  ditambah); "Bisa kak" untuk diskon masuk P2 (penjaga janji); foto + teks beruntun dibalas dua kali belum.
 
 - **Bull Babe: pendaftar baru sesudah OTP langsung diberi link daftar broker, bukan "Processing" (kasus 3 Des 2026 23.57).**
   Pendaftar yang menekan Kirim teks terkunci "saya mau mendaftar akun Valetax" dibalas "Akun Valetax Kakak masih

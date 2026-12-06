@@ -4825,6 +4825,80 @@ class Database {
     return result.rows[0] || null;
   }
 
+  // ── Perilaku AI: cari dulu, kabar tunggu, penjaga janji (migrasi 118) ─────
+
+  /** Setelan perilaku AI per company. Semua mati bawaan; tanpa DB juga mati. */
+  async getAiBehavior(companyId) {
+    const off = { searchFirst: false, webGeneral: false, promiseGuard: false, waitUpdates: null, humanSilenceMinutes: null };
+    if (!this.enabled || !companyId) return off;
+    const result = await this.pool.query(`
+      SELECT ai_search_first AS "searchFirst", ai_web_general AS "webGeneral", ai_promise_guard AS "promiseGuard",
+             customer_wait_updates AS "waitUpdates", human_silence_minutes AS "humanSilenceMinutes"
+      FROM companies WHERE id = $1
+    `, [companyId]);
+    const row = result.rows[0];
+    if (!row) return off;
+    return {
+      searchFirst: row.searchFirst === true,
+      webGeneral: row.webGeneral === true,
+      promiseGuard: row.promiseGuard === true,
+      waitUpdates: Array.isArray(row.waitUpdates) && row.waitUpdates.length ? row.waitUpdates.map(Number) : null,
+      humanSilenceMinutes: row.humanSilenceMinutes == null ? null : Number(row.humanSilenceMinutes),
+    };
+  }
+
+  /** Hanya kunci yang ada di `patch` yang diubah. */
+  async setAiBehavior(companyId, patch = {}) {
+    if (!this.enabled) return this.getAiBehavior(companyId);
+    const columns = {
+      searchFirst: 'ai_search_first', webGeneral: 'ai_web_general', promiseGuard: 'ai_promise_guard',
+      waitUpdates: 'customer_wait_updates', humanSilenceMinutes: 'human_silence_minutes',
+    };
+    const sets = [];
+    const values = [companyId];
+    for (const [key, column] of Object.entries(columns)) {
+      if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
+      let value = patch[key];
+      if (key === 'waitUpdates') value = Array.isArray(value) && value.length ? value.map(Number) : null;
+      else if (key === 'humanSilenceMinutes') value = value == null ? null : Number(value);
+      else value = value === true;
+      values.push(value);
+      sets.push(`${column} = $${values.length}${key === 'waitUpdates' ? '::smallint[]' : ''}`);
+    }
+    if (sets.length) await this.pool.query(`UPDATE companies SET ${sets.join(', ')} WHERE id = $1`, values);
+    return this.getAiBehavior(companyId);
+  }
+
+  async recordAiBehaviorEvent({ chatId = null, kind, customerText = '', replyText = '', detail = {} }, companyId) {
+    if (!this.enabled || !companyId) return null;
+    const result = await this.pool.query(`
+      INSERT INTO ai_behavior_events (company_id, chat_id, kind, customer_text, reply_text, detail)
+      VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING id
+    `, [companyId, chatId, kind, String(customerText).slice(0, 1000), String(replyText).slice(0, 2000), JSON.stringify(detail || {})]);
+    return result.rows[0] || null;
+  }
+
+  async aiBehaviorStats(companyId, { days = 30 } = {}) {
+    const zero = { aiReplies: 0, deflect: 0, searchFound: 0, searchEmpty: 0, waitUpdates: 0, humanSilence: 0 };
+    if (!this.enabled) return zero;
+    const span = Math.min(Math.max(Math.floor(Number(days)) || 30, 1), 90);
+    const [events, replies] = await Promise.all([
+      this.pool.query(`
+        SELECT kind, COUNT(*)::int AS n FROM ai_behavior_events
+        WHERE company_id = $1 AND created_at > NOW() - make_interval(days => $2::int) GROUP BY kind
+      `, [companyId, span]),
+      this.pool.query(`
+        SELECT COUNT(*)::int AS n FROM outbound_replies
+        WHERE company_id = $1 AND author = 'ai' AND created_at > NOW() - make_interval(days => $2::int)
+      `, [companyId, span]),
+    ]);
+    const by = Object.fromEntries(events.rows.map((r) => [r.kind, r.n]));
+    return {
+      aiReplies: replies.rows[0]?.n || 0, deflect: by.deflect || 0, searchFound: by.search_found || 0,
+      searchEmpty: by.search_empty || 0, waitUpdates: by.wait_update || 0, humanSilence: by.human_silence || 0,
+    };
+  }
+
   /** Skor keyakinan tahap shadow (confidence-score.js): dicatat, tidak dipakai memutuskan. */
   async recordConfidenceScore({ chatId = null, score, band, signals = [], topic = null, guardUnsure = false, customerText = '', replyText = '' }, companyId) {
     if (!this.enabled) return null;

@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const { Pool } = require('pg');
 const { normalizeStageToggles } = require('./follow-up-stage');
 const reminderSchedule = require('./reminder-schedule');
+const waitUpdates = require('./wait-updates');
 
 /**
  * Jenis pesan yang masuk lewat jalur pesan customer tetapi dibuat WhatsApp
@@ -4897,6 +4898,116 @@ class Database {
       aiReplies: replies.rows[0]?.n || 0, deflect: by.deflect || 0, searchFound: by.search_found || 0,
       searchEmpty: by.search_empty || 0, waitUpdates: by.wait_update || 0, humanSilence: by.human_silence || 0,
     };
+  }
+
+  /** Jadwal buka terstruktur semua lokasi company (untuk jam kerja kabar tunggu). */
+  async listOpeningSchedules(companyId) {
+    if (!this.enabled || !companyId) return [];
+    const result = await this.pool.query(
+      'SELECT opening_schedule AS s FROM company_locations WHERE company_id = $1 AND opening_schedule IS NOT NULL', [companyId],
+    );
+    return result.rows.map((row) => row.s);
+  }
+
+  /**
+   * Kabar tunggu ke customer yang jatuh tempo (menit JAM BUKA sejak pertanyaan dibuat,
+   * wait-updates.js). Klaimnya atomik: UPDATE ... WHERE status = 'open' AND customer_updates_sent = lama,
+   * jadi pertanyaan yang baru dijawab atau penyapu ganda tidak mengirim dobel.
+   * `index` = nilai customer_updates_sent sebelum ditambah; `last` = kabar terakhir.
+   */
+  async claimDueCustomerWaitUpdates(nowMs = Date.now()) {
+    if (!this.enabled) return [];
+    const open = await this.pool.query(`
+      SELECT q.id, q.company_id AS "companyId", q.chat_id AS "chatId", q.customer_text AS "customerText",
+             q.created_at AS "createdAt", q.customer_updates_sent AS sent, c.customer_wait_updates AS minutes,
+             COALESCE(c.timezone, 'Asia/Jakarta') AS timezone
+      FROM department_questions q JOIN companies c ON c.id = q.company_id
+      WHERE q.status = 'open' AND c.customer_wait_updates IS NOT NULL
+        AND q.chat_id NOT LIKE '%@g.us' AND COALESCE(q.kind, 'general') = 'general'
+        AND q.customer_updates_sent < COALESCE(array_length(c.customer_wait_updates, 1), 0)
+    `);
+    const windowsByCompany = new Map();
+    const claimed = [];
+    for (const q of open.rows) {
+      if (!windowsByCompany.has(q.companyId)) {
+        const schedules = await this.listOpeningSchedules(q.companyId).catch(() => []);
+        windowsByCompany.set(q.companyId, reminderSchedule.windowsFromSchedules(schedules));
+      }
+      let due = false;
+      try {
+        due = waitUpdates.isDue({
+          createdMs: new Date(q.createdAt).getTime(), sentCount: q.sent, minutes: q.minutes.map(Number),
+          nowMs, zone: q.timezone, windows: windowsByCompany.get(q.companyId),
+        });
+      } catch { due = false; }
+      if (!due) continue;
+      const r = await this.pool.query(`
+        UPDATE department_questions SET customer_updates_sent = customer_updates_sent + 1, last_customer_update_at = NOW()
+        WHERE id = $1 AND status = 'open' AND customer_updates_sent = $2
+        RETURNING id
+      `, [q.id, q.sent]);
+      if (r.rowCount) {
+        claimed.push({
+          id: q.id, companyId: q.companyId, chatId: q.chatId, customerText: q.customerText, createdAt: q.createdAt,
+          index: q.sent, last: q.sent + 1 >= q.minutes.length,
+        });
+      }
+    }
+    return claimed;
+  }
+
+  /**
+   * Chat yang dipegang staf manusia (bukan auto-assign) dan pesan customer terakhirnya belum dibalas
+   * lebih dari `human_silence_minutes`, hanya di jam buka. Satu kabar per pesan customer terakhir
+   * (klaim atomik lewat silence_notice_at). `nowMs` dipakai untuk semua perbandingan waktu.
+   */
+  async claimSilentHumanChats({ nowMs = Date.now() } = {}) {
+    if (!this.enabled) return [];
+    const candidates = await this.pool.query(`
+      SELECT r.company_id AS "companyId", r.chat_id AS "chatId", r.assignee_user_id AS "assigneeUserId",
+             r.silence_notice_at AS "noticeAt", c.human_silence_minutes AS minutes,
+             COALESCE(c.timezone, 'Asia/Jakarta') AS timezone,
+             li.at AS "lastInboundAt", li.body
+      FROM conversation_routing r
+      JOIN companies c ON c.id = r.company_id AND c.status = 'active' AND c.human_silence_minutes IS NOT NULL
+      JOIN LATERAL (
+        SELECT created_at AS at, body FROM inbound_messages i
+        WHERE i.company_id = r.company_id AND i.chat_id = r.chat_id
+          AND i.message_type NOT IN ('e2e_notification', 'protocol', 'notification_template', 'gp2', 'call_log', 'revoked')
+        ORDER BY created_at DESC LIMIT 1
+      ) li ON true
+      WHERE r.handling_mode = 'human' AND r.auto_assigned = false
+        AND r.chat_id NOT LIKE '%@g.us' AND r.chat_id NOT LIKE '%@broadcast'
+        AND li.at > to_timestamp($1 / 1000.0) - INTERVAL '24 hours'
+    `, [nowMs]);
+    const windowsByCompany = new Map();
+    const out = [];
+    for (const row of candidates.rows) {
+      const lastMs = new Date(row.lastInboundAt).getTime();
+      if (nowMs - lastMs < Number(row.minutes) * 60_000) continue;
+      if (row.noticeAt && new Date(row.noticeAt).getTime() >= lastMs) continue;
+      if (!windowsByCompany.has(row.companyId)) {
+        const schedules = await this.listOpeningSchedules(row.companyId).catch(() => []);
+        windowsByCompany.set(row.companyId, reminderSchedule.windowsFromSchedules(schedules));
+      }
+      if (!reminderSchedule.inWorkHours(nowMs, row.timezone, windowsByCompany.get(row.companyId))) continue;
+      const replied = await this.pool.query(`
+        SELECT 1 FROM outbound_replies WHERE company_id = $1 AND chat_id = $2 AND created_at >= $3::timestamptz - INTERVAL '1 minute' LIMIT 1
+      `, [row.companyId, row.chatId, row.lastInboundAt]);
+      if (replied.rowCount) continue;
+      const claim = await this.pool.query(`
+        UPDATE conversation_routing SET silence_notice_at = to_timestamp($3 / 1000.0)
+        WHERE company_id = $1 AND chat_id = $2 AND handling_mode = 'human'
+          AND (silence_notice_at IS NULL OR silence_notice_at < $4::timestamptz)
+        RETURNING chat_id
+      `, [row.companyId, row.chatId, nowMs, row.lastInboundAt]);
+      if (!claim.rowCount) continue;
+      out.push({
+        companyId: row.companyId, chatId: row.chatId, assigneeUserId: row.assigneeUserId,
+        lastInboundAt: row.lastInboundAt, body: row.body, timezone: row.timezone,
+      });
+    }
+    return out;
   }
 
   /** Skor keyakinan tahap shadow (confidence-score.js): dicatat, tidak dipakai memutuskan. */

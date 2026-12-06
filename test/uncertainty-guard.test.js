@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const guard = require('../src/uncertainty-guard.js');
+const uncertainty = guard;
 const { styleWarnings, findClaimViolations } = require('../src/reply-style.js');
 
 const FACTS = 'Toko bangunan ESBEJE. MU 480 Rp 313.000 per sak. Pengiriman Lalamove 1 hari kerja untuk Jabodetabek. Gratis ongkir minimal belanja Rp 1.000.000.';
@@ -214,4 +215,59 @@ test('P1: klaim meneruskan tidak dihitung bila pertanyaan departemen masih terbu
   // Company tanpa departemen yang bisa ditanya, atau customer minta manusia: bukan urusan penjaga ini.
   assert.equal(guard.assess({ customerText: 'Baik', finalText: reply }).unsure, false);
   assert.equal(guard.assess({ customerText: 'Baik', finalText: 'Baik kak, terima kasih.' }).unsure, false);
+});
+
+// ── P2: penjaga janji kebijakan + tanya balik customer sekali ───────────────
+
+test('P2 penjaga janji: garansi tanpa sumber ditahan, bersumber lolos, durasi beda ditahan', () => {
+  const base = { customerText: 'garansinya berapa lama?', rawText: '', checkPromises: true };
+  const claim = 'Produk ini bergaransi 1 tahun kak';
+  const a = uncertainty.assess({ ...base, finalText: claim, factSource: 'Semen 40 kg Rp 60.000' });
+  assert.equal(a.unsure, true);
+  assert.equal(a.topic, 'kebijakan');
+  assert.ok(a.reasons.some((r) => r.code === 'policy_claim'));
+  assert.equal(uncertainty.assess({ ...base, finalText: claim, factSource: 'Garansi 1 tahun untuk mesin' }).unsure, false);
+  assert.equal(uncertainty.assess({ ...base, finalText: claim, factSource: 'Garansi 6 bulan' }).unsure, true, 'durasi beda');
+  assert.equal(uncertainty.assess({ ...base, checkPromises: false, finalText: claim, factSource: '' }).unsure, false, 'saklar mati = perilaku lama');
+});
+
+test('P2 penjaga janji: pertanyaan, syarat, dan pengakuan belum tahu bukan klaim', () => {
+  const base = { customerText: 'ada garansi?', checkPromises: true, factSource: 'Semen' };
+  for (const finalText of [
+    'Kalau ada garansi nanti saya kabari ya kak?',
+    'Kalau ada garansi nanti saya kabari ya kak.',
+    'Untuk garansinya saya belum bisa memastikan, Kak.',
+    'Soal garansi saya tanyakan ke tim dulu ya.',
+  ]) assert.equal(uncertainty.assess({ ...base, finalText }).unsure, false, finalText);
+});
+
+test('P2 chooseAction: kebijakan ke Management; tanya balik customer maksimal sekali', () => {
+  assert.deepEqual(
+    uncertainty.chooseAction({ topic: 'kebijakan', departmentNames: ['Management', 'Finance'], canAsk: true }),
+    { action: 'ask_department', department: 'Management' },
+  );
+  const args = { topic: 'harga', missingInfo: true, departmentNames: ['Management'], canAsk: true };
+  assert.equal(uncertainty.chooseAction(args).action, 'ask_customer');
+  assert.deepEqual(uncertainty.chooseAction({ ...args, askedCustomerBefore: true }), { action: 'ask_department', department: 'Management' });
+  assert.equal(uncertainty.chooseAction({ ...args, askedCustomerBefore: true, departmentNames: [] }).action, 'notify_staff');
+  assert.equal(uncertainty.chooseAction({ ...args, askedCustomerBefore: true, proofMissing: true }).action, 'ask_customer', 'bukti transfer belum masuk tetap minta ulang');
+});
+
+test('P2 askedCustomerBefore', () => {
+  const asked = [
+    { role: 'assistant', content: 'Boleh disebutkan nama barang lengkap dengan ukurannya?' },
+    { role: 'user', content: 'yang biasa' },
+  ];
+  assert.equal(uncertainty.askedCustomerBefore({ topic: 'harga', history: asked }), true);
+  assert.equal(uncertainty.askedCustomerBefore({ topic: 'harga', history: [{ role: 'user', content: 'harga semen?' }] }), false);
+  assert.equal(uncertainty.askedCustomerBefore({ topic: 'harga', history: asked.slice(0, 1) }), false, 'belum dijawab customer');
+  assert.equal(uncertainty.askedCustomerBefore({ topic: 'harga', history: [{ role: 'assistant', content: 'Baik kak.' }, { role: 'user', content: 'ok' }] }), false);
+});
+
+test('P2 kalimat kebijakan id/en dan looksEnglish', () => {
+  const assessment = { topic: 'kebijakan', reasons: [] };
+  assert.match(uncertainty.compose({ finalText: '', customerText: 'ada garansi?', assessment, plan: { action: 'ask_department', department: 'Management' } }), /ketentuan ini saya belum bisa memastikan/);
+  assert.match(uncertainty.compose({ finalText: '', customerText: 'do you have a warranty? please', assessment, plan: { action: 'ask_department', department: 'Management' } }), /can't confirm this policy yet/);
+  assert.equal(uncertainty.looksEnglish('how much is the price please'), true);
+  assert.equal(uncertainty.looksEnglish('berapa harganya kak'), false);
 });

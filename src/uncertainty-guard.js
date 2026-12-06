@@ -40,6 +40,7 @@ const TOPIC_LABELS = {
   waktu_kirim: 'Janji waktu kirim',
   diskon: 'Diskon/promo',
   order: 'Pesanan',
+  kebijakan: 'Kebijakan/janji',
 };
 
 const REASON_LABELS = {
@@ -55,6 +56,7 @@ const REASON_LABELS = {
   proof_not_attached: 'Customer bilang sudah melampirkan bukti, tetapi tidak ada berkas di pesannya',
   order_claim: 'Menyatakan pesanan sudah diproses padahal tak ada pesanan yang dibuat',
   empty_promise: 'Berjanji mengecek tanpa bertanya ke siapa pun',
+  policy_claim: 'Menjanjikan garansi/retur/jaminan yang tak ada di pengetahuan',
 };
 
 // ── Topik dari pesan customer ───────────────────────────────────────────────
@@ -92,6 +94,47 @@ const EMPTY_PROMISE = /\b(?:saya|aku|kami)\s+(?:(?:sedang|lagi)\s+)?(?:pastikan|
 
 /** Mengaku meneruskan/menanyakan ke orang dalam ("saya teruskan ke tim", "sudah saya tanyakan ke admin"). */
 const FORWARD_CLAIM = /\b(?:saya|kami|aku)\s+(?:akan\s+)?(?:teruskan|sampaikan|tanyakan|konfirmasikan|eskalasikan)\b[^.!?\n]{0,80}?\b(?:ke|kepada)\s+(?:tim|bagian|atasan|admin|management|manajemen|gudang|finance|kasir|pusat|supervisor|owner)\b|\b(?:sudah|telah)\s+(?:saya|kami)\s+(?:teruskan|sampaikan|tanyakan)\s+(?:ke|kepada)\b/i;
+
+/** Customer menyinggung kebijakan toko (garansi, retur, tukar, refund). */
+const POLICY_TALK = /\b(?:garansi|bergaransi|warranty|retur|return(?:\s+policy)?|refund|tukar(?:\s+barang)?|uang\s+kembali|pengembalian(?:\s+(?:dana|barang))?)\b/i;
+function detectPolicyTopic(text) { return POLICY_TALK.test(String(text || '')); }
+
+/**
+ * Klaim kebijakan di balasan: [jenis, regex klaim, regex yang harus ada di sumber].
+ * Jenis 'pasti' dan 'jamin' hanya sah bila frasa persisnya ada di sumber.
+ */
+const POLICY_CLAIMS = [
+  ['garansi', /\b(?:bergaransi|garansi|warranty)\b/i, /garansi|warranty/i],
+  ['retur', /\b(?:retur|return\s+policy|bisa\s+(?:di)?return|pengembalian\s+barang)\b/i, /retur|return|pengembalian/i],
+  ['tukar', /\b(?:tukar\s+(?:barang|ukuran|warna)|bisa\s+(?:di)?tukar|exchange)\b/i, /tukar|exchange/i],
+  ['refund', /\b(?:refund|uang\s+(?:anda\s+|kakak\s+)?kembali|pengembalian\s+dana|money[- ]back)\b/i, /refund|uang\s+kembali|pengembalian\s+dana|money[- ]back/i],
+  ['jamin', /\b(?:dijamin|menjamin|guarantee[d]?)\b/i, null],
+  ['pasti', /\bpasti\s+(?:sampai|tiba|ready|ada|cocok|awet|tahan|berhasil|aman|puas)\b/i, null],
+];
+const DURATION = /\b(\d+)\s*(hari|minggu|bulan|tahun|day|week|month|year)s?\b/gi;
+const norm = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ');
+const NOT_A_CLAIM = /\b(?:belum|tidak|nggak|gak|ga)\s+(?:bisa|dapat|berani)\s+(?:memastikan|pastikan|menjamin|menjanjikan|jawab)|\bcan(?:'|no)?t\s+(?:confirm|guarantee|promise)|\bnot\s+(?:able\s+to|sure)\b/i;
+const CONDITIONAL_BEFORE = /\b(?:kalau|jika|bila|apabila|if|seandainya|misalnya|setelah|sesudah)\b/i;
+
+/** Kalimat balasan yang menyatakan kebijakan tanpa sumber; null bila aman. */
+function policyClaimIn(sentence, factSource) {
+  if (/\?\s*$/.test(sentence)) return null;
+  // Mengaku belum tahu / meneruskan ke tim bukan klaim kebijakan.
+  if (NOT_A_CLAIM.test(sentence) || EMPTY_PROMISE.test(sentence) || FORWARD_CLAIM.test(sentence)) return null;
+  const source = norm(factSource);
+  for (const [kind, pattern, grounding] of POLICY_CLAIMS) {
+    const m = pattern.exec(sentence);
+    if (!m) continue;
+    if (CONDITIONAL_BEFORE.test(sentence.slice(0, m.index))) continue;
+    const grounded = grounding ? grounding.test(source) : source.includes(norm(m[0]));
+    if (!grounded) return { kind, sentence };
+    // Durasi yang disebut harus ada di sumber ("garansi 1 tahun" vs sumber "garansi 6 bulan").
+    for (const d of sentence.matchAll(DURATION)) {
+      if (!source.includes(`${d[1]} ${d[2].toLowerCase()}`)) return { kind, sentence };
+    }
+  }
+  return null;
+}
 
 // ── Kalimat ─────────────────────────────────────────────────────────────────
 
@@ -178,7 +221,7 @@ function toolFailures(toolOutputs = []) {
  */
 function assess({
   customerText = '', rawText = '', finalText = '', priceSource = '', factSource = '', toolText = '',
-  toolOutputs = [], quantityText = '', departmentAsked = false, openQuestion = false, forwardGuard = false,
+  toolOutputs = [], quantityText = '', departmentAsked = false, openQuestion = false, forwardGuard = false, checkPromises = false,
 } = {}) {
   const reasons = [];
   const add = (code, topic, sentence) => {
@@ -226,6 +269,14 @@ function assess({
       }
       add(code, topic, sentence);
       break;
+    }
+  }
+
+  // 2b. Janji kebijakan (garansi/retur/refund/jaminan) tanpa sumber. Hanya bila saklar company menyala.
+  if (checkPromises) {
+    for (const sentence of splitSentences(reply)) {
+      const claim = policyClaimIn(sentence, factSource);
+      if (claim) { add('policy_claim', 'kebijakan', sentence); break; }
     }
   }
 
@@ -285,7 +336,7 @@ function assess({
   }
 
   // Topik utama: yang paling berisiko dulu; sinyal tanpa topik customer ikut customer.
-  const order = ['transfer', 'ongkir', 'stok', 'waktu_kirim', 'diskon', 'harga', 'order'];
+  const order = ['transfer', 'ongkir', 'stok', 'waktu_kirim', 'diskon', 'kebijakan', 'harga', 'order'];
   const topics = [...new Set(reasons.map((r) => r.topic))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const topic = topics[0] || (reasons.length ? (customerTopics[0] || 'harga') : null);
   return { unsure: reasons.length > 0, topic, topics, missingInfo, reasons };
@@ -299,6 +350,7 @@ const DEPARTMENT_PATTERNS = {
   ongkir: [/logistik|pengiriman|kurir|delivery/i, /management|manajemen|owner|pimpinan/i],
   waktu_kirim: [/logistik|pengiriman|kurir|delivery/i, /management|manajemen|owner|pimpinan/i],
   diskon: [/management|manajemen|owner|pimpinan/i, /sales|penjualan/i],
+  kebijakan: [/management|manajemen|owner|pimpinan/i, /admin|customer\s*service|\bcs\b|sales|penjualan/i],
   default: [/management|manajemen|owner|pimpinan/i, /admin|sales|penjualan/i],
 };
 
@@ -337,11 +389,12 @@ const isClosingOnly = (text) => isAckOnly(text) && CLOSING_WORD.test(String(text
 /** "Yg ini" tanpa teks lain: barangnya tidak ada di pesan, tanya balik ke customer, bukan ke tim. */
 const isDeicticOnly = (text) => DEICTIC_ONLY.test(String(text || '').trim());
 
-function chooseAction({ topic, missingInfo = false, departmentNames = [], canAsk = false, mode = 'on', proofCheck = false, proofGiven = false, proofMissing = false, customerText = '' }) {
+function chooseAction({ topic, missingInfo = false, departmentNames = [], canAsk = false, mode = 'on', proofCheck = false, proofGiven = false, proofMissing = false, customerText = '', askedCustomerBefore = false }) {
   const paymentTalk = topic === 'transfer' || proofGiven || proofMissing;
   if (!paymentTalk && isClosingOnly(customerText)) return { action: 'acknowledge' };
   if (!paymentTalk && isAckOnly(customerText)) return { action: mode === 'handoff' ? 'handoff' : 'notify_staff' };
-  if (missingInfo || (!paymentTalk && isDeicticOnly(customerText))) return { action: 'ask_customer' };
+  // Tangga K8: customer sudah ditanyai balik sekali untuk topik ini, jangan menanyai lagi; naik ke tim.
+  if ((missingInfo || (!paymentTalk && isDeicticOnly(customerText))) && !askedCustomerBefore) return { action: 'ask_customer' };
   // Berkas yang disebut tak pernah masuk: tak ada yang bisa diperiksa Finance, minta kirim ulang.
   if (proofMissing) return { action: 'ask_customer' };
   const department = canAsk ? pickDepartment(topic, departmentNames) : null;
@@ -362,6 +415,7 @@ const INTRO = {
     waktu_kirim: 'Untuk estimasi waktu pengirimannya saya belum bisa memastikan, Kak.',
     diskon: 'Untuk potongan harganya saya belum bisa memastikan, Kak.',
     order: 'Untuk detail pesanannya saya belum bisa memastikan, Kak.',
+    kebijakan: 'Untuk ketentuan ini saya belum bisa memastikan, Kak.',
   },
   en: {
     harga: "I can't confirm the price for this item yet.",
@@ -371,6 +425,7 @@ const INTRO = {
     waktu_kirim: "I can't confirm the delivery time yet.",
     diskon: "I can't confirm the discount yet.",
     order: "I can't confirm the order details yet.",
+    kebijakan: "I can't confirm this policy yet.",
   },
 };
 
@@ -406,6 +461,24 @@ const ACK_REPLY = {
 
 const looksEnglish = (text) => /\b(?:the|how much|price|stock|shipping|do you|can i|please|hello)\b/i.test(text)
   && !/\b(?:mau|ingin|boleh|bisa|tolong|berapa|harga|kak|ada|tidak)\b/i.test(text);
+
+/**
+ * Apakah AI sudah bertanya balik ke customer untuk `topic` dan customer sudah menjawab?
+ * Salah satu dari 3 pesan AI terakhir berakhir tanda tanya, topiknya sama, dan sesudahnya ada pesan customer.
+ */
+function askedCustomerBefore({ topic, history = [] } = {}) {
+  const turns = Array.isArray(history) ? history : [];
+  const assistantIdx = turns.map((t, i) => (t?.role === 'assistant' ? i : -1)).filter((i) => i >= 0).slice(-3);
+  for (const idx of assistantIdx) {
+    const content = String(turns[idx]?.content ?? turns[idx]?.text ?? '').trim();
+    if (!/\?[\s"')\]🙏😊]*$/u.test(content)) continue;
+    const question = splitSentences(content).filter((x) => /\?\s*$/.test(x)).pop() || content;
+    const sameTopic = topicOfSentence(question) === topic || detectTopics(question).includes(topic);
+    if (!sameTopic) continue;
+    if (turns.slice(idx + 1).some((t) => t?.role === 'user' || t?.role === 'customer')) return true;
+  }
+  return false;
+}
 
 /** Kalimat menunda yang digantikan oleh tindakan nyata. */
 const DELAY_SENTENCE = /\b(?:pastikan|cek|konfirmasi(?:kan)?|tanyakan)\s+(?:dulu|lagi)\b|\b(?:mohon|harap|silakan)\s+(?:ditunggu|menunggu|tunggu)\b|\bnanti\s+(?:saya|aku|kami)\s+(?:info|kabari|kasih\s+tahu|hubungi)/i;
@@ -464,5 +537,6 @@ function departmentQuestion({ topic, customerText = '', assessment, history = []
 
 module.exports = {
   MODES, TOPIC_LABELS, REASON_LABELS, PROOF_MARKER,
+  looksEnglish, detectPolicyTopic, policyClaimIn, askedCustomerBefore,
   contextLines, isTerse, isAckOnly, isClosingOnly, isDeicticOnly, detectTopics, claimsTransfer, toolFailures, assess, pickDepartment, chooseAction, compose, departmentQuestion,
 };

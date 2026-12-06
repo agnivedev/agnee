@@ -218,6 +218,8 @@ test('kabar tunggu tidak berdampingan dengan pertanyaan balik ke customer (kasus
   const raw = 'Baik kak, saya pastikan dulu ya berapa kebutuhannya. Mohon ditunggu sebentar, begitu sudah jelas langsung saya kabari. Semen Gresik 40KG Rp 61.500 per zak. Kakak mau pakai yang kemasan 40KG atau 50KG?';
   const out = departmentAsk.ensureHolding(raw);
   assert.doesNotMatch(out, /\?/);
-  assert.match(out, /ditunggu sebentar/);
+  // Satu kabar tunggu saja (P1, 4 Des): yang pertama dipertahankan.
+  assert.match(out, /saya pastikan dulu/);
+  assert.doesNotMatch(out, /ditunggu sebentar/);
   assert.match(out, /Rp 61\.500/);
 });

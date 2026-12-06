@@ -16,7 +16,7 @@ const HOLDING_FALLBACK = () =>
 
 // Balasan ke customer HARUS memuat kabar tunggu. Model kadang lupa menulisnya
 // setelah memanggil alat, dan customer yang ditinggal diam adalah kegagalan.
-const WAITING = /\b(tunggu|menunggu|ditunggu|konfirmasi|konfirmasikan|kukonfirmasi|cek(?:kan)?|tanyakan|kabari|kabarin|kasih\s?kabar|hubungi)\b/i;
+const WAITING = /\b(tunggu|menunggu|ditunggu|pastikan|memastikan|dipastikan|konfirmasi|konfirmasikan|kukonfirmasi|cek(?:kan)?|tanyakan|kabari|kabarin|kasih\s?kabar|hubungi)\b/i;
 function mentionsWaiting(text) { return WAITING.test(String(text || '')); }
 
 /**
@@ -31,10 +31,27 @@ function dropQuestionsBesideHolding(text) {
   return kept.length && kept.length !== parts.length && kept.some(mentionsWaiting) ? kept.join('\n') : String(text);
 }
 
+/**
+ * Satu kabar tunggu per balasan. ESBEJE 18 Nov: "saya pastikan dulu ..." lalu "Mohon ditunggu
+ * sebentar, begitu sudah jelas langsung saya kabari" di pesan yang sama. Yang pertama (biasanya
+ * menyebut barangnya) dipertahankan.
+ */
+function keepOneHolding(text) {
+  const parts = sentenceSplit.split(text);
+  let seen = false;
+  const kept = parts.filter((part) => {
+    if (!mentionsWaiting(part)) return true;
+    if (seen) return false;
+    seen = true;
+    return true;
+  });
+  return kept.length === parts.length ? String(text) : kept.join('\n');
+}
+
 /** Pastikan balasan setelah ask_department memuat kabar tunggu; bila tidak, tambahkan. */
 function ensureHolding(text) {
   const clean = String(text || '').trim();
-  if (clean && mentionsWaiting(clean)) return dropQuestionsBesideHolding(clean);
+  if (clean && mentionsWaiting(clean)) return keepOneHolding(dropQuestionsBesideHolding(clean));
   const hold = HOLDING_FALLBACK();
   return clean ? `${clean}\n\n${hold}` : hold;
 }
@@ -457,4 +474,4 @@ function judgeRelay(text, answer = null) {
 module.exports = {
   sameTopic, topicTokens, answerProblem, moneyAmounts, foreignAmounts, historyBlock,
   sameQuestion, unresolvedCustomerNotice, ambiguousDmNotice,
-  classifyGroupReply, nonAnswerNotice, compoundProblem, questionCode, codeInText, buildMentionNotice, guideOps, guideThirdPartiesOps, judgeRelay, leaksInternal, UNSURE_TOKEN, guideThirdParties, toolSpecThirdParty, buildThirdPartyMessage, mentionsWaiting, ensureHolding, buildReminderNotice, REMINDER_MINUTES, guide, toolSpec, buildQuestionNotice, relayPrompt, HOLDING_FALLBACK, QUESTION_MAX };
+  classifyGroupReply, nonAnswerNotice, compoundProblem, questionCode, codeInText, buildMentionNotice, guideOps, guideThirdPartiesOps, judgeRelay, leaksInternal, UNSURE_TOKEN, guideThirdParties, toolSpecThirdParty, buildThirdPartyMessage, mentionsWaiting, ensureHolding, keepOneHolding, buildReminderNotice, REMINDER_MINUTES, guide, toolSpec, buildQuestionNotice, relayPrompt, HOLDING_FALLBACK, QUESTION_MAX };

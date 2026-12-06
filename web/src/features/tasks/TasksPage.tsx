@@ -11,6 +11,7 @@ import { SuggestInput } from '@/components/ui/suggest-input';
 import { Dialog, DialogClose } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { customerLabel } from '@/lib/customer-label';
+import { TaskItemsPanel, type ItemFilter } from './TaskItemsPanel';
 
 type Task = {
   chatId: string;
@@ -28,6 +29,7 @@ type Chat = { id: string; name?: string | null };
 
 const PRIORITIES: Task['priority'][] = ['urgent', 'high', 'normal', 'low'];
 const STATUSES: Task['status'][] = ['open', 'pending', 'closed'];
+const TABS: Array<'chat' | ItemFilter> = ['chat', 'mine', 'ai', 'from_ai', 'department'];
 
 /**
  * Chat yang sedang ditugaskan ke manusia, sebagai satu daftar.
@@ -49,6 +51,7 @@ export function TasksPage() {
   const [includeClosed, setIncludeClosed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
+  const [tab, setTab] = useState<'chat' | ItemFilter>('chat');
 
   const load = useCallback(async () => {
     try {
@@ -66,12 +69,12 @@ export function TasksPage() {
   // membuat daftar ini tidak perlu dimuat ulang dengan tangan.
   useEffect(() => subscribeLiveEvent('routing', () => { void load(); }), [load]);
 
+  // Daftar anggota dibutuhkan semua orang: dialog tugas baru bisa menugaskan ke rekan, bukan hanya supervisor.
   useEffect(() => {
-    if (!isSupervisor) return;
     void api<{ members: Member[] }>('/v1/team/members')
       .then((data) => setMembers((data.members || []).filter((member) => member.status === 'active')))
       .catch(() => setMembers([]));
-  }, [isSupervisor]);
+  }, []);
 
   async function patchTask(chatId: string, patch: Partial<{ status: Task['status']; priority: Task['priority']; assigneeUserId: string }>) {
     setBusy(chatId);
@@ -114,6 +117,26 @@ export function TasksPage() {
           </a>
         </header>
 
+        <nav className="mt-5 flex flex-wrap gap-1.5" aria-label={t('tasks.title')}>
+          {TABS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-current={tab === key ? 'page' : undefined}
+              onClick={() => setTab(key)}
+              className={cn(
+                'cursor-pointer rounded-full border px-3 py-1.5 text-[13px] font-semibold',
+                tab === key ? 'border-green-dark bg-green-dark text-white' : 'border-border bg-white text-[#285248]',
+              )}
+            >
+              {t(`tasks.tab.${key}`)}
+            </button>
+          ))}
+        </nav>
+
+        {tab !== 'chat' ? <TaskItemsPanel key={tab} filter={tab} members={members} /> : null}
+
+        {tab === 'chat' ? (
         <section className="mt-6 md:mt-8 md:rounded-panel md:border md:border-border md:bg-card md:p-5">
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1.5 text-xs text-muted">
@@ -219,6 +242,7 @@ export function TasksPage() {
             <p className="mt-4 mb-0 text-[13px] text-muted">{t('tasks.empty')}</p>
           )}
         </section>
+        ) : null}
       </main>
 
       <AssignDialog

@@ -277,6 +277,8 @@ Tiap fase = satu sesi dan satu worktree dari `origin/main` terbaru, deploy sendi
 
 **Status P2 (6 Des 2026): selesai di cabang `claude/p2-core-fix-233fa0` (migrasi 118), belum push; lihat `docs/P2-CORE-FIX-F0-F1.md`.**
 
+**Status P4 (6 Des 2026): selesai di cabang `claude/p4-tasks-b73d96` (migrasi 119), belum push; lihat `docs/P4-TASKS-2026-12-06.md` (4 keputusan menunggu Hanny, default konservatif terpasang).**
+
 Urutan yang disarankan: **P1 → P2 → P4**, dengan P3 dan P5 paralel di sesi lain, lalu P6 → P7 → P8, dan P9–P11 menyusul.
 
 ## 9. Dampak ke yang sedang berjalan (wajib)

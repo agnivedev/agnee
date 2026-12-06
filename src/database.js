@@ -4826,6 +4826,266 @@ class Database {
     return result.rows[0] || null;
   }
 
+  // ── Tasks dua arah (migrasi 119) ──────────────────────────────────────────
+
+  /** Saklar task per company; semua mati bawaan, tanpa DB juga mati. */
+  async getTaskSettings(companyId) {
+    const off = { aiTaskCreate: false, aiTaskRun: false, aiTaskDailyLimit: null };
+    if (!this.enabled || !companyId) return off;
+    const result = await this.pool.query(`
+      SELECT ai_task_create AS "aiTaskCreate", ai_task_run AS "aiTaskRun", ai_task_daily_limit AS "aiTaskDailyLimit"
+      FROM companies WHERE id = $1
+    `, [companyId]);
+    const row = result.rows[0];
+    if (!row) return off;
+    return {
+      aiTaskCreate: row.aiTaskCreate === true,
+      aiTaskRun: row.aiTaskRun === true,
+      aiTaskDailyLimit: row.aiTaskDailyLimit == null ? null : Number(row.aiTaskDailyLimit),
+    };
+  }
+
+  async setTaskSettings(companyId, patch = {}) {
+    if (!this.enabled) return this.getTaskSettings(companyId);
+    const columns = { aiTaskCreate: 'ai_task_create', aiTaskRun: 'ai_task_run', aiTaskDailyLimit: 'ai_task_daily_limit' };
+    const sets = [];
+    const values = [companyId];
+    for (const [key, column] of Object.entries(columns)) {
+      if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
+      values.push(key === 'aiTaskDailyLimit' ? (patch[key] == null ? null : Number(patch[key])) : patch[key] === true);
+      sets.push(`${column} = $${values.length}`);
+    }
+    if (sets.length) await this.pool.query(`UPDATE companies SET ${sets.join(', ')} WHERE id = $1`, values);
+    return this.getTaskSettings(companyId);
+  }
+
+  static get TASK_COLUMNS() {
+    return `t.id, t.title, t.body, t.assignee_kind AS "assigneeKind", t.assignee_id AS "assigneeId", t.chat_id AS "chatId",
+      t.priority, t.due_at AS "dueAt", t.status, t.created_by_kind AS "createdByKind", t.created_by_user_id AS "createdByUserId",
+      t.result, t.exec_status AS "execStatus", t.exec_attempts AS "execAttempts", t.created_at AS "createdAt", t.updated_at AS "updatedAt",
+      CASE t.assignee_kind
+        WHEN 'user' THEN (SELECT COALESCE(u.display_name, u.email) FROM users u WHERE u.id = t.assignee_id)
+        WHEN 'department' THEN (SELECT d.name FROM departments d WHERE d.id = t.assignee_id)
+      END AS "assigneeName",
+      (SELECT COALESCE(u.display_name, u.email) FROM users u WHERE u.id = t.created_by_user_id) AS "createdByName"`;
+  }
+
+  /** Pemegang harus anggota aktif company ini / departemen company ini; selain itu 400. */
+  async createTask({ title, body = '', assigneeKind, assigneeId = null, chatId = null, priority = 'normal', dueAt = null, createdByKind, createdByUserId = null }, companyId) {
+    if (!this.enabled) return null;
+    if (assigneeKind === 'user') {
+      const ok = await this.pool.query(
+        "SELECT 1 FROM company_members WHERE company_id = $1 AND user_id = $2 AND status = 'active'", [companyId, assigneeId]);
+      if (!ok.rowCount) { const e = new Error('Pilih anggota tim yang aktif.'); e.statusCode = 400; throw e; }
+    } else if (assigneeKind === 'department') {
+      const ok = await this.pool.query('SELECT 1 FROM departments WHERE company_id = $1 AND id = $2', [companyId, assigneeId]);
+      if (!ok.rowCount) { const e = new Error('Departemen tidak ditemukan.'); e.statusCode = 400; throw e; }
+    }
+    const inserted = await this.pool.query(`
+      INSERT INTO tasks (company_id, title, body, assignee_kind, assignee_id, chat_id, priority, due_at,
+                         created_by_kind, created_by_user_id, exec_status)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      RETURNING id
+    `, [companyId, title, body, assigneeKind, assigneeKind === 'ai' ? null : assigneeId, chatId, priority, dueAt,
+      createdByKind, createdByKind === 'user' ? createdByUserId : null, assigneeKind === 'ai' ? 'queued' : null]);
+    return this.getTask(inserted.rows[0].id, companyId);
+  }
+
+  async getTask(id, companyId) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(
+      `SELECT ${Database.TASK_COLUMNS} FROM tasks t WHERE t.id = $1 AND t.company_id = $2`, [id, companyId]);
+    return result.rows[0] || null;
+  }
+
+  /** Semua task company (penyaringan hak lihat dilakukan pemanggil). */
+  async listTasks(companyId, { includeClosed = false, limit = 300 } = {}) {
+    if (!this.enabled) return [];
+    const result = await this.pool.query(`
+      SELECT ${Database.TASK_COLUMNS} FROM tasks t
+      WHERE t.company_id = $1 AND ($2::boolean OR t.status = 'open')
+      ORDER BY (t.status = 'open') DESC, t.due_at NULLS LAST, t.created_at DESC LIMIT $3
+    `, [companyId, includeClosed, Math.min(Math.max(Number(limit) || 300, 1), 500)]);
+    return result.rows;
+  }
+
+  async listOpenTasksForChat(companyId, chatId) {
+    if (!this.enabled || !chatId) return [];
+    const result = await this.pool.query(
+      `SELECT ${Database.TASK_COLUMNS} FROM tasks t WHERE t.company_id = $1 AND t.chat_id = $2 AND t.status = 'open'`,
+      [companyId, chatId]);
+    return result.rows;
+  }
+
+  async userDepartmentIds(companyId, userId) {
+    if (!this.enabled || !userId) return [];
+    const result = await this.pool.query(
+      'SELECT department_id AS id FROM department_members WHERE company_id = $1 AND user_id = $2', [companyId, userId]);
+    return result.rows.map((row) => row.id);
+  }
+
+  /**
+   * Perubahan satu task. `patch` memuat kunci yang boleh diubah; selesai/batal mencatat siapa dan kapan.
+   * Pemegang baru divalidasi seperti saat membuat. Mengembalikan baris baru atau null.
+   */
+  async updateTask(id, companyId, patch = {}, { actorKind = 'user', actorUserId = null } = {}) {
+    if (!this.enabled) return null;
+    const current = await this.getTask(id, companyId);
+    if (!current) return null;
+    const sets = ['updated_at = NOW()'];
+    const values = [id, companyId];
+    const add = (column, value) => { values.push(value); sets.push(`${column} = $${values.length}`); };
+    for (const [key, column] of [['title', 'title'], ['body', 'body'], ['priority', 'priority'], ['dueAt', 'due_at'], ['result', 'result']]) {
+      if (Object.prototype.hasOwnProperty.call(patch, key)) add(column, patch[key]);
+    }
+    if (patch.assigneeKind) {
+      if (patch.assigneeKind === 'user') {
+        const ok = await this.pool.query("SELECT 1 FROM company_members WHERE company_id = $1 AND user_id = $2 AND status = 'active'", [companyId, patch.assigneeId]);
+        if (!ok.rowCount) { const e = new Error('Pilih anggota tim yang aktif.'); e.statusCode = 400; throw e; }
+      } else if (patch.assigneeKind === 'department') {
+        const ok = await this.pool.query('SELECT 1 FROM departments WHERE company_id = $1 AND id = $2', [companyId, patch.assigneeId]);
+        if (!ok.rowCount) { const e = new Error('Departemen tidak ditemukan.'); e.statusCode = 400; throw e; }
+      }
+      add('assignee_kind', patch.assigneeKind);
+      add('assignee_id', patch.assigneeKind === 'ai' ? null : patch.assigneeId);
+      add('exec_status', patch.assigneeKind === 'ai' ? 'queued' : null);
+      sets.push('exec_attempts = 0', 'overdue_notified_at = NULL');
+    }
+    if (patch.status && patch.status !== current.status) {
+      add('status', patch.status);
+      if (patch.status === 'open') {
+        sets.push('completed_at = NULL', 'completed_by_kind = NULL', 'completed_by_user_id = NULL');
+        if (current.assigneeKind === 'ai' && !patch.assigneeKind) sets.push("exec_status = 'queued'", 'exec_attempts = 0');
+      } else {
+        add('completed_by_kind', actorKind);
+        add('completed_by_user_id', actorKind === 'user' ? actorUserId : null);
+        sets.push('completed_at = NOW()');
+      }
+    }
+    const result = await this.pool.query(`UPDATE tasks SET ${sets.join(', ')} WHERE id = $1 AND company_id = $2 RETURNING id`, values);
+    return result.rowCount ? this.getTask(id, companyId) : null;
+  }
+
+  /** Penerima notifikasi task: pemegang user, atau semua anggota aktif departemen. */
+  async taskRecipients(companyId, task) {
+    if (!this.enabled || !task) return [];
+    if (task.assigneeKind === 'user') {
+      const r = await this.pool.query(
+        "SELECT user_id AS id FROM company_members WHERE company_id = $1 AND user_id = $2 AND status = 'active'", [companyId, task.assigneeId]);
+      return r.rows.map((row) => row.id);
+    }
+    if (task.assigneeKind === 'department') {
+      const r = await this.pool.query(`
+        SELECT dm.user_id AS id FROM department_members dm
+        JOIN company_members m ON m.company_id = dm.company_id AND m.user_id = dm.user_id AND m.status = 'active'
+        WHERE dm.company_id = $1 AND dm.department_id = $2
+      `, [companyId, task.assigneeId]);
+      return r.rows.map((row) => row.id);
+    }
+    return [];
+  }
+
+  /** Lonceng task ke beberapa pengguna (kind 'task'); aktor 'ai' atau 'human'. Tidak memberi tahu diri sendiri. */
+  async notifyTaskUsers({ userIds = [], chatId = null, body, actorUserId = null, actorKind = 'human' }, companyId) {
+    if (!this.enabled || !userIds.length) return [];
+    const result = await this.pool.query(`
+      INSERT INTO notifications (company_id, user_id, kind, chat_id, actor_user_id, actor_kind, body)
+      SELECT $1, m.user_id, 'task', $2, $3, $4, $5
+      FROM company_members m
+      WHERE m.company_id = $1 AND m.status = 'active' AND m.user_id = ANY($6::uuid[])
+        AND ($3::uuid IS NULL OR m.user_id <> $3::uuid)
+      RETURNING user_id AS "userId"
+    `, [companyId, chatId, actorUserId, actorKind, String(body || '').slice(0, 500), userIds]);
+    return result.rows.map((row) => row.userId);
+  }
+
+  /** Supervisor aktif (owner/admin/supervisor) untuk lonceng eskalasi. */
+  async supervisorUserIds(companyId) {
+    if (!this.enabled) return [];
+    const r = await this.pool.query(
+      "SELECT user_id AS id FROM company_members WHERE company_id = $1 AND status = 'active' AND role IN ('owner', 'admin', 'supervisor')", [companyId]);
+    return r.rows.map((row) => row.id);
+  }
+
+  /**
+   * Klaim task AI yang jatuh tempo untuk dieksekusi. Hanya company dengan `ai_task_run` menyala; paling banyak
+   * sisa batas harian (eksekusi 'sent'/'running' sejak tengah malam zona company). Klaim atomik per task:
+   * WHERE exec_status = 'queued'. Mengembalikan baris task + companyId + timezone.
+   */
+  async claimDueAiTasks({ nowMs = Date.now(), perCompany = 5 } = {}) {
+    if (!this.enabled) return [];
+    const due = await this.pool.query(`
+      SELECT t.id, t.company_id AS "companyId", t.chat_id AS "chatId", c.ai_task_daily_limit AS "limit",
+             COALESCE(c.timezone, 'Asia/Jakarta') AS timezone
+      FROM tasks t
+      JOIN companies c ON c.id = t.company_id AND c.status = 'active' AND c.ai_task_run = true
+      WHERE t.assignee_kind = 'ai' AND t.status = 'open' AND t.exec_status = 'queued'
+        AND COALESCE(t.due_at, t.created_at) <= to_timestamp($1 / 1000.0)
+      ORDER BY COALESCE(t.due_at, t.created_at) LIMIT 200
+    `, [nowMs]);
+    const left = new Map();
+    const out = [];
+    for (const row of due.rows) {
+      if (!left.has(row.companyId)) {
+        const used = await this.pool.query(`
+          SELECT COUNT(*)::int AS n FROM tasks
+          WHERE company_id = $1 AND assignee_kind = 'ai' AND exec_status IN ('sent', 'running')
+            AND exec_started_at >= (date_trunc('day', to_timestamp($2 / 1000.0) AT TIME ZONE $3) AT TIME ZONE $3)
+        `, [row.companyId, nowMs, row.timezone]);
+        const cap = Number.isInteger(row.limit) && row.limit >= 1 ? Math.min(row.limit, 100) : 10;
+        left.set(row.companyId, { remaining: Math.max(cap - used.rows[0].n, 0), batch: perCompany });
+      }
+      const slot = left.get(row.companyId);
+      if (slot.remaining <= 0 || slot.batch <= 0) continue;
+      const claim = await this.pool.query(`
+        UPDATE tasks SET exec_status = 'running', exec_attempts = exec_attempts + 1, exec_started_at = NOW(), updated_at = NOW()
+        WHERE id = $1 AND exec_status = 'queued' AND status = 'open' AND assignee_kind = 'ai'
+        RETURNING id
+      `, [row.id]);
+      if (!claim.rowCount) continue;
+      slot.remaining -= 1;
+      slot.batch -= 1;
+      const task = await this.getTask(row.id, row.companyId);
+      out.push({ ...task, companyId: row.companyId, timezone: row.timezone });
+    }
+    return out;
+  }
+
+  /**
+   * Hasil satu eksekusi AI. sent -> task selesai oleh AI; needs_human/failed -> tetap open dengan alasan;
+   * queued -> dicoba lagi pada `retryAt`.
+   */
+  async finishAiTask(id, companyId, { execStatus, result = '', retryAt = null }) {
+    if (!this.enabled) return null;
+    const text = String(result || '').slice(0, 2000);
+    const done = execStatus === 'sent';
+    await this.pool.query(`
+      UPDATE tasks SET exec_status = $3, result = $4, updated_at = NOW(),
+        due_at = COALESCE($5::timestamptz, due_at),
+        status = CASE WHEN $6::boolean THEN 'done' ELSE status END,
+        completed_at = CASE WHEN $6::boolean THEN NOW() ELSE completed_at END,
+        completed_by_kind = CASE WHEN $6::boolean THEN 'ai' ELSE completed_by_kind END
+      WHERE id = $1 AND company_id = $2 AND assignee_kind = 'ai' AND status = 'open'
+    `, [id, companyId, execStatus, text, retryAt, done]);
+    return this.getTask(id, companyId);
+  }
+
+  /** Task manusia yang lewat tenggat dan belum dilonceng: ditandai sekali (klaim atomik). */
+  async claimOverdueTasks({ nowMs = Date.now(), limit = 100 } = {}) {
+    if (!this.enabled) return [];
+    const result = await this.pool.query(`
+      UPDATE tasks SET overdue_notified_at = NOW()
+      WHERE id IN (
+        SELECT t.id FROM tasks t JOIN companies c ON c.id = t.company_id AND c.status = 'active'
+        WHERE t.status = 'open' AND t.assignee_kind IN ('user', 'department') AND t.due_at IS NOT NULL
+          AND t.due_at < to_timestamp($1 / 1000.0) AND t.overdue_notified_at IS NULL
+        ORDER BY t.due_at LIMIT $2
+      )
+      RETURNING id, company_id AS "companyId", title, chat_id AS "chatId", assignee_kind AS "assigneeKind", assignee_id AS "assigneeId"
+    `, [nowMs, limit]);
+    return result.rows;
+  }
+
   // ── Perilaku AI: cari dulu, kabar tunggu, penjaga janji (migrasi 118) ─────
 
   /** Setelan perilaku AI per company. Semua mati bawaan; tanpa DB juga mati. */

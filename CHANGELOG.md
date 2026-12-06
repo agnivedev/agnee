@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+- **P4 Tasks dua arah AI–manusia (migrasi 119, SEMUA saklar mati bawaan per company).** Tabel `tasks` (task bebas, pemegang
+  user/departemen/AI, chat opsional, tenggat, hasil, status eksekusi AI). AI → manusia: alat `buat_tugas` (departemen,
+  tenggat dari SLA jam kerja, lonceng ke anggota, tak kembar, maks 3 terbuka per chat; saklar `ai_task_create`).
+  Manusia → AI: supervisor membuat task untuk AI di layar Tasks; penyapu 60 dtk mengeksekusi lewat konteks balasan yang
+  sama dengan follow-up (saklar `ai_task_run`, batas harian bawaan 10) dan menulis hasil di task; tidak dikirim bila chat
+  dipegang staf, customer STOP, nomor belum pernah menulis (pagar chat duluan SELALU berlaku), kuota/AI mati, atau model
+  ragu (`[DIAM]`); galat: 3 percobaan lalu `failed`. Pertanyaan departemen tampil sebagai task virtual baca-saja
+  (`kind='department_question'`, tanpa memindah data). API `GET/POST /v1/tasks/items`, `PATCH /v1/tasks/items/:id`,
+  `GET/PUT /v1/tasks/settings` (supervisor saja untuk saklar; isolasi antar company; audit). Layar Tasks: tab Chat
+  (lama), Untuk saya, Untuk AI, Dari AI, Per departemen. Simulator mencatat tugas yang AKAN dibuat (`tasks` di respons).
+  Tasks chat lama tidak berubah. Penjaga ketidakyakinan tidak lagi menimpa balasan setelah `buat_tugas`. Status:
+  `docs/P4-TASKS-2026-12-06.md`.
+
 - **P2 core fix F0–F1: AI mencari dulu sebelum melempar ke tim, mengabari customer saat tim/staf lambat, dan menahan
   janji kebijakan tanpa sumber (migrasi 118, SEMUA saklar mati bawaan per company).**
   F0 (selalu jalan, hanya mencatat): balasan yang melempar ke tim ("saya tanyakan ke tim dulu") dicatat di

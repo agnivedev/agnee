@@ -107,6 +107,7 @@ const deflection = require('./deflection-guard.js');
 const answerSearch = require('./answer-search.js');
 const waitUpdates = require('./wait-updates.js');
 const humanSilence = require('./human-silence.js');
+const tasksLib = require('./tasks.js');
 const serperSearch = require('./serper-search.js');
 const reminderSchedule = require('./reminder-schedule.js');
 const confidenceScore = require('./confidence-score.js');
@@ -1946,6 +1947,151 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
   }
 
+  // ── Tasks dua arah (P4) ───────────────────────────────────────────────────
+
+  /** Bel + SSE untuk task: penerima = pemegang (user atau semua anggota departemen). */
+  async function notifyTaskAssignees(companyId, task, body, { actorUserId = null, actorKind = 'human' } = {}) {
+    const recipients = await database.taskRecipients(companyId, task).catch(() => []);
+    const notified = await database.notifyTaskUsers({ userIds: recipients, chatId: task.chatId || null, body, actorUserId, actorKind }, companyId).catch(() => []);
+    notifyUsers(companyId, notified);
+    broadcastEvent(companyId, 'task', { id: task.id });
+    return notified;
+  }
+
+  /**
+   * Alat buat_tugas: AI memberi kerjaan ke departemen. Satu tugas per kebutuhan: judul kembar atau topik sama di chat
+   * yang sama tidak dibuat dua kali, dan paling banyak MAX_OPEN_AI_CREATED_PER_CHAT tugas AI terbuka per chat.
+   * `dryRun` (simulator) hanya mencatat.
+   */
+  async function createTaskFromAi({ companyId, chatId, departments, args = {}, dryRun = null }) {
+    const dept = departments.find((d) => d.name === args.department);
+    const title = tasksLib.clean(args.title, tasksLib.TITLE_MAX);
+    if (!dept || !title) return { error: 'Departemen atau judul tugas tidak valid.' };
+    const body = String(args.detail || '').trim().slice(0, tasksLib.BODY_MAX);
+    const priority = tasksLib.PRIORITIES.includes(args.priority) ? args.priority : 'normal';
+    if (dryRun) {
+      // Simulator memanggil model lebih dari sekali per giliran: judul sama tidak dicatat dua kali.
+      if (dryRun.some((t) => t.department === dept.name && departmentAsk.sameQuestion(t.title, title, 0.75))) {
+        return { status: 'already_created', department: dept.name };
+      }
+      dryRun.push({ department: dept.name, title, body, priority });
+      return { status: 'created', department: dept.name };
+    }
+    if (!chatId) return { error: 'Tugas dibuat dari dalam chat customer.' };
+    const open = await database.listOpenTasksForChat(companyId, chatId).catch(() => []);
+    const same = open.find((t) => t.assigneeKind === 'department' && t.assigneeId === dept.id
+      && (departmentAsk.sameQuestion(t.title, title, 0.75) || departmentAsk.sameTopic(t.title, title)));
+    if (same) return { status: 'already_created', department: dept.name };
+    if (open.filter((t) => t.createdByKind === 'ai').length >= tasksLib.MAX_OPEN_AI_CREATED_PER_CHAT) {
+      return { error: 'Sudah ada beberapa tugas terbuka untuk chat ini; tunggu tim menyelesaikannya.' };
+    }
+    const config = await database.getCompanyConfig(companyId).catch(() => null);
+    const task = await database.createTask({
+      title, body, assigneeKind: 'department', assigneeId: dept.id, chatId, priority,
+      dueAt: tasksLib.dueFromPriority(Date.now(), priority, config?.timezone || 'Asia/Jakarta'), createdByKind: 'ai',
+    }, companyId);
+    if (!task) return { error: 'Tugas gagal dibuat.' };
+    const label = await customerLabelFor(companyId, chatId).catch(() => chatId);
+    await notifyTaskAssignees(companyId, task, `Tugas baru dari AI untuk ${dept.name}: ${title} (${label})`, { actorKind: 'ai' });
+    return { status: 'created', department: dept.name };
+  }
+
+  /** Satu eksekusi task AI lewat jalur yang sama dengan follow-up: persona, penjaga, pagar chat duluan. */
+  async function runAiTask(task) {
+    const { companyId, chatId } = task;
+    const finish = async (execStatus, result, retryAt = null) => {
+      const updated = await database.finishAiTask(task.id, companyId, { execStatus, result, retryAt });
+      if (execStatus === 'queued') return updated;
+      const label = chatId ? await customerLabelFor(companyId, chatId).catch(() => chatId) : '';
+      const verdict = execStatus === 'sent' ? 'selesai dikerjakan AI' : 'butuh bantuan staf';
+      const body = `Tugas AI ${verdict}: ${task.title}${label ? ` (${label})` : ''}${execStatus === 'sent' ? '' : ` — ${String(result).slice(0, 200)}`}`;
+      const ids = new Set(execStatus === 'sent' ? [] : await database.supervisorUserIds(companyId).catch(() => []));
+      if (task.createdByUserId) ids.add(task.createdByUserId);
+      const notified = await database.notifyTaskUsers({ userIds: [...ids], chatId, body, actorKind: 'ai' }, companyId).catch(() => []);
+      notifyUsers(companyId, notified);
+      broadcastEvent(companyId, 'task', { id: task.id });
+      return updated;
+    };
+    try {
+      if (!chatId || String(chatId).endsWith('@g.us')) return await finish('needs_human', 'Tugas tidak menunjuk chat customer.');
+      const routing = await getRouting(chatId, companyId).catch(() => null);
+      if (routing?.mode === 'human') return await finish('needs_human', 'Chat sedang dipegang staf, AI tidak mengirim.');
+      if (isOptedOut(await database.listBroadcastOptOuts(companyId).catch(() => []), chatId)) {
+        return await finish('needs_human', 'Customer meminta berhenti menerima pesan.');
+      }
+      // Pagar chat duluan berlaku SELALU untuk tugas AI, tak bergantung saklar company: AI tidak memulai chat.
+      if ((await database.countInboundMessages(companyId, chatId)) === 0) {
+        return await finish('needs_human', 'Nomor ini belum pernah menulis ke kita; pesan pertama harus dari staf.');
+      }
+      const companyAi = await getCompanyAi(companyId);
+      if (!companyAi.enabled) return await finish('needs_human', 'AI company ini sedang dimatikan.');
+      const notReady = await outboundNotReadyError(companyId, chatId);
+      if (notReady) throw notReady;
+      const usage = await database.incrementAiMessageCount(companyId).catch(() => ({ exceeded: false }));
+      if (usage.exceeded) return await finish('needs_human', 'Kuota pesan AI bulan ini habis.');
+      let history = [];
+      if (canCall('listRecentChatTexts')) {
+        const rows = await database.listRecentChatTexts(companyId, chatId, 10).catch(() => []);
+        history = rows.map((r) => ({ role: r.fromMe ? 'assistant' : 'user', content: r.body }));
+      }
+      const prompt = tasksLib.executionPrompt({ task, history });
+      const ctx = await buildReplyContext({ companyId, text: prompt, chatId });
+      const result = await llmService.generateReply(prompt, {
+        systemPrompt: ctx.systemPrompt, leadState: ctx.leadState, companyId, purpose: 'ai_task', modelChain: companyAi.modelChain,
+      });
+      const raw = result?.text ? staffContext.stripStaffLabel(result.text) : '';
+      if (!raw || isSilentReply(raw)) return await finish('needs_human', 'AI tidak yakin bisa menjalankan tugas ini dengan data yang ada.');
+      const finalized = await finalizeForCustomer({ companyId, chatId, text: raw, history, departmentNames: ctx.departmentNames || [] });
+      if (!finalized.text) return await finish('needs_human', 'Balasan AI hanya berisi catatan internal; tidak dikirim.');
+      const sent = await sendOutbound(companyId, chatId, finalized.text);
+      await database.recordOutboundReply({ chatId, messageId: sent?.messageId || null, author: 'ai', body: finalized.text }, companyId).catch(() => {});
+      return await finish('sent', finalized.text);
+    } catch (error) {
+      app.log.warn({ err: error, companyId, taskId: task.id }, 'Eksekusi tugas AI gagal');
+      if (task.execAttempts < tasksLib.MAX_ATTEMPTS) {
+        return finish('queued', `Percobaan ${task.execAttempts} gagal: ${String(error.message).slice(0, 150)}`, new Date(Date.now() + tasksLib.RETRY_MS));
+      }
+      return finish('failed', `Gagal ${task.execAttempts} kali: ${String(error.message).slice(0, 150)}`);
+    }
+  }
+
+  /** Penyapu task: lonceng tenggat lewat untuk task manusia, lalu eksekusi task AI yang jatuh tempo. */
+  async function sweepTasks({ nowMs = Date.now() } = {}) {
+    let handled = 0;
+    const overdue = await database.claimOverdueTasks({ nowMs }).catch((error) => {
+      app.log.warn({ err: error }, 'Penyapu tenggat task gagal');
+      return [];
+    });
+    for (const row of overdue) {
+      try {
+        const supervisors = await database.supervisorUserIds(row.companyId).catch(() => []);
+        const assignees = await database.taskRecipients(row.companyId, row).catch(() => []);
+        const notified = await database.notifyTaskUsers({
+          userIds: [...new Set([...assignees, ...supervisors])], chatId: row.chatId,
+          body: `Tugas lewat tenggat: ${row.title}`, actorKind: 'system',
+        }, row.companyId).catch(() => []);
+        notifyUsers(row.companyId, notified);
+        handled += 1;
+      } catch (error) {
+        app.log.warn({ err: error, taskId: row.id }, 'Lonceng tenggat task gagal');
+      }
+    }
+    const due = await database.claimDueAiTasks({ nowMs }).catch((error) => {
+      app.log.warn({ err: error }, 'Penyapu task AI gagal');
+      return [];
+    });
+    for (const task of due) {
+      await runAiTask(task);
+      handled += 1;
+    }
+    return handled;
+  }
+
+  function startTaskSweeper() {
+    const timer = setInterval(() => { sweepTasks().catch(() => {}); }, 60_000);
+    timer.unref?.();
+  }
+
   async function askDepartment({ companyId, chatId, customerText, departments, args, askerLabel = null, meta = {} }) {
     const dept = departments.find((d) => d.name === args.department);
     const question = String(args.question || '').trim().slice(0, departmentAsk.QUESTION_MAX);
@@ -2735,7 +2881,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     return { section, tools, guides, brokerSignup };
   }
 
-  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, mediaOutbox = false, funnelInbound = null, funnelTranscript = null }) {
+  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, simulatedTasks = null, mediaOutbox = false, funnelInbound = null, funnelTranscript = null }) {
     const mode = agentModes.normalizeMode(agentMode);
     const ops = mode === 'internal_ops';
     const kb = await getKnowledgeBase(companyId);
@@ -3048,6 +3194,27 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
           },
         }));
         departmentGuide = [ops ? departmentAsk.guideOps(departments) : departmentAsk.guide(departments), departmentGuide].filter(Boolean).join('\n\n');
+      }
+    }
+    // Alat buat_tugas (P4): AI memberi kerjaan ke departemen. Mati bawaan per company (ai_task_create);
+    // simulator hanya mencatat (simulatedTasks), tidak membuat task atau membangunkan staf.
+    if (!ops && !ks && dbLive && ((allowDepartments && chatId) || simulatedTasks) && canCall('getTaskSettings') && canCall('listDepartments')) {
+      const taskCfg = await database.getTaskSettings(companyId).catch(() => null);
+      if (taskCfg?.aiTaskCreate) {
+        const taskDepartments = (await database.listDepartments(companyId).catch(() => []))
+          .filter((d) => d.members?.length > 0 || d.whatsappGroupId);
+        if (taskDepartments.length) {
+          departmentTools.push(tasksLib.toolSpec({
+            departments: taskDepartments,
+            run: async (args = {}) => {
+              const out = await createTaskFromAi({ companyId, chatId, departments: taskDepartments, args, dryRun: simulatedTasks });
+              // Sama seperti ask_department: ada orang yang diberi kerjaan, jadi "kami teruskan ke tim" bukan janji kosong.
+              if (out.status === 'created' || out.status === 'already_created') departmentAsked.push(out.department);
+              return out;
+            },
+          }));
+          departmentGuide = [departmentGuide, tasksLib.guide(taskDepartments)].filter(Boolean).join('\n\n');
+        }
       }
     }
     // Batasan yang ditulis manusia saat mengembalikan chat ke AI. Instruksi
@@ -8701,9 +8868,10 @@ Aturan:
     // Same context the live WhatsApp path uses, so results match production.
     // Pertanyaan ke departemen yang AKAN dikirim di chat asli (hanya dicatat, tidak dikirim).
     const simulatedQuestions = [];
+    const simulatedTasks = [];
     const ctx = await buildReplyContext({
       companyId, text: customerRead, chatId: request.body.chatId || null, productId: request.body.productId || null,
-      agentMode: request.body.agentMode || 'standard', simulatedQuestions, funnelInbound: 'dry', funnelTranscript: transcript,
+      agentMode: request.body.agentMode || 'standard', simulatedQuestions, simulatedTasks, funnelInbound: 'dry', funnelTranscript: transcript,
     });
     // role 'staff' = pesan manusia dari tim di tengah percakapan (diketik di
     // Agnee atau HP); diberi penanda yang sama dengan chat sungguhan.
@@ -8837,6 +9005,8 @@ Aturan:
       // Hasil "cari dulu" (null bila saklar mati atau tidak terpicu): { found, sources, regenerated }.
       search: searchEvent,
       departmentQuestions: simulatedQuestions,
+      // Tugas yang AKAN dibuat alat buat_tugas di chat asli (hanya dicatat; kosong bila saklar mati).
+      tasks: simulatedTasks,
       escalation: escalationEvent,
       usage: aiUsage,
       product: ctx.product ? { id: ctx.product.id, name: ctx.product.name } : null,
@@ -11583,6 +11753,193 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     return applyTaskChange({
       session: request.agneeSession, chatId: request.params.chatId, patch: request.body,
     }, reply);
+  });
+
+  // ── Tasks dua arah (P4): task bebas AI <-> manusia ────────────────────────
+  //
+  // Tabel `tasks` (migrasi 119) terpisah dari tugas chat di atas. Pertanyaan departemen tampil sebagai
+  // task virtual (kind 'department_question'); datanya tetap di department_questions dan dijawab lewat
+  // jalur departemen yang ada, bukan lewat PATCH di sini.
+
+  async function taskActor(session) {
+    return {
+      userId: session.userId,
+      supervisor: isSupervisor(session),
+      departmentIds: new Set(await database.userDepartmentIds(session.companyId, session.userId).catch(() => [])),
+    };
+  }
+
+  app.get('/v1/tasks/settings', async (request) => {
+    const settings = (canCall('getTaskSettings') ? await database.getTaskSettings(request.agneeSession.companyId).catch(() => null) : null)
+      || { aiTaskCreate: false, aiTaskRun: false, aiTaskDailyLimit: null };
+    return { ...settings, dailyLimitEffective: tasksLib.dailyLimit(settings.aiTaskDailyLimit) };
+  });
+
+  app.put('/v1/tasks/settings', {
+    schema: { body: { type: 'object', additionalProperties: false, minProperties: 1, properties: {
+      aiTaskCreate: { type: 'boolean' },
+      aiTaskRun: { type: 'boolean' },
+      // Tanpa null: pengonversi tipe Fastify mengubah 0 menjadi null (= bawaan) secara diam-diam.
+      aiTaskDailyLimit: { type: 'integer' },
+    } } },
+  }, async (request, reply) => {
+    if (!isSupervisor(request.agneeSession)) return reply.code(403).send({ error: 'Hanya supervisor yang dapat mengubah pengaturan ini.' });
+    if (!requireCoachDb(reply)) return;
+    const problem = tasksLib.validateSettings(request.body);
+    if (problem) return reply.code(400).send({ error: problem });
+    const companyId = request.agneeSession.companyId;
+    const settings = await database.setTaskSettings(companyId, request.body);
+    await catatAudit(request, 'task_settings.changed', { entityType: 'company', entityId: companyId, metadata: { changed: Object.keys(request.body) } });
+    return { ...settings, dailyLimitEffective: tasksLib.dailyLimit(settings.aiTaskDailyLimit) };
+  });
+
+  app.get('/v1/tasks/items', {
+    schema: { querystring: { type: 'object', properties: {
+      filter: { type: 'string', enum: ['all', 'mine', 'ai', 'from_ai', 'department'], default: 'all' },
+      departmentId: { type: 'string', maxLength: 64 },
+      includeClosed: { type: 'boolean', default: false },
+    } } },
+  }, async (request, reply) => {
+    if (!database.status().connected) return reply.code(503).send({ error: 'Penyimpanan belum tersedia.' });
+    const session = request.agneeSession;
+    const companyId = session.companyId;
+    const { filter, departmentId = null, includeClosed } = request.query;
+    const actor = await taskActor(session);
+    const nowMs = Date.now();
+    const rows = await database.listTasks(companyId, { includeClosed }).catch(() => []);
+    const items = rows.filter((row) => tasksLib.canSee(row, actor)).map((row) => tasksLib.view(row, { nowMs }));
+    // Pertanyaan departemen: supervisor melihat semua departemen, anggota hanya departemennya sendiri.
+    const statuses = includeClosed ? ['open', 'answered'] : ['open'];
+    for (const status of statuses) {
+      const questions = await database.listDepartmentQuestions(companyId, { userId: actor.supervisor ? null : session.userId, status, limit: 200 }).catch(() => []);
+      for (const q of questions) if (q.departmentId) items.push(tasksLib.departmentQuestionAsTask(q));
+    }
+    const tasks = items
+      .filter((task) => tasksLib.matchesFilter(task, filter, { actor, departmentId }))
+      .sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1)
+        || Number(b.overdue) - Number(a.overdue)
+        || (a.dueAt ? new Date(a.dueAt).getTime() : Infinity) - (b.dueAt ? new Date(b.dueAt).getTime() : Infinity)
+        || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const departments = (await database.listDepartments(companyId).catch(() => []))
+      .filter((d) => actor.supervisor || actor.departmentIds.has(d.id)).map((d) => ({ id: d.id, name: d.name }));
+    return { tasks, departments };
+  });
+
+  app.post('/v1/tasks/items', {
+    schema: { body: { type: 'object', additionalProperties: false, required: ['title', 'assigneeKind'], properties: {
+      title: { type: 'string', maxLength: 300 },
+      body: { type: 'string', maxLength: 5000 },
+      assigneeKind: { type: 'string', enum: tasksLib.ASSIGNEE_KINDS },
+      assigneeId: { type: 'string', maxLength: 64 },
+      chatId: { type: 'string', maxLength: 128 },
+      dueAt: { type: 'string', maxLength: 40 },
+      priority: { type: 'string', enum: tasksLib.PRIORITIES },
+    } } },
+  }, async (request, reply) => {
+    if (!database.status().connected) return reply.code(503).send({ error: 'Penyimpanan belum tersedia.' });
+    const session = request.agneeSession;
+    const companyId = session.companyId;
+    const config = await database.getCompanyConfig(companyId).catch(() => null);
+    const checked = tasksLib.validateCreate(request.body, { supervisor: isSupervisor(session), timeZone: config?.timezone || 'Asia/Jakarta' });
+    if (checked.error) return reply.code(request.body.assigneeKind === 'ai' && !isSupervisor(session) ? 403 : 400).send({ error: checked.error });
+    let task;
+    try {
+      task = await database.createTask({ ...checked.value, createdByKind: 'user', createdByUserId: session.userId }, companyId);
+    } catch (error) {
+      if (error.statusCode === 400) return reply.code(400).send({ error: error.message });
+      throw error;
+    }
+    if (task.assigneeKind !== 'ai') {
+      await notifyTaskAssignees(companyId, task, `Tugas baru: ${task.title}`, { actorUserId: session.userId });
+    } else {
+      broadcastEvent(companyId, 'task', { id: task.id });
+    }
+    await catatAudit(request, 'task.created', { entityType: 'task', entityId: task.id, metadata: { assigneeKind: task.assigneeKind } });
+    const settings = await database.getTaskSettings(companyId).catch(() => null);
+    return reply.code(201).send({
+      task: tasksLib.view(task),
+      // Tugas AI tersimpan walau saklar mati; ia baru dijalankan setelah supervisor menyalakan eksekusi.
+      ...(task.assigneeKind === 'ai' && !settings?.aiTaskRun ? { warning: 'Eksekusi tugas oleh AI belum dinyalakan untuk company ini; tugas menunggu.' } : {}),
+    });
+  });
+
+  app.patch('/v1/tasks/items/:id', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } } },
+      body: { type: 'object', additionalProperties: false, minProperties: 1, properties: {
+        status: { type: 'string', enum: tasksLib.STATUSES },
+        result: { type: 'string', maxLength: tasksLib.RESULT_MAX },
+        title: { type: 'string', maxLength: 300 },
+        body: { type: 'string', maxLength: 5000 },
+        priority: { type: 'string', enum: tasksLib.PRIORITIES },
+        dueAt: { anyOf: [{ type: 'null' }, { type: 'string', maxLength: 40 }] },
+        assigneeKind: { type: 'string', enum: tasksLib.ASSIGNEE_KINDS },
+        assigneeId: { type: 'string', maxLength: 64 },
+      } },
+    },
+  }, async (request, reply) => {
+    if (!database.status().connected) return reply.code(503).send({ error: 'Penyimpanan belum tersedia.' });
+    const session = request.agneeSession;
+    const companyId = session.companyId;
+    const task = await database.getTask(request.params.id, companyId);
+    if (!task) return reply.code(404).send({ error: 'Tugas tidak ditemukan.' });
+    const actor = await taskActor(session);
+    if (!tasksLib.canAct(task, actor)) return reply.code(403).send({ error: 'Ini bukan tugas kamu.' });
+    const body = request.body;
+    const patch = {};
+    const editsContent = ['title', 'body', 'priority', 'dueAt', 'assigneeKind', 'assigneeId'].some((k) => body[k] !== undefined);
+    // Mengubah isi atau memindahkan pemegang: pembuat atau supervisor (pemegang cukup menyelesaikan).
+    if (editsContent && !actor.supervisor && !(task.createdByKind === 'user' && task.createdByUserId === session.userId)) {
+      return reply.code(403).send({ error: 'Hanya pembuat tugas atau supervisor yang dapat mengubah isinya.' });
+    }
+    if (body.title !== undefined) {
+      patch.title = tasksLib.clean(body.title, tasksLib.TITLE_MAX);
+      if (!patch.title) return reply.code(400).send({ error: 'Judul tugas wajib diisi.' });
+    }
+    if (body.body !== undefined) patch.body = body.body.trim().slice(0, tasksLib.BODY_MAX);
+    if (body.priority !== undefined) patch.priority = body.priority;
+    if (body.dueAt !== undefined) {
+      if (body.dueAt === null) patch.dueAt = null;
+      else {
+        const ms = Date.parse(body.dueAt);
+        if (!Number.isFinite(ms)) return reply.code(400).send({ error: 'Tenggat tidak valid.' });
+        patch.dueAt = new Date(ms);
+      }
+    }
+    if (body.assigneeKind !== undefined) {
+      const reassign = tasksLib.validateCreate({
+        title: 'x', assigneeKind: body.assigneeKind, assigneeId: body.assigneeId, chatId: task.chatId,
+      }, { supervisor: actor.supervisor });
+      if (reassign.error) return reply.code(actor.supervisor ? 400 : 403).send({ error: reassign.error });
+      patch.assigneeKind = body.assigneeKind;
+      patch.assigneeId = reassign.value.assigneeId;
+    } else if (body.assigneeId !== undefined) {
+      return reply.code(400).send({ error: 'Sebut juga jenis pemegangnya (assigneeKind).' });
+    }
+    if (body.status !== undefined) patch.status = body.status;
+    if (body.result !== undefined) patch.result = body.result.trim().slice(0, tasksLib.RESULT_MAX);
+    // Menyelesaikan atau membatalkan tugas AI yang berjalan tidak boleh berebut dengan eksekusinya.
+    if (task.assigneeKind === 'ai' && task.execStatus === 'running') return reply.code(409).send({ error: 'AI sedang mengerjakan tugas ini.' });
+    let updated;
+    try {
+      updated = await database.updateTask(task.id, companyId, patch, { actorKind: 'user', actorUserId: session.userId });
+    } catch (error) {
+      if (error.statusCode === 400) return reply.code(400).send({ error: error.message });
+      throw error;
+    }
+    if (!updated) return reply.code(404).send({ error: 'Tugas tidak ditemukan.' });
+    if (patch.assigneeKind && updated.assigneeKind !== 'ai') {
+      await notifyTaskAssignees(companyId, updated, `Tugas dipindahkan ke kamu: ${updated.title}`, { actorUserId: session.userId });
+    }
+    if (patch.status === 'done' && task.status !== 'done' && task.createdByUserId && task.createdByUserId !== session.userId) {
+      const notified = await database.notifyTaskUsers({
+        userIds: [task.createdByUserId], chatId: task.chatId, body: `Tugas selesai: ${task.title}`, actorUserId: session.userId,
+      }, companyId).catch(() => []);
+      notifyUsers(companyId, notified);
+    }
+    broadcastEvent(companyId, 'task', { id: updated.id });
+    await catatAudit(request, 'task.updated', { entityType: 'task', entityId: updated.id, metadata: { changed: Object.keys(body) } });
+    return { task: tasksLib.view(updated) };
   });
 
   // ── Audit: tindakan yang akibatnya di luar Agnee ──────────────────────────
@@ -16755,6 +17112,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   app.decorate('sweepDepartmentQuestionsForTest', sweepDepartmentQuestions);
   app.decorate('sweepCustomerWaitUpdatesForTest', sweepCustomerWaitUpdates);
   app.decorate('sweepHumanSilenceForTest', sweepHumanSilence);
+  app.decorate('sweepTasksForTest', sweepTasks);
   app.decorate('applyAnswerCorrection', applyAnswerCorrection);
   app.decorate('handleOwnMessage', handleOwnMessage);
   app.decorate('sweepAutoAssigned', sweepAutoAssigned);
@@ -17240,6 +17598,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     if (canCall('claimDueDepartmentReminders')) startDepartmentQuestionSweeper();
     if (canCall('claimDueCustomerWaitUpdates')) startCustomerWaitSweeper();
     if (canCall('claimSilentHumanChats')) startHumanSilenceSweeper();
+    if (canCall('claimDueAiTasks')) startTaskSweeper();
     if (canCall('listActiveSupervisorReports')) startSupervisorReportSweeper();
     if (database.enabled && database.connected) startHubFollowUpSweeper();
     if (canCall('listDealposCompaniesPendingDetail')) void resumeDealposDetailJobs();

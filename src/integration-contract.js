@@ -39,6 +39,11 @@ const LIMITS = Object.freeze({
 });
 
 const ALLOWED_EXT = new Set(['.json', '.md', '.png']);
+
+// Tanda tangan Ed25519 per vendor: diverifikasi mulai fase vendor-pasang-sendiri (docs bagian 15).
+const SIGNATURE_ALG = 'ed25519';
+const SIGNATURE_KEY_RE = /^[a-z0-9][a-z0-9._-]{2,63}$/;
+const SIGNATURE_VALUE_RE = /^[A-Za-z0-9+/_-]{85,86}={0,2}$/;
 const ID_RE = /^[a-z][a-z0-9-]{2,39}$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 const KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
@@ -231,6 +236,16 @@ function validateManifest(manifest, { trusted = false } = {}) {
   if (!SEMVER_RE.test(manifest.version || '')) errors.push('manifest.version: wajib semver, mis. "1.0.0"');
   if (!CATEGORIES.includes(manifest.category)) errors.push(`manifest.category: salah satu ${CATEGORIES.join('/')}`);
   if (!isObj(manifest.owner) || !isText(manifest.owner.name, 100) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(manifest.owner.email || '')) errors.push('manifest.owner: wajib { name, email }');
+  // Tanda tangan vendor (keputusan Hanny 7 Des): tempatnya disediakan sekarang supaya format paket tidak
+  // berubah saat vendor boleh memasang sendiri. v1 hanya memeriksa bentuknya; keaslian = digest sha256.
+  if (manifest.signature !== undefined) {
+    const sig = manifest.signature;
+    if (!isObj(sig) || sig.alg !== SIGNATURE_ALG || !SIGNATURE_KEY_RE.test(sig.keyId || '') || !SIGNATURE_VALUE_RE.test(sig.value || '')) {
+      errors.push(`manifest.signature: bentuk { alg: "${SIGNATURE_ALG}", keyId, value (base64 64 byte) }`);
+    } else {
+      warnings.push('manifest.signature: belum diverifikasi di kontrak v1 (keaslian paket = digest sha256 yang dicatat saat dipasang)');
+    }
+  }
 
   const binding = manifest.binding?.type || 'declarative';
   if (!BINDINGS.includes(binding)) errors.push('manifest.binding.type: declarative atau native');
@@ -610,5 +625,5 @@ async function loadPackageDir(dir, opts = {}) {
 module.exports = {
   CONTRACT_VERSION, CONTRACT_MAJOR, LIMITS, SCOPES, DATA_TYPES, CATEGORIES,
   ContractError, validateManifest, readZip, loadPackage, parsePackageZip, readPackageDir, loadPackageDir,
-  runFixtures, partialMatch, digestOf, hostPatternProblem, parseJson,
+  runFixtures, partialMatch, digestOf, hostPatternProblem, parseJson, SIGNATURE_ALG,
 };

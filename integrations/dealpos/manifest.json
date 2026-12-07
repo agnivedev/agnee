@@ -4,7 +4,7 @@
   "name": "DealPOS",
   "version": "1.0.0",
   "category": "pos",
-  "owner": { "name": "Tim Agnive (integrasi bawaan)", "email": "dev@agnive.co", "url": "https://www.dealpos.com" },
+  "owner": { "name": "Tim Agnive (integrasi bawaan)", "email": "support@agnive.co", "url": "https://www.dealpos.com" },
   "binding": {
     "type": "native",
     "tools": ["cek_harga", "susun_rincian", "buat_proforma", "buat_invoice"],

@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+- **Kontrak integrasi: keputusan Hanny 7 Des diterapkan.** (1) Pemasangan mencatat `installer_kind` (`agnive`|`vendor`)
+  dan `signature_key_id`; v1 hanya tim Agnive yang memasang, alur vendor-pasang-sendiri per company didokumentasikan
+  sebagai fase berikut tanpa mengubah format paket. (2) Company yang diikutkan di `INTEGRATION_CONTRACT_COMPANIES`
+  langsung `on`; `slug:shadow` hanya untuk debug; `INTEGRATION_CONTRACT=off` jadi saklar darurat. (3) `owner.email`
+  paket DealPOS = support@agnive.co. (4) Saklar per company `allow_playbook_prices` (migrasi 122, bawaan MATI; ESBEJE
+  dinyalakan oleh migrasi): saat kontrak `on` dan saklar mati, playbook/KS/panduan mode tidak lagi dihitung sebagai
+  sumber harga oleh price-guard. (5) `manifest.signature` (Ed25519) opsional, v1 hanya cek bentuk. Tes
+  `test/integration-playbook-prices.test.js`. Belum di-push/deploy.
+
 - **Pasang integrasi: tabel `integration_installs` (migrasi 121) + kartu "Pasang integrasi" di Pengaturan > Integrasi.**
   Paket zip deklaratif dipasang per company: tim Agnive (platform admin) mengunggah dan memeriksa paket (validator +
   fixture, id bawaan ditolak); supervisor mengisi kredensial (dienkripsi pgcrypto, nilai rahasia tidak pernah dikirim

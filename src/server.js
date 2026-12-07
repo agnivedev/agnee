@@ -3281,13 +3281,17 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         nativeActive: { dealpos: catalogHasPos || (!catalogReady && priceItems.length > 0) || orderTools.length > 0 },
       })
       : null;
-    const factSections = [
-      playbookContext
+    // Bagian teks tulisan manusia (playbook, KS, panduan mode) ditandai supaya penjaga harga bisa
+    // mengabaikannya saat kontrak menyala dan saklar "harga boleh dari playbook" mati.
+    const authoredParts = new Set();
+    const authored = (text) => { if (text) authoredParts.add(text); return text; };
+    const factParts = [
+      authored(playbookContext
         ? (ops
           ? `## PENGETAHUAN PERUSAHAAN (referensi fakta untuk menjawab rekan kerja; naskah penjualan di dalamnya BUKAN untuk dipakai di nomor ini)\n${playbookContext}`
           : `## PLAYBOOK PERUSAHAAN INI (SUMBER UTAMA — prioritaskan di atas knowledge umum di atas)\n${playbookContext}`)
-        : '',
-      ksContext ? `${KS_PRECEDENCE}\n\n${ksContext}` : '',
+        : ''),
+      authored(ksContext ? `${KS_PRECEDENCE}\n\n${ksContext}` : ''),
       paymentContext,
       catalogContext,
       priceContext,
@@ -3308,18 +3312,26 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       promoRules.section(promos),
       // Mode agent: blok peran + panduan tambahan company. 'standard' kosong,
       // jadi nomor lama persis seperti sebelum ada mode.
-      modeBlock,
+      authored(modeBlock),
       ops ? agentModes.senderLine(sender) : '',
       contract?.guide || '',
       departmentGuide,
       handoffCard.constraintsBlock(constraintText),
-    ].filter(Boolean).join('\n\n');
+    ];
+    const factSections = factParts.filter(Boolean).join('\n\n');
     // Bentuk percakapannya milik Agnee dan sama untuk semua tenant; isinya
     // milik playbook di atas. Ditaruh paling akhir supaya paling dekat dengan
     // pesan customer — instruksi di ujung prompt lebih konsisten dipatuhi
     // daripada yang terkubur di tengah.
     const rulesText = agentModes.conversationRulesOverride(mode) || conversationRules(companyConfig?.aiIdentity);
     const contextSections = [factSections, rulesText].filter(Boolean).join('\n\n');
+    // Kontrak integrasi aturan 1 (keputusan Hanny 7 Des): saat kontrak `on` untuk company ini dan saklar
+    // "harga boleh dari playbook" mati (bawaan), harga hanya sah dari data integrasi/terstruktur
+    // (DealPOS, katalog, promo, hasil alat). Playbook, KS, panduan mode, dan knowledge pack bukan sumber harga.
+    const strictPrices = contract?.mode === 'on' && companyConfig?.allowPlaybookPrices !== true;
+    const priceSourcePrompt = strictPrices
+      ? [factParts.filter((part) => part && !authoredParts.has(part)).join('\n\n'), rulesText].filter(Boolean).join('\n\n')
+      : null;
 
     const basePrompt = ops ? kb.getInternalOpsPrompt() : kb.getSystemPrompt();
 
@@ -3361,6 +3373,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       toolOutputs,
       // Kontrak integrasi giliran ini (null bila saklar mati): galat dan keluaran alat deklaratif untuk guardContract.
       contract,
+      strictPrices,
+      priceSourcePrompt,
       departmentAsked,
       departmentNames: guardDepartmentNames,
       // Pertanyaan departemen yang masih terbuka untuk chat ini: "saya teruskan ke tim" bukan janji kosong.
@@ -3579,11 +3593,13 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const proof = uncertainty.PROOF_MARKER.test(userMessage) ? userMessage : '';
     // Fakta ongkir terpisah: angka di kalimat ongkir harus dari hasil cek_ongkir,
     // baris ongkir di prompt (promo), atau balasan toko sebelumnya, bukan sembarang angka di prompt.
+    // Kontrak ketat (strictPrices): playbook tidak dihitung sebagai sumber harga.
+    const prompt = ctx.priceSourcePrompt ?? ctx.systemPrompt;
     const shippingFacts = [
-      ...String(ctx.systemPrompt || '').split('\n').filter((line) => /ongkir|ongkos/i.test(line)),
+      ...String(prompt || '').split('\n').filter((line) => /ongkir|ongkos/i.test(line)),
       ...remembered, ...(ctx.toolOutputs || []), ...said,
     ];
-    return [ctx.systemPrompt, proof, ...said, ...remembered, ...(ctx.toolOutputs || []), priceGuard.SHIPPING_MARK, ...shippingFacts].join('\n');
+    return [prompt, proof, ...said, ...remembered, ...(ctx.toolOutputs || []), priceGuard.SHIPPING_MARK, ...shippingFacts].join('\n');
   }
 
   /**
@@ -14277,6 +14293,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       lastCheckedAt: row.lastCheckedAt || null, lastErrorCode: row.lastErrorCode || null, lastErrorAt: row.lastErrorAt || null,
       createdAt: row.createdAt, updatedAt: row.updatedAt,
       digest: String(row.packageSha256 || '').slice(0, 12), hasIcon: Boolean(row.hasIcon),
+      installerKind: row.installerKind || 'agnive',
       // Dipakai AI sekarang = siap pakai DAN saklar kontrak menyala untuk company ini.
       inUse: usable && contractActive,
     };
@@ -14284,7 +14301,8 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
 
   function contractStatusFor(companyId, slug) {
     const cfg = integrationRegistry.readConfig();
-    return { mode: cfg.mode, active: integrationRegistry.enabledFor(cfg, { companyId, slug }) };
+    const mode = integrationRegistry.modeFor(cfg, { companyId, slug });
+    return { mode, active: mode !== 'off' };
   }
 
   async function companySlug(companyId) {
@@ -14338,10 +14356,13 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       integrationId: pkg.manifest.id, version: pkg.manifest.version,
       pkg: { manifest: pkg.manifest, guides: pkg.guides, digest: pkg.digest, checksums: pkg.checksums, fixtures: pkg.fixtures, contractVersion: pkg.contractVersion },
       sha256: pkg.digest, icon: pkg.icon || null, installedBy: session.userId || null,
+      // v1: hanya tim Agnive yang memasang. Jalur 'vendor' (pasang sendiri per company, tanda tangan
+      // wajib diverifikasi) adalah fase berikut; formatnya sudah disiapkan (docs bagian 15).
+      installerKind: 'agnive', signatureKeyId: pkg.manifest.signature?.keyId || null,
     });
     await catatAudit(request, 'integration.installed', {
       entityType: 'integration', entityId: pkg.manifest.id,
-      metadata: { integration: pkg.manifest.id, version: pkg.manifest.version, digest: pkg.digest.slice(0, 12), replaced: Boolean(saved?.replaced) },
+      metadata: { integration: pkg.manifest.id, version: pkg.manifest.version, digest: pkg.digest.slice(0, 12), replaced: Boolean(saved?.replaced), installerKind: 'agnive' },
     });
     const row = await database.getIntegrationInstall(session.companyId, saved.id);
     const contract = contractStatusFor(session.companyId, await companySlug(session.companyId));

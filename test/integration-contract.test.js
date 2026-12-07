@@ -197,3 +197,16 @@ test('ikon harus PNG asli', async () => {
   const res = await contract.loadPackage(files);
   assert.match(res.errors.join('\n'), /harus PNG/);
 });
+
+test('manifest.signature: opsional, bentuknya divalidasi, isinya belum diverifikasi di v1', () => {
+  const crypto = require('node:crypto');
+  const m = demoManifest();
+  assert.equal(contract.validateManifest(m).ok, true, 'tanpa tanda tangan tetap sah');
+  m.signature = { alg: 'ed25519', keyId: 'vendor-uji.2026', value: crypto.randomBytes(64).toString('base64') };
+  const ok = contract.validateManifest(m);
+  assert.equal(ok.ok, true);
+  assert.match(ok.warnings.join('\n'), /belum diverifikasi/);
+  for (const bad of [{ alg: 'rsa', keyId: 'v1x', value: m.signature.value }, { alg: 'ed25519', keyId: 'X', value: m.signature.value }, { alg: 'ed25519', keyId: 'vendor-uji', value: 'pendek' }, 'teks']) {
+    assert.match(contract.validateManifest({ ...m, signature: bad }).errors.join('\n'), /manifest\.signature/);
+  }
+});

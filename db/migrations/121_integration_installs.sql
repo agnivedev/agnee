@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS integration_installs (
   last_error_code TEXT,
   last_error_at TIMESTAMPTZ,
   installed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  -- Siapa yang memasang: 'agnive' (tim Agnive/platform admin, satu-satunya jalur di v1) atau
+  -- 'vendor' (fase berikut: vendor memasang sendiri per company, paket wajib bertanda tangan).
+  installer_kind TEXT NOT NULL DEFAULT 'agnive',
+  -- manifest.signature.keyId saat dipasang (NULL bila paket tanpa tanda tangan); diverifikasi mulai fase vendor.
+  signature_key_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (company_id, integration_id)
@@ -44,6 +49,13 @@ BEGIN
     ALTER TABLE integration_installs
       ADD CONSTRAINT integration_installs_status_check
       CHECK (status IN ('pending', 'connected', 'error'));
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'integration_installs_installer_kind_check'
+  ) THEN
+    ALTER TABLE integration_installs
+      ADD CONSTRAINT integration_installs_installer_kind_check
+      CHECK (installer_kind IN ('agnive', 'vendor'));
   END IF;
 END $$;
 

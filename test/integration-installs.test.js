@@ -164,6 +164,7 @@ test('unggah paket: check=true hanya memeriksa; pasang menyimpan pending + mati,
   assert.equal(install.inUse, false);
   assert.deepEqual(install.hosts, ['api.member-demo.example']);
   assert.deepEqual(install.fields.map((f) => [f.key, f.secret, f.filled]), [['apiKey', true, false]]);
+  assert.equal(install.installerKind, 'agnive', 'v1: hanya tim Agnive yang memasang');
   assert.equal(store.rows[0].package.manifest.id, 'member-demo');
   assert.match(store.rows[0].packageSha256, /^[0-9a-f]{64}$/);
   assert.ok(state.audit.some((a) => a.action === 'integration.installed' && a.entityId === 'member-demo'));
@@ -325,6 +326,7 @@ test('Postgres: pasang, kredensial terenkripsi, pasang ulang, nyala, galat, isol
   const first = await db.installIntegrationPackage(a, { integrationId: 'member-demo', version: '0.1.0', pkg, sha256: loaded.package.digest });
   assert.equal(first.replaced, false);
   let row = await db.getIntegrationInstall(a, first.id);
+  assert.deepEqual([row.installerKind, row.signatureKeyId], ['agnive', null]);
   assert.deepEqual([row.status, row.enabled, row.credentials], ['pending', false, {}]);
   assert.equal(row.package.manifest.id, 'member-demo');
 
@@ -340,10 +342,15 @@ test('Postgres: pasang, kredensial terenkripsi, pasang ulang, nyala, galat, isol
   row = (await db.listIntegrationInstalls(a))[0];
   assert.deepEqual([row.lastErrorCode, row.status, row.enabled], ['timeout', 'connected', true]);
 
-  const again = await db.installIntegrationPackage(a, { integrationId: 'member-demo', version: '0.2.0', pkg, sha256: loaded.package.digest });
+  const again = await db.installIntegrationPackage(a, { integrationId: 'member-demo', version: '0.2.0', pkg, sha256: loaded.package.digest, installerKind: 'vendor', signatureKeyId: 'vendor-uji.2026' });
   assert.deepEqual([again.id, again.replaced], [first.id, true]);
   row = await db.getIntegrationInstall(a, first.id);
   assert.deepEqual([row.version, row.status, row.enabled, row.lastErrorCode, row.credentials.apiKey], ['0.2.0', 'pending', false, null, SECRET]);
+  assert.deepEqual([row.installerKind, row.signatureKeyId], ['vendor', 'vendor-uji.2026'], 'format siap untuk fase vendor-pasang-sendiri');
+  await assert.rejects(
+    db.installIntegrationPackage(b, { integrationId: 'member-demo', version: '0.1.0', pkg, sha256: loaded.package.digest, installerKind: 'pihak-lain' }),
+    /installer_kind/,
+  );
 
   await db.saveIntegrationCredentials(a, first.id, { apiKey: 'salah' }, { ok: false, errorCode: 'auth_failed' });
   row = await db.getIntegrationInstall(a, first.id);

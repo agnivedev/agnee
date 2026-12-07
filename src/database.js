@@ -1559,6 +1559,7 @@ class Database {
              ai_count_reset_at AS "aiCountResetAt", max_users AS "maxUsers",
              max_playbooks AS "maxPlaybooks", max_whatsapp AS "maxWhatsapp", name, slug, timezone,
              rotation_enabled AS "rotationEnabled", outbound_requires_inbound AS "outboundRequiresInbound", ai_identity AS "aiIdentity",
+             allow_playbook_prices AS "allowPlaybookPrices",
              reply_delay_enabled AS "replyDelayEnabled",
              reply_delay_min_seconds AS "replyDelayMinSeconds",
              reply_delay_max_seconds AS "replyDelayMaxSeconds",
@@ -6503,7 +6504,8 @@ class Database {
              CASE WHEN credentials_enc IS NULL THEN NULL ELSE pgp_sym_decrypt(credentials_enc, $2) END AS credentials,
              status, enabled, last_checked_at AS "lastCheckedAt",
              last_error_code AS "lastErrorCode", last_error_at AS "lastErrorAt",
-             installed_by AS "installedBy", created_at AS "createdAt", updated_at AS "updatedAt"
+             installed_by AS "installedBy", installer_kind AS "installerKind", signature_key_id AS "signatureKeyId",
+             created_at AS "createdAt", updated_at AS "updatedAt"
       FROM integration_installs`;
   }
 
@@ -6541,24 +6543,26 @@ class Database {
    * supervisor wajib uji koneksi lagi sebelum AI memakainya. Kredensial lama
    * dipertahankan supaya tidak perlu diketik ulang.
    */
-  async installIntegrationPackage(companyId, { integrationId, version, pkg, sha256, icon = null, installedBy = null }) {
+  async installIntegrationPackage(companyId, { integrationId, version, pkg, sha256, icon = null, installedBy = null, installerKind = 'agnive', signatureKeyId = null }) {
     if (!this.enabled) return null;
     const result = await this.pool.query(`
-      INSERT INTO integration_installs (company_id, integration_id, version, package, package_sha256, icon_png, installed_by)
-      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
+      INSERT INTO integration_installs (company_id, integration_id, version, package, package_sha256, icon_png, installed_by, installer_kind, signature_key_id)
+      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)
       ON CONFLICT (company_id, integration_id) DO UPDATE SET
         version = EXCLUDED.version,
         package = EXCLUDED.package,
         package_sha256 = EXCLUDED.package_sha256,
         icon_png = EXCLUDED.icon_png,
         installed_by = EXCLUDED.installed_by,
+        installer_kind = EXCLUDED.installer_kind,
+        signature_key_id = EXCLUDED.signature_key_id,
         status = 'pending',
         enabled = false,
         last_error_code = NULL,
         last_error_at = NULL,
         updated_at = NOW()
       RETURNING id, (xmax <> 0) AS "replaced"
-    `, [companyId, integrationId, version, JSON.stringify(pkg), sha256, icon, installedBy]);
+    `, [companyId, integrationId, version, JSON.stringify(pkg), sha256, icon, installedBy, installerKind, signatureKeyId]);
     return result.rows[0] || null;
   }
 

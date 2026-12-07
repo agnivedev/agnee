@@ -37,16 +37,44 @@ const DEFAULT_WAITING = {
   en: "Thanks for waiting, I'm double-checking this with our team so the information is accurate. I'll get back to you shortly 🙏",
 };
 
+/**
+ * Saklar kontrak (keputusan Hanny 7 Des: langsung berlaku). `INTEGRATION_CONTRACT_COMPANIES`
+ * memilih company (`id`, `slug`, atau `*`); company yang diikutkan langsung `on`.
+ * `slug:shadow` di daftar itu = mode uji manual untuk debug company tersebut.
+ * `INTEGRATION_CONTRACT` opsional: `off` = saklar darurat untuk semua, `shadow`/`on` = mode
+ * untuk semua company di daftar (entri `:mode` tetap menang).
+ */
 function readConfig(env = process.env) {
-  const raw = String(env.INTEGRATION_CONTRACT || 'off').trim().toLowerCase();
-  const mode = MODES.includes(raw) ? raw : 'off';
-  const companies = String(env.INTEGRATION_CONTRACT_COMPANIES || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return { mode, companies };
+  const raw = String(env.INTEGRATION_CONTRACT || '').trim().toLowerCase();
+  const companies = [];
+  const modes = {};
+  for (const entry of String(env.INTEGRATION_CONTRACT_COMPANIES || '').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const [key, entryMode] = entry.split(':').map((s) => s.trim());
+    if (!key) continue;
+    companies.push(key);
+    if (MODES.includes(String(entryMode || '').toLowerCase())) modes[key] = entryMode.toLowerCase();
+  }
+  const mode = MODES.includes(raw) ? raw : (companies.length ? 'on' : 'off');
+  return { mode, companies, modes };
 }
 
-function enabledFor(cfg, { companyId, slug } = {}) {
-  if (!cfg || cfg.mode === 'off' || !cfg.companies.length) return false;
-  return cfg.companies.includes('*') || cfg.companies.includes(String(companyId)) || (slug && cfg.companies.includes(String(slug)));
+function matchKey(cfg, { companyId, slug } = {}) {
+  if (!cfg || !cfg.companies.length) return null;
+  if (slug && cfg.companies.includes(String(slug))) return String(slug);
+  if (companyId && cfg.companies.includes(String(companyId))) return String(companyId);
+  return cfg.companies.includes('*') ? '*' : null;
+}
+
+/** Mode efektif untuk satu company: 'off' bila tidak diikutkan atau saklar darurat mati. */
+function modeFor(cfg, ids = {}) {
+  if (!cfg || cfg.mode === 'off') return 'off';
+  const key = matchKey(cfg, ids);
+  if (!key) return 'off';
+  return cfg.modes?.[key] || cfg.mode;
+}
+
+function enabledFor(cfg, ids = {}) {
+  return modeFor(cfg, ids) !== 'off';
 }
 
 let builtinCache = null;
@@ -139,7 +167,8 @@ function guideBlock(active) {
  * @param {Function} [p.onError]   dipanggil (integrationId, kode) saat alat galat, untuk dicatat ke pemasangan; galatnya ditelan
  */
 function forCompany({ cfg, companyId, slug = null, installs = [], nativeActive = {}, product = null, chatContext = {}, fetchImpl = fetch, lookup, log = null, onError = null }) {
-  if (!enabledFor(cfg, { companyId, slug })) return null;
+  const mode = modeFor(cfg, { companyId, slug });
+  if (mode === 'off') return null;
   const topicFilter = Array.isArray(product?.integrations) ? new Set(product.integrations) : null;
   const allowed = (id) => !topicFilter || topicFilter.has(id);
 
@@ -151,7 +180,7 @@ function forCompany({ cfg, companyId, slug = null, installs = [], nativeActive =
     .map((install) => ({ install, manifest: install.package.manifest, guides: install.package.guides || {} }));
 
   const contract = {
-    mode: cfg.mode, companyId, native, declarative, outputs: [], errors: [], tools: [],
+    mode, companyId, native, declarative, outputs: [], errors: [], tools: [],
     specs: guard.specsFrom(declarative.map((d) => d.manifest)),
     guide: guideBlock(declarative),
   };
@@ -224,6 +253,6 @@ function departmentQuestion(contract, { customerText = '', verdict }) {
 function resetForTest() { builtinCache = null; tokenCache.clear(); }
 
 module.exports = {
-  readConfig, enabledFor, builtins, forCompany, assess, waitingMessage, pickDepartment, departmentQuestion,
+  readConfig, enabledFor, modeFor, builtins, forCompany, assess, waitingMessage, pickDepartment, departmentQuestion,
   usableInstall, credentialsComplete, guideBlock, resetForTest, DEFAULT_WAITING, BUILTIN_DIR, MODES,
 };

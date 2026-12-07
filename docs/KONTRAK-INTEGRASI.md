@@ -62,6 +62,7 @@ Contoh lengkap: `integrations/dealpos/manifest.json`. Ringkasan field:
 | `name`, `version` | ya | nama tampilan; semver `1.0.0` |
 | `category` | ya | `pos`, `delivery`, `payment`, `membership`, `crm`, `marketplace`, `booking`, `other` |
 | `owner` | ya | `{ name, email, url? }` pemilik paket (dihubungi bila galat berulang) |
+| `signature` | tidak | `{ alg: "ed25519", keyId, value }` tanda tangan vendor (base64, 64 byte). v1 hanya memeriksa bentuknya dan memberi peringatan; keaslian = digest sha256. Diverifikasi mulai fase vendor-pasang-sendiri (bagian 15) |
 | `binding` | tidak | `{ type: "declarative" }` bawaan; `native` hanya paket bawaan repo |
 | `ui` | ya | `label {id,en}`, `description {id,en}`, `icon?` |
 | `scopes` | ya | v1 hanya membaca: `read:price`, `read:stock`, `read:catalog`, `read:shipping`, `read:order_status`, `read:payment_status`, `read:member`, `read:balance`, `read:hours`, `read:location`, `read:other` |
@@ -224,7 +225,7 @@ Hasil yang dibaca AI selalu berbentuk:
 | Lintas tenant | pemasangan dibaca per `companyId`; token di-cache per company+pemasangan; `{{context.phone}}` = nomor chat itu saja |
 | Prompt injection dari vendor | panduan dan deskripsi alat masuk prompt, jadi paket wajib ditinjau tim Agnive sebelum dipasang (lihat Menunggu Hanny); pesan kabar tunggu tanpa link/angka/kontak |
 | Tulis ke sistem vendor | v1 hanya `effect: "read"` dan scope `read:*` |
-| Integritas paket | sha256 per berkas + digest paket dihitung saat validasi dan disimpan bersama pemasangan; tanda tangan digital menunggu keputusan |
+| Integritas paket | sha256 per berkas + digest paket dihitung saat validasi dan disimpan bersama pemasangan; tanda tangan Ed25519 per vendor dibangun bersama fitur vendor-pasang-sendiri (field `signature` sudah disediakan) |
 
 ## 10. Penjaga generik dan jalur galat (runtime)
 
@@ -264,17 +265,21 @@ Berlaku untuk integrasi bawaan baru di `src/` maupun paket vendor.
 
 ## 12. Saklar dan cara menyalakan
 
+Keputusan Hanny 7 Des: **langsung berlaku**. Company yang diikutkan bawaannya `on`; `shadow` hanya opsi manual untuk debug.
+
 | Env | Nilai | Efek |
 |---|---|---|
-| `INTEGRATION_CONTRACT` | `off` (bawaan) | tidak ada yang berubah |
-| | `shadow` | alat deklaratif ditawarkan, blok prompt ikut, penjaga menilai dan mencatat tanpa mengubah balasan |
-| | `on` | penjaga membuang kalimat tanpa sumber; jalur galat aktif |
-| `INTEGRATION_CONTRACT_COMPANIES` | `id,slug,...` atau `*` | company yang ikut; kosong = tidak ada |
+| `INTEGRATION_CONTRACT_COMPANIES` | kosong (bawaan) | kontrak mati untuk semua company, tidak ada yang berubah |
+| | `id,slug,...` atau `*` | company yang ikut, langsung `on`: penjaga membuang kalimat tanpa sumber, jalur galat aktif, harga playbook ditolak bila saklar `allow_playbook_prices` mati (bagian 12b) |
+| | `slug:shadow` | mode uji manual untuk satu company: alat ditawarkan, blok prompt ikut, penjaga menilai dan mencatat tanpa mengubah balasan |
+| `INTEGRATION_CONTRACT` | kosong (bawaan) | mode mengikuti daftar di atas |
+| | `off` | saklar darurat: kontrak mati untuk semua company walau daftar terisi |
+| | `shadow` / `on` | mode untuk semua company di daftar; entri `slug:mode` tetap menang |
 
 Saklar ini terpisah dari saklar per pemasangan (bagian 12a): AI memakai integrasi deklaratif hanya bila keduanya
-menyala. Selama belum ada paket yang dipasang dan dinyalakan, `on`/`shadow` hanya mencatat DealPOS sebagai integrasi
-bawaan aktif dan tidak mengubah apa pun. Urutan nyala yang disarankan: satu company uji di `shadow` → baca jejak topik
-`integrasi` → `on` → company berikutnya. Menyalakan hanya atas perintah Hanny.
+menyala. Urutan nyala: (1) cek saklar harga playbook company itu (bagian 12b; untuk ESBEJE wajib NYALA dulu),
+(2) tambahkan slug company ke `INTEGRATION_CONTRACT_COMPANIES`, (3) baca jejak topik `integrasi` di hari pertama.
+`slug:shadow` dipakai hanya bila perlu menyelidiki tanpa mengubah balasan. Menyalakan hanya atas perintah Hanny.
 
 ## 12a. Pemasangan per company (tabel `integration_installs`, layar Pasang integrasi)
 
@@ -288,6 +293,8 @@ Migrasi `121_integration_installs.sql`. Satu baris = satu paket di satu company 
 | `credentials_enc` | JSON kredensial, `pgp_sym_encrypt` dengan `CREDENTIALS_ENCRYPTION_KEY`; tidak pernah dikirim ke browser |
 | `status` | `pending` (belum diuji) / `connected` (uji koneksi lulus) / `error` (uji gagal, kode di `last_error_code`) |
 | `enabled` | saklar supervisor; hanya bisa dinyalakan saat `connected` |
+| `installed_by`, `installer_kind` | pengguna yang memasang + jenisnya: `agnive` (satu-satunya jalur v1) atau `vendor` (fase berikut) |
+| `signature_key_id` | `manifest.signature.keyId` saat dipasang (NULL bila tanpa tanda tangan); dipakai saat verifikasi tanda tangan berjalan |
 | `last_error_code`, `last_error_at` | galat terakhir: dari uji koneksi, atau dari alat saat dipakai AI (status tidak diubah, satu timeout tidak mematikan integrasi) |
 
 Rute (semua butuh sesi supervisor company itu):
@@ -310,6 +317,23 @@ dihubungi, form kredensial dari `credentials.fields` (field `secret` hanya ditan
 alasan galat dalam bahasa biasa, saklar nyala, lencana "Dipakai AI" (siap pakai dan saklar kontrak menyala), galat
 terakhir, dan Cabut. Platform admin hanya memasang ke company yang sedang ia buka (ganti company lewat pemilih company).
 
+## 12b. Saklar per company "Harga boleh dari playbook" (`companies.allow_playbook_prices`)
+
+Migrasi `122_allow_playbook_prices.sql`, dibaca lewat `getCompanyConfig().allowPlaybookPrices`.
+
+| Kontrak company | Saklar | Sumber harga yang sah bagi penjaga harga (`price-guard`) |
+|---|---|---|
+| mati | apa pun | seperti dulu: seluruh prompt (playbook, Fakta, katalog, daftar harga DealPOS), hasil alat, ingatan chat |
+| `on` | **MATI (bawaan semua company)** | hanya data integrasi/terstruktur: daftar harga DealPOS, katalog, promo, lokasi, hasil alat (`cek_harga`, `cek_ongkir`, paket integrasi), ingatan chat, balasan toko sebelumnya. Teks playbook, KS, panduan mode agent, dan knowledge pack TIDAK dihitung, jadi harga yang hanya ada di sana dibuang dari balasan |
+| `on` | NYALA | perilaku lama price-guard (harga di playbook sah) |
+| `shadow` | apa pun | seperti dulu (shadow tidak mengubah balasan) |
+
+ESBEJE: migrasi 122 menyalakan saklar untuk slug `esbeje` (folder `playbooks/esbeje`) sampai playbook Agnes dibersihkan
+dari harga, lalu dimatikan atas perintah Hanny (`UPDATE companies SET allow_playbook_prices = false WHERE slug = 'esbeje'`).
+**Sebelum menyalakan kontrak untuk ESBEJE, pastikan saklar ini = NYALA** (`SELECT slug, allow_playbook_prices FROM
+companies WHERE slug = 'esbeje'`); bila slug produksi berbeda, migrasi tidak mengubah apa pun dan harga playbook Agnes
+akan ditolak. Belum ada layar untuk saklar ini; diubah lewat SQL atas perintah Hanny. Tes: `test/integration-playbook-prices.test.js`.
+
 ## 13. Integrasi yang ada vs kontrak (audit 7 Des 2026)
 
 | Integrasi | Data | Penjaga kode hari ini | Jalur galat | Rencana |
@@ -325,8 +349,8 @@ terakhir, dan Cabut. Platform admin hanya memasang ke company yang sedang ia buk
 ## 14. Sisa pekerjaan
 
 1. ~~Penyimpanan pemasangan~~ dan ~~layar "Pasang integrasi"~~: selesai 7 Des 2026 (bagian 12a).
-2. **Antrean tinjauan paket**: kalau vendor boleh mengunggah sendiri (bagian 15 butir 1), perlu status `review` dan
-   layar tinjauan di `/superhuman`; sekarang tim Agnive memasang langsung.
+2. **Fase vendor-pasang-sendiri** (bagian 15 butir 1 dan 5): verifikasi Ed25519, registri kunci vendor, undangan
+   per company, antrean tinjauan. Format paket dan tabel sudah siap.
 3. **Centang "Sumber data" per Topik playbook**: kolom `integrations text[]` di produk/topik; registri sudah menyaring
    lewat `product.integrations`.
 4. **Menutup celah**: bungkus `cek_member` (dolar/rebate/WD), jam buka & alamat, NERVA, Hub dengan manifest dan
@@ -336,22 +360,27 @@ terakhir, dan Cabut. Platform admin hanya memasang ke company yang sedang ia buk
 6. **Kesegaran**: cache hasil alat per `freshnessSeconds` dan sinkron berkala untuk vendor yang membatasi laju.
 7. **Kontrak v2**: alat yang menulis (pesanan, kurir) dengan konfirmasi dua langkah dan jejak audit.
 
-## 15. Menunggu Hanny
+## 15. Keputusan Hanny 7 Des
 
-Default yang dipakai sekarang adalah pilihan paling aman; kode tidak perlu diubah bila Hanny setuju.
-
-1. **Siapa boleh memasang paket?** Default (sudah di kode, `POST /v1/integrations/installed`): hanya tim Agnive
-   (platform admin `/superhuman`) yang memasang, setelah meninjau panduan dan deskripsi alat (masuk prompt). Vendor
-   mengirim zip ke tim Agnive. Supervisor company hanya mengisi kredensial, menguji, menyalakan, dan mencabut.
-   Alternatif: vendor atau supervisor unggah sendiri, dengan antrean tinjauan.
-2. **Tanda tangan paket**: default hanya sha256 (digest dicatat saat pasang). Tanda tangan Ed25519 per vendor bila
-   vendor boleh mengunggah sendiri.
-3. **Mode awal saat dinyalakan**: default `shadow` dulu per company.
-4. **Alamat pemilik paket DealPOS**: `owner.email` di `integrations/dealpos/manifest.json` diisi `dev@agnive.co`
-   sebagai tempat sementara; ganti dengan alamat tim yang benar-benar dibaca.
-5. **Playbook berisi harga**: aturan 1 berarti harga di playbook kalah dari integrasi. Untuk DealPOS (native) penjaga
-   lama masih menerima harga playbook; memindahkan DealPOS ke penjaga generik akan menolak harga yang hanya ada di
-   playbook ESBEJE. Perlu keputusan kapan.
+1. **Siapa memasang paket**: SEKARANG hanya tim Agnive (platform admin) lewat `POST /v1/integrations/installed`,
+   setelah meninjau panduan dan deskripsi alat (masuk prompt). Supervisor company mengisi kredensial, menguji,
+   menyalakan, dan mencabut. Format sudah siap untuk pihak ketiga memasang sendiri per company nanti:
+   `integration_installs.installed_by` + `installer_kind` (`agnive`|`vendor`) + `signature_key_id`, dan
+   `manifest.signature` (opsional di v1). **Fase berikut (vendor-pasang-sendiri)**, tanpa mengubah format paket:
+   - Tim Agnive mendaftarkan vendor dan kunci publik Ed25519-nya (`keyId` → kunci); kunci bisa dicabut.
+   - Supervisor company mengundang vendor ke company-nya (izin per company, bukan global).
+   - Vendor mengunggah zip ke company yang mengundangnya; `manifest.signature` WAJIB dan diverifikasi terhadap digest
+     paket (sha256 seluruh berkas dengan `signature` dikeluarkan dari manifest sebelum dihitung).
+   - Baris tersimpan dengan `installer_kind = 'vendor'`, status `pending`; supervisor meninjau (host, data, alat) lalu
+     menguji dan menyalakan seperti sekarang. Validator, runtime, penjaga, dan jalur galat sama persis.
+2. **Mode saat dinyalakan**: langsung berlaku. Company yang diikutkan di `INTEGRATION_CONTRACT_COMPANIES` bawaannya
+   `on`; `slug:shadow` hanya opsi manual untuk debug (bagian 12).
+3. **Pemilik paket DealPOS**: `owner.email` = `support@agnive.co`.
+4. **Harga di playbook**: saklar per company `allow_playbook_prices`, bawaan MATI (ketat: harga hanya dari integrasi
+   saat kontrak `on`). ESBEJE NYALA sampai playbook Agnes bersih dari harga, lalu dimatikan atas perintah Hanny.
+   Menyalakan kontrak untuk ESBEJE harus didahului memastikan saklar ini NYALA (bagian 12b).
+5. **Tanda tangan digital per vendor**: dibangun bersamaan dengan fitur vendor-pasang-sendiri, bukan sekarang. v1
+   cukup digest sha256; `manifest.signature` sudah disediakan, opsional, hanya dicek bentuknya (bagian 4).
 
 ## 16. Versi kontrak
 

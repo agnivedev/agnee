@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+- **Pasang integrasi: tabel `integration_installs` (migrasi 121) + kartu "Pasang integrasi" di Pengaturan > Integrasi.**
+  Paket zip deklaratif dipasang per company: tim Agnive (platform admin) mengunggah dan memeriksa paket (validator +
+  fixture, id bawaan ditolak); supervisor mengisi kredensial (dienkripsi pgcrypto, nilai rahasia tidak pernah dikirim
+  balik), uji koneksi ke vendor, menyalakan, dan mencabut. Pasang ulang = kembali `pending` + mati, kredensial dipertahankan.
+  Galat alat saat dipakai AI dicatat ke `last_error_code` dan tampil ke supervisor tanpa mematikan integrasi. AI tetap
+  hanya memakai integrasi bila saklar `INTEGRATION_CONTRACT` menyala untuk company itu (mati bawaan). Audit baru
+  `integration.installed` / `integration.removed`. Rute `/v1/integrations/installed*`; tes `test/integration-installs.test.js`
+  (rute, alur customer lewat `/v1/coach/simulate`, Postgres). Belum di-push/deploy.
+
 - **Kontrak integrasi v1.0: aturan baku + paket zip untuk integrasi pihak ketiga (fondasi, saklar MATI bawaan).**
   Dokumen `docs/KONTRAK-INTEGRASI.md`: empat aturan wajib (angka/status hanya dari integrasi, alat hanya bila tersambung,
   penjaga kode untuk angka/status tanpa sumber, galat = kabar tunggu + tanya departemen), isi paket zip (`manifest.json`,

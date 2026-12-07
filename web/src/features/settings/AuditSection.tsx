@@ -60,6 +60,8 @@ const AUDIT_ACTIONS = [
   'template.deleted',
   'integration.connected',
   'integration.disconnected',
+  'integration.installed',
+  'integration.removed',
   'contacts.import_started',
   'broadcast.started',
   'broadcast.cancelled',

@@ -104,6 +104,8 @@ const nervaTools = require('./nerva-tools.js');
 const nervaProactive = require('./nerva-proactive.js');
 const uncertainty = require('./uncertainty-guard.js');
 const integrationRegistry = require('./integration-registry.js');
+const integrationContractLib = require('./integration-contract.js');
+const integrationRuntime = require('./integration-runtime.js');
 const deflection = require('./deflection-guard.js');
 const answerSearch = require('./answer-search.js');
 const waitUpdates = require('./wait-updates.js');
@@ -2885,8 +2887,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
   /**
    * Konteks kontrak integrasi untuk satu giliran (integration-registry.js). Null bila saklar
    * INTEGRATION_CONTRACT mati atau company tidak ada di INTEGRATION_CONTRACT_COMPANIES.
-   * Pemasangan paket dibaca lewat database.listIntegrationInstalls bila ada (tabelnya menyusul,
-   * lihat docs/KONTRAK-INTEGRASI.md); kredensial sudah didekripsi di lapisan DB dan tak pernah masuk prompt.
+   * Pemasangan paket dibaca dari tabel integration_installs (migrasi 121, layar Pengaturan >
+   * Integrasi); kredensial sudah didekripsi di lapisan DB dan tak pernah masuk prompt.
    */
   async function chatPhone(companyId, chatId) {
     if (!chatId || String(chatId).endsWith('@g.us')) return '';
@@ -2910,6 +2912,10 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // Nomor HP chat ini saja (@lid lewat peta milik company); simulator tanpa chat = kosong, alat yang butuh menjawab galat.
       chatContext: { phone: await chatPhone(companyId, chatId), timezone: companyConfig?.timezone || 'Asia/Jakarta' },
       fetchImpl: (...args) => fetch(...args), lookup: overrides.integrationLookup, log: app.log,
+      // Galat terakhir tampil di Pengaturan > Integrasi supaya supervisor tahu integrasi bermasalah.
+      onError: dbLive && canCall('recordIntegrationError')
+        ? (integrationId, kode) => database.recordIntegrationError(companyId, integrationId, kode)
+        : null,
     });
   }
 
@@ -14233,6 +14239,208 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     get: 'getDealposConnection', record: 'recordDealposSync',
     setEnabled: 'setDealposEnabled', remove: 'deleteDealposConnection',
     sync: (companyId, conn) => syncDealposFor(companyId, conn),
+  });
+
+  // ── Pasang integrasi (kontrak integrasi v1.0) ───────────────────────────────
+  //
+  // Paket zip deklaratif dipasang per company. Mengunggah paket hanya tim Agnive
+  // (platform admin) setelah review: keputusan "siapa boleh memasang" masih
+  // menunggu Hanny (docs/KONTRAK-INTEGRASI.md bagian 15), jadi dipilih yang
+  // paling aman. Supervisor company mengisi kredensial, menguji, menyalakan,
+  // dan mencabut. Nilai kredensial rahasia tidak pernah dikirim balik ke browser.
+
+  const INSTALL_GATE = 'Hanya supervisor yang dapat mengatur integrasi.';
+  const INSTALL_UPLOAD_GATE = 'Paket integrasi hanya dapat dipasang oleh tim Agnive setelah direview.';
+  const installParams = { type: 'object', required: ['id'], properties: { id: { type: 'string', format: 'uuid' } } };
+  const bilingualText = (v) => (v && typeof v === 'object' ? { id: String(v.id || ''), en: String(v.en || v.id || '') } : null);
+
+  function publicIntegrationInstall(row, contractActive) {
+    const m = row.package?.manifest || {};
+    const fields = (m.credentials?.fields || []).map((f) => {
+      const secret = f.type === 'secret' || f.secret === true;
+      const raw = row.credentials?.[f.key];
+      const filled = raw !== undefined && raw !== null && String(raw).trim() !== '';
+      return {
+        key: f.key, type: f.type, label: bilingualText(f.label), required: f.required !== false,
+        secret, filled, value: secret || !filled ? '' : String(raw),
+      };
+    });
+    const usable = integrationRegistry.usableInstall(row);
+    return {
+      id: row.id, integrationId: row.integrationId, version: row.version,
+      name: m.name || row.integrationId, label: bilingualText(m.ui?.label), description: bilingualText(m.ui?.description),
+      category: m.category || null, vendor: m.owner?.name || null,
+      hosts: m.network?.allowedHosts || [], scopes: m.scopes || [],
+      tools: (m.tools || []).map((t) => ({ name: t.name, effect: t.effect || 'read', description: t.description || '' })),
+      data: (m.data || []).map((d) => ({ key: d.key, type: d.type, currency: d.currency || null, label: bilingualText(d.label) })),
+      fields, status: row.status, enabled: Boolean(row.enabled),
+      lastCheckedAt: row.lastCheckedAt || null, lastErrorCode: row.lastErrorCode || null, lastErrorAt: row.lastErrorAt || null,
+      createdAt: row.createdAt, updatedAt: row.updatedAt,
+      digest: String(row.packageSha256 || '').slice(0, 12), hasIcon: Boolean(row.hasIcon),
+      // Dipakai AI sekarang = siap pakai DAN saklar kontrak menyala untuk company ini.
+      inUse: usable && contractActive,
+    };
+  }
+
+  function contractStatusFor(companyId, slug) {
+    const cfg = integrationRegistry.readConfig();
+    return { mode: cfg.mode, active: integrationRegistry.enabledFor(cfg, { companyId, slug }) };
+  }
+
+  async function companySlug(companyId) {
+    if (!canCall('getCompanyConfig')) return null;
+    return (await database.getCompanyConfig(companyId).catch(() => null))?.slug || null;
+  }
+
+  app.get('/v1/integrations/installed', async (request, reply) => {
+    const session = request.agneeSession;
+    if (!isSupervisor(session)) return reply.code(403).send({ error: INSTALL_GATE });
+    const contract = contractStatusFor(session.companyId, await companySlug(session.companyId));
+    const canInstall = isPlatformAdmin(session);
+    if (!canCall('listIntegrationInstalls')) return { contract, canInstall, installs: [] };
+    const rows = await database.listIntegrationInstalls(session.companyId);
+    return { contract, canInstall, installs: rows.map((row) => publicIntegrationInstall(row, contract.active)) };
+  });
+
+  // Unggah zip sebagai base64 (JSON), sama dengan lampiran Latih AI. check=true hanya memeriksa.
+  app.post('/v1/integrations/installed', {
+    bodyLimit: Math.ceil(integrationContractLib.LIMITS.zipBytes * 1.4) + 4096,
+    schema: {
+      body: {
+        type: 'object', required: ['zipBase64'], additionalProperties: false,
+        properties: {
+          zipBase64: { type: 'string', minLength: 1, maxLength: Math.ceil(integrationContractLib.LIMITS.zipBytes * 1.34) + 8 },
+          check: { type: 'boolean' },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const session = request.agneeSession;
+    if (!isSupervisor(session) || !isPlatformAdmin(session)) return reply.code(403).send({ error: INSTALL_UPLOAD_GATE });
+    if (!canCall('installIntegrationPackage')) return reply.code(503).send({ error: 'Database tidak tersedia.' });
+    const raw = String(request.body.zipBase64).replace(/^data:[^,]*,/, '');
+    if (!/^[A-Za-z0-9+/=\s]+$/.test(raw)) return reply.code(400).send({ error: 'Isi unggahan bukan base64.' });
+    const buffer = Buffer.from(raw, 'base64');
+    const parsed = await integrationContractLib.parsePackageZip(buffer);
+    if (!parsed.ok) return reply.code(422).send({ error: 'Paket ditolak validator.', errors: parsed.errors.slice(0, 50), warnings: parsed.warnings });
+    const pkg = parsed.package;
+    const builtinIds = new Set(integrationRegistry.builtins().map((m) => m.id));
+    if (builtinIds.has(pkg.manifest.id)) {
+      return reply.code(422).send({ error: 'Paket ditolak validator.', errors: [`manifest.id: "${pkg.manifest.id}" dipakai integrasi bawaan Agnee`], warnings: parsed.warnings });
+    }
+    const summary = {
+      integrationId: pkg.manifest.id, name: pkg.manifest.name, version: pkg.manifest.version,
+      digest: pkg.digest.slice(0, 12), hosts: pkg.manifest.network.allowedHosts,
+      tools: pkg.manifest.tools.map((t) => t.name), fixtures: pkg.fixtures,
+    };
+    if (request.body.check) return { ok: true, check: true, package: summary, warnings: parsed.warnings };
+    const saved = await database.installIntegrationPackage(session.companyId, {
+      integrationId: pkg.manifest.id, version: pkg.manifest.version,
+      pkg: { manifest: pkg.manifest, guides: pkg.guides, digest: pkg.digest, checksums: pkg.checksums, fixtures: pkg.fixtures, contractVersion: pkg.contractVersion },
+      sha256: pkg.digest, icon: pkg.icon || null, installedBy: session.userId || null,
+    });
+    await catatAudit(request, 'integration.installed', {
+      entityType: 'integration', entityId: pkg.manifest.id,
+      metadata: { integration: pkg.manifest.id, version: pkg.manifest.version, digest: pkg.digest.slice(0, 12), replaced: Boolean(saved?.replaced) },
+    });
+    const row = await database.getIntegrationInstall(session.companyId, saved.id);
+    const contract = contractStatusFor(session.companyId, await companySlug(session.companyId));
+    return { ok: true, replaced: Boolean(saved?.replaced), install: publicIntegrationInstall(row, contract.active), warnings: parsed.warnings };
+  });
+
+  /**
+   * Simpan kredensial lalu uji koneksi ke vendor. Field yang tidak dikirim tetap;
+   * field rahasia yang dikirim kosong juga tetap (browser tidak pernah tahu nilainya),
+   * field biasa yang dikirim kosong dikosongkan. Body {credentials:{}} = uji ulang.
+   */
+  app.put('/v1/integrations/installed/:id/credentials', {
+    schema: {
+      params: installParams,
+      body: {
+        type: 'object', required: ['credentials'], additionalProperties: false,
+        properties: { credentials: { type: 'object', maxProperties: 20, additionalProperties: { type: 'string', maxLength: 2000 } } },
+      },
+    },
+  }, async (request, reply) => {
+    const session = request.agneeSession;
+    if (!isSupervisor(session)) return reply.code(403).send({ error: INSTALL_GATE });
+    if (!canCall('saveIntegrationCredentials')) return reply.code(503).send({ error: 'Database tidak tersedia.' });
+    const row = await database.getIntegrationInstall(session.companyId, request.params.id);
+    if (!row) return reply.code(404).send({ error: 'Integrasi tidak ditemukan.' });
+    const manifest = row.package?.manifest || {};
+    const fields = manifest.credentials?.fields || [];
+    const known = new Set(fields.map((f) => f.key));
+    const sent = request.body.credentials || {};
+    const unknown = Object.keys(sent).filter((k) => !known.has(k));
+    if (unknown.length) return reply.code(400).send({ error: `Field tidak dikenal: ${unknown.join(', ')}` });
+    const next = {};
+    for (const f of fields) {
+      const secret = f.type === 'secret' || f.secret === true;
+      const old = row.credentials?.[f.key];
+      if (!Object.prototype.hasOwnProperty.call(sent, f.key)) { if (old !== undefined) next[f.key] = old; continue; }
+      const value = String(sent[f.key]).trim();
+      if (value) next[f.key] = value;
+      else if (secret && old !== undefined) next[f.key] = old;
+    }
+    const missing = fields.filter((f) => f.required !== false && !String(next[f.key] ?? '').trim());
+    if (missing.length) {
+      return reply.code(422).send({ error: `Lengkapi dulu: ${missing.map((f) => f.label?.id || f.key).join(', ')}.` });
+    }
+    const test = await integrationRuntime.testConnection(manifest, next, {
+      fetchImpl: (...args) => fetch(...args), lookup: overrides.integrationLookup,
+    });
+    const kode = test.ok ? null : String(test.kode || 'unknown').slice(0, 60);
+    await database.saveIntegrationCredentials(session.companyId, row.id, next, { ok: test.ok, errorCode: kode });
+    if (test.ok) {
+      await catatAudit(request, 'integration.connected', {
+        entityType: 'integration', entityId: row.integrationId, metadata: { integration: row.integrationId, version: row.version },
+      });
+    }
+    const fresh = await database.getIntegrationInstall(session.companyId, row.id);
+    const contract = contractStatusFor(session.companyId, await companySlug(session.companyId));
+    return { ok: test.ok, kode, install: publicIntegrationInstall(fresh, contract.active) };
+  });
+
+  app.put('/v1/integrations/installed/:id/enabled', {
+    schema: {
+      params: installParams,
+      body: { type: 'object', required: ['enabled'], additionalProperties: false, properties: { enabled: { type: 'boolean' } } },
+    },
+  }, async (request, reply) => {
+    const session = request.agneeSession;
+    if (!isSupervisor(session)) return reply.code(403).send({ error: INSTALL_GATE });
+    if (!canCall('setIntegrationInstallEnabled')) return reply.code(503).send({ error: 'Database tidak tersedia.' });
+    const row = await database.getIntegrationInstall(session.companyId, request.params.id);
+    if (!row) return reply.code(404).send({ error: 'Integrasi tidak ditemukan.' });
+    const updated = await database.setIntegrationInstallEnabled(session.companyId, row.id, request.body.enabled);
+    if (!updated) return reply.code(409).send({ error: 'Uji koneksi dulu sampai lulus, baru integrasi bisa dinyalakan.' });
+    await catatAudit(request, request.body.enabled ? 'integration.connected' : 'integration.disconnected', {
+      entityType: 'integration', entityId: row.integrationId, metadata: { integration: row.integrationId, enabled: request.body.enabled },
+    });
+    const fresh = await database.getIntegrationInstall(session.companyId, row.id);
+    const contract = contractStatusFor(session.companyId, await companySlug(session.companyId));
+    return { ok: true, install: publicIntegrationInstall(fresh, contract.active) };
+  });
+
+  app.delete('/v1/integrations/installed/:id', { schema: { params: installParams } }, async (request, reply) => {
+    const session = request.agneeSession;
+    if (!isSupervisor(session)) return reply.code(403).send({ error: INSTALL_GATE });
+    if (!canCall('deleteIntegrationInstall')) return reply.code(503).send({ error: 'Database tidak tersedia.' });
+    const removed = await database.deleteIntegrationInstall(session.companyId, request.params.id);
+    if (!removed) return reply.code(404).send({ error: 'Integrasi tidak ditemukan.' });
+    await catatAudit(request, 'integration.removed', {
+      entityType: 'integration', entityId: removed.integrationId, metadata: { integration: removed.integrationId },
+    });
+    return { ok: true };
+  });
+
+  app.get('/v1/integrations/installed/:id/icon', { schema: { params: installParams } }, async (request, reply) => {
+    const session = request.agneeSession;
+    if (!isSupervisor(session)) return reply.code(403).send({ error: INSTALL_GATE });
+    if (!canCall('getIntegrationIcon')) return reply.code(404).send({ error: 'Tidak ada ikon.' });
+    const icon = await database.getIntegrationIcon(session.companyId, request.params.id);
+    if (!icon) return reply.code(404).send({ error: 'Tidak ada ikon.' });
+    return reply.header('cache-control', 'private, max-age=300').type('image/png').send(icon);
   });
 
   // ── Katalog produk & jasa ───────────────────────────────────────────────────

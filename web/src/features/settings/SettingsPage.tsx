@@ -23,6 +23,7 @@ import { LalamoveSection } from './LalamoveSection';
 import { LocationsSection } from './LocationsSection';
 import { PromoSection } from './PromoSection';
 import { IntegrationsHome } from './IntegrationsHome';
+import { InstalledIntegrationsSection } from './InstalledIntegrationsSection';
 import { INTEGRATIONS, INTEGRATION_KEYS, SECTION_INTEGRATION, integrationTabId, type IntegrationKey, type IntegrationTabId } from './integrations';
 import { LeadWebhookSection } from './LeadWebhookSection';
 import { McpSection } from './McpSection';
@@ -296,7 +297,10 @@ function SettingsPageInner() {
           {activeTab === 'lokasi' && isSupervisor ? <LocationsSection /> : null}
           {activeTab === 'promo' && isSupervisor ? <PromoSection /> : null}
           {activeTab === 'data' && isSupervisor ? (
-            <IntegrationsHome enabled={integrationsOn} error={integrationsError} onToggle={(key, next) => void toggleIntegration(key, next)} />
+            <>
+              <IntegrationsHome enabled={integrationsOn} error={integrationsError} onToggle={(key, next) => void toggleIntegration(key, next)} />
+              <InstalledIntegrationsSection />
+            </>
           ) : null}
           {activeTab === integrationTabId('dealpos') && isSupervisor ? <DealposSection /> : null}
           {activeTab === integrationTabId('lalamove') && isSupervisor ? <LalamoveSection /> : null}

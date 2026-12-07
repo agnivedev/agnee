@@ -6481,6 +6481,134 @@ class Database {
     return { days, ...result.rows[0], byListing: byListing.rows, byKind: byKind.rows };
   }
 
+  // ── Integrasi deklaratif (kontrak integrasi v1.0) ─────────────────────────
+  // Paket zip yang lolos validator disimpan utuh di `package`; kredensial
+  // vendor berupa JSON yang dienkripsi pgcrypto. Hanya server yang membaca
+  // kredensial: rute web menyaring nilai rahasia sebelum dikirim ke browser.
+
+  integrationInstallRow(row) {
+    if (!row) return null;
+    let credentials = {};
+    if (row.credentials) {
+      try { credentials = JSON.parse(row.credentials); } catch { credentials = {}; }
+    }
+    const { credentials: _raw, ...rest } = row;
+    return { ...rest, credentials };
+  }
+
+  integrationInstallSelect() {
+    return `
+      SELECT id, company_id AS "companyId", integration_id AS "integrationId", version,
+             package, package_sha256 AS "packageSha256", (icon_png IS NOT NULL) AS "hasIcon",
+             CASE WHEN credentials_enc IS NULL THEN NULL ELSE pgp_sym_decrypt(credentials_enc, $2) END AS credentials,
+             status, enabled, last_checked_at AS "lastCheckedAt",
+             last_error_code AS "lastErrorCode", last_error_at AS "lastErrorAt",
+             installed_by AS "installedBy", created_at AS "createdAt", updated_at AS "updatedAt"
+      FROM integration_installs`;
+  }
+
+  /** Semua pemasangan company ini, kredensial sudah didekripsi (khusus server). */
+  async listIntegrationInstalls(companyId) {
+    if (!this.enabled) return [];
+    const result = await this.pool.query(
+      `${this.integrationInstallSelect()} WHERE company_id = $1 ORDER BY created_at ASC`,
+      [companyId, this.credentialsEncryptionKey],
+    );
+    return result.rows.map((row) => this.integrationInstallRow(row));
+  }
+
+  async getIntegrationInstall(companyId, id) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(
+      `${this.integrationInstallSelect()} WHERE company_id = $1 AND id = $3`,
+      [companyId, this.credentialsEncryptionKey, id],
+    );
+    return this.integrationInstallRow(result.rows[0]);
+  }
+
+  async getIntegrationIcon(companyId, id) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(
+      'SELECT icon_png AS icon FROM integration_installs WHERE company_id = $1 AND id = $2',
+      [companyId, id],
+    );
+    return result.rows[0]?.icon || null;
+  }
+
+  /**
+   * Pasang atau perbarui paket. Paket baru (atau versi baru) selalu kembali ke
+   * `pending` dan mati: host, alat, atau field kredensial bisa berubah, jadi
+   * supervisor wajib uji koneksi lagi sebelum AI memakainya. Kredensial lama
+   * dipertahankan supaya tidak perlu diketik ulang.
+   */
+  async installIntegrationPackage(companyId, { integrationId, version, pkg, sha256, icon = null, installedBy = null }) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(`
+      INSERT INTO integration_installs (company_id, integration_id, version, package, package_sha256, icon_png, installed_by)
+      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)
+      ON CONFLICT (company_id, integration_id) DO UPDATE SET
+        version = EXCLUDED.version,
+        package = EXCLUDED.package,
+        package_sha256 = EXCLUDED.package_sha256,
+        icon_png = EXCLUDED.icon_png,
+        installed_by = EXCLUDED.installed_by,
+        status = 'pending',
+        enabled = false,
+        last_error_code = NULL,
+        last_error_at = NULL,
+        updated_at = NOW()
+      RETURNING id, (xmax <> 0) AS "replaced"
+    `, [companyId, integrationId, version, JSON.stringify(pkg), sha256, icon, installedBy]);
+    return result.rows[0] || null;
+  }
+
+  /** Simpan kredensial + hasil uji koneksi. Lulus = connected; gagal = error, AI tidak memakainya. */
+  async saveIntegrationCredentials(companyId, id, credentials, { ok, errorCode = null }) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(`
+      UPDATE integration_installs SET
+        credentials_enc = pgp_sym_encrypt($3, $4),
+        status = CASE WHEN $5 THEN 'connected' ELSE 'error' END,
+        enabled = CASE WHEN $5 THEN enabled ELSE false END,
+        last_checked_at = NOW(),
+        last_error_code = CASE WHEN $5 THEN NULL ELSE $6 END,
+        last_error_at = CASE WHEN $5 THEN NULL ELSE NOW() END,
+        updated_at = NOW()
+      WHERE company_id = $1 AND id = $2
+      RETURNING status, enabled
+    `, [companyId, id, JSON.stringify(credentials || {}), this.credentialsEncryptionKey, Boolean(ok), errorCode]);
+    return result.rows[0] || null;
+  }
+
+  /** Menyalakan hanya boleh untuk baris connected; mematikan selalu boleh. */
+  async setIntegrationInstallEnabled(companyId, id, enabled) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(`
+      UPDATE integration_installs SET enabled = $3, updated_at = NOW()
+      WHERE company_id = $1 AND id = $2 AND (NOT $3 OR status = 'connected')
+      RETURNING enabled
+    `, [companyId, id, Boolean(enabled)]);
+    return result.rows[0] || null;
+  }
+
+  /** Galat saat AI memanggil alat: dicatat untuk supervisor, status tidak diubah. */
+  async recordIntegrationError(companyId, integrationId, code) {
+    if (!this.enabled) return;
+    await this.pool.query(`
+      UPDATE integration_installs SET last_error_code = $3, last_error_at = NOW()
+      WHERE company_id = $1 AND integration_id = $2
+    `, [companyId, integrationId, String(code || 'unknown').slice(0, 60)]);
+  }
+
+  async deleteIntegrationInstall(companyId, id) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(
+      'DELETE FROM integration_installs WHERE company_id = $1 AND id = $2 RETURNING integration_id AS "integrationId"',
+      [companyId, id],
+    );
+    return result.rows[0] || null;
+  }
+
   // ── Integrasi DealPOS ─────────────────────────────────────────────────────
   // client_secret dienkripsi pgcrypto, pola yang sama dengan mayar_connections.
 

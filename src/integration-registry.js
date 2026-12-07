@@ -136,8 +136,9 @@ function guideBlock(active) {
  * @param {object} [p.nativeActive] { dealpos: true } untuk integrasi bawaan yang sedang dipakai
  * @param {object} [p.chatContext] { phone, timezone } chat ini, untuk placeholder {{context.*}}
  * @param {object} [p.product]     produk/topik playbook; `integrations: [...]` membatasi integrasi (kelak dari centang "Sumber data")
+ * @param {Function} [p.onError]   dipanggil (integrationId, kode) saat alat galat, untuk dicatat ke pemasangan; galatnya ditelan
  */
-function forCompany({ cfg, companyId, slug = null, installs = [], nativeActive = {}, product = null, chatContext = {}, fetchImpl = fetch, lookup, log = null }) {
+function forCompany({ cfg, companyId, slug = null, installs = [], nativeActive = {}, product = null, chatContext = {}, fetchImpl = fetch, lookup, log = null, onError = null }) {
   if (!enabledFor(cfg, { companyId, slug })) return null;
   const topicFilter = Array.isArray(product?.integrations) ? new Set(product.integrations) : null;
   const allowed = (id) => !topicFilter || topicFilter.has(id);
@@ -171,6 +172,7 @@ function forCompany({ cfg, companyId, slug = null, installs = [], nativeActive =
             contract.errors.push({ integration: manifest.id, name: labelOf(manifest), tool: tool.name, kode: out.kode, at: new Date().toISOString() });
             // Tanpa kredensial, URL, atau isi jawaban vendor: hanya kode pendek.
             log?.warn?.({ companyId, integration: manifest.id, tool: tool.name, kode: out.kode }, 'Integrasi galat; AI diarahkan ke kabar tunggu');
+            if (onError) Promise.resolve().then(() => onError(manifest.id, out.kode)).catch(() => {});
           }
           return out;
         },

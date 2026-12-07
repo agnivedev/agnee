@@ -271,9 +271,44 @@ Berlaku untuk integrasi bawaan baru di `src/` maupun paket vendor.
 | | `on` | penjaga membuang kalimat tanpa sumber; jalur galat aktif |
 | `INTEGRATION_CONTRACT_COMPANIES` | `id,slug,...` atau `*` | company yang ikut; kosong = tidak ada |
 
-Selama tabel pemasangan belum ada (bagian 14), `on`/`shadow` hanya mencatat DealPOS sebagai integrasi bawaan aktif dan
-tidak mengubah apa pun. Urutan nyala yang disarankan: satu company uji di `shadow` → baca jejak topik `integrasi` →
-`on` → company berikutnya. Menyalakan hanya atas perintah Hanny.
+Saklar ini terpisah dari saklar per pemasangan (bagian 12a): AI memakai integrasi deklaratif hanya bila keduanya
+menyala. Selama belum ada paket yang dipasang dan dinyalakan, `on`/`shadow` hanya mencatat DealPOS sebagai integrasi
+bawaan aktif dan tidak mengubah apa pun. Urutan nyala yang disarankan: satu company uji di `shadow` → baca jejak topik
+`integrasi` → `on` → company berikutnya. Menyalakan hanya atas perintah Hanny.
+
+## 12a. Pemasangan per company (tabel `integration_installs`, layar Pasang integrasi)
+
+Migrasi `121_integration_installs.sql`. Satu baris = satu paket di satu company (`UNIQUE (company_id, integration_id)`).
+
+| Kolom | Isi |
+|---|---|
+| `package` jsonb | manifest, panduan `{id,en}`, digest, checksums, jumlah fixture, versi kontrak; AI membaca dari sini, bukan dari disk |
+| `package_sha256` | digest paket saat dipasang (tampil 12 karakter pertama di layar) |
+| `icon_png` | ikon paket bila ada (PNG ≤ 64 KB, sudah dicek validator) |
+| `credentials_enc` | JSON kredensial, `pgp_sym_encrypt` dengan `CREDENTIALS_ENCRYPTION_KEY`; tidak pernah dikirim ke browser |
+| `status` | `pending` (belum diuji) / `connected` (uji koneksi lulus) / `error` (uji gagal, kode di `last_error_code`) |
+| `enabled` | saklar supervisor; hanya bisa dinyalakan saat `connected` |
+| `last_error_code`, `last_error_at` | galat terakhir: dari uji koneksi, atau dari alat saat dipakai AI (status tidak diubah, satu timeout tidak mematikan integrasi) |
+
+Rute (semua butuh sesi supervisor company itu):
+
+| Rute | Siapa | Efek |
+|---|---|---|
+| `GET /v1/integrations/installed` | supervisor | daftar pemasangan tanpa nilai rahasia + status saklar kontrak + `canInstall` |
+| `POST /v1/integrations/installed` `{zipBase64, check?}` | platform admin (tim Agnive) | validasi `parsePackageZip` + fixture; `check:true` hanya memeriksa; pasang ulang = versi baru, kembali `pending` + mati, kredensial lama dipertahankan; id bawaan (`dealpos`) ditolak |
+| `PUT /v1/integrations/installed/:id/credentials` `{credentials}` | supervisor | gabung dengan yang tersimpan (rahasia kosong = tetap), uji koneksi ke vendor, simpan `connected`/`error` |
+| `PUT /v1/integrations/installed/:id/enabled` `{enabled}` | supervisor | nyala hanya bila `connected` (409 bila belum) |
+| `DELETE /v1/integrations/installed/:id` | supervisor | cabut paket + kredensial |
+| `GET /v1/integrations/installed/:id/icon` | supervisor | ikon PNG |
+
+Jejak audit: `integration.installed`, `integration.connected` (uji lulus / dinyalakan), `integration.disconnected`
+(dimatikan), `integration.removed`. Metadata hanya id, versi, digest; tidak ada kredensial.
+
+Layar: Pengaturan > Integrasi, kartu "Pasang integrasi" di bawah daftar integrasi bawaan. Menampilkan status saklar
+kontrak (mati / mode uji / menyala), unggah zip (hanya tim Agnive), lalu per integrasi: data yang disediakan, host yang
+dihubungi, form kredensial dari `credentials.fields` (field `secret` hanya ditandai "tersimpan"), uji koneksi dengan
+alasan galat dalam bahasa biasa, saklar nyala, lencana "Dipakai AI" (siap pakai dan saklar kontrak menyala), galat
+terakhir, dan Cabut. Platform admin hanya memasang ke company yang sedang ia buka (ganti company lewat pemilih company).
 
 ## 13. Integrasi yang ada vs kontrak (audit 7 Des 2026)
 
@@ -289,12 +324,9 @@ tidak mengubah apa pun. Urutan nyala yang disarankan: satu company uji di `shado
 
 ## 14. Sisa pekerjaan
 
-1. **Penyimpanan pemasangan**: migrasi `integration_installs` (`company_id`, `integration_id`, `version`, `package`
-   jsonb (manifest + panduan + digest), `credentials_enc` bytea pgcrypto, `status` `pending|connected|error`, `enabled`,
-   `last_error_code`, `last_error_at`, `installed_by`, `created_at`) + `database.listIntegrationInstalls(companyId)` yang
-   mendekripsi kredensial. Registri sudah memanggil fungsi itu bila ada.
-2. **Layar "Pasang integrasi"** (Pengaturan > Integrasi): unggah zip → hasil validasi + fixture → isi kredensial → Uji
-   koneksi → saklar aktif; galat terakhir per integrasi tampil ke supervisor. Endpoint unggah memakai `parsePackageZip`.
+1. ~~Penyimpanan pemasangan~~ dan ~~layar "Pasang integrasi"~~: selesai 7 Des 2026 (bagian 12a).
+2. **Antrean tinjauan paket**: kalau vendor boleh mengunggah sendiri (bagian 15 butir 1), perlu status `review` dan
+   layar tinjauan di `/superhuman`; sekarang tim Agnive memasang langsung.
 3. **Centang "Sumber data" per Topik playbook**: kolom `integrations text[]` di produk/topik; registri sudah menyaring
    lewat `product.integrations`.
 4. **Menutup celah**: bungkus `cek_member` (dolar/rebate/WD), jam buka & alamat, NERVA, Hub dengan manifest dan
@@ -308,9 +340,10 @@ tidak mengubah apa pun. Urutan nyala yang disarankan: satu company uji di `shado
 
 Default yang dipakai sekarang adalah pilihan paling aman; kode tidak perlu diubah bila Hanny setuju.
 
-1. **Siapa boleh memasang paket?** Default: hanya tim Agnive (platform admin `/superhuman`) yang memasang, setelah
-   meninjau panduan dan deskripsi alat (masuk prompt). Vendor mengirim zip ke tim Agnive. Alternatif: vendor unggah
-   sendiri ke company yang mengundangnya, dengan antrean tinjauan.
+1. **Siapa boleh memasang paket?** Default (sudah di kode, `POST /v1/integrations/installed`): hanya tim Agnive
+   (platform admin `/superhuman`) yang memasang, setelah meninjau panduan dan deskripsi alat (masuk prompt). Vendor
+   mengirim zip ke tim Agnive. Supervisor company hanya mengisi kredensial, menguji, menyalakan, dan mencabut.
+   Alternatif: vendor atau supervisor unggah sendiri, dengan antrean tinjauan.
 2. **Tanda tangan paket**: default hanya sha256 (digest dicatat saat pasang). Tanda tangan Ed25519 per vendor bila
    vendor boleh mengunggah sendiri.
 3. **Mode awal saat dinyalakan**: default `shadow` dulu per company.

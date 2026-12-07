@@ -36,7 +36,7 @@ Jawaban ini dimasukkan ke playbook ESBEJE supaya AI tidak bertanya ke Management
 - **Citilux, AL Gold FX**: AI mati, tidak terdampak.
 - Saklar: tidak ada saklar baru (sesuai plan P1: perbaikan bug). Perubahan teks ke customer **[BREAKING ringan]**: lebih sedikit kalimat ganda dan kalimat untuk staf.
 
-## Hasil (6 Des 2026, cabang `claude/p1-departemen-a68f40`, belum push)
+## Hasil (6 Des 2026, cabang `claude/p1-departemen-a68f40`; LIVE 6 Des `6496e1e`, run 47668840463)
 | Temuan | Commit |
 |---|---|
 | 8b alamat dipotong | `e590b97` |

@@ -157,7 +157,7 @@ Keputusan yang saya butuhkan:
 
 Belum diverifikasi: kolom persis `bb_account`/`bb_account_ref` dan nama kelas app-api (dibaca dari pemakaian, bukan skema), bagaimana broker-bot memperlakukan akun `bb_demo`, dan ketersediaan staging WP. Ketiganya dicek di awal implementasi.
 
-## 11. Status implementasi (28 Nov 2026, setelah desain disetujui; BELUM commit/deploy)
+## 11. Status implementasi (28 Nov 2026, setelah desain disetujui; LIVE 28 Nov `e353042`, run 46166163776; belum diuji ujung ke ujung dengan member asli)
 
 Keputusan Hanny: ke-7 rekomendasi disetujui (secret terpisah, v1 hanya `add`, broker `proven` dulu, batas 3/hari dan kunci 5 gagal/jam, kanari demo-allowlist-semua, ekstraksi fungsi bersama, andalkan link konfirmasi email).
 

@@ -1,0 +1,99 @@
+# Handover · Agnee
+Diperbarui: 3 Des 2026 ±23.10 WIB oleh sesi "Agnee · Utama" (Bull Babe, WhatsApp, merge-all; bagian lain masih per 30 Nov)
+
+## Cara pakai
+Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti catatan (perintah di bagian Akses). Akhiri sesi dengan skill `handover`.
+
+**Peringatan checkout:** folder ini (`~/Code/agnive/agnee`) ada di cabang lama `fix/wa-tuli-watchdog`, 212 commit di belakang `origin/main`, dan berisi WIP sesi lain di `src/`, `web/`, `package*.json`. Baca kode terbaru dengan `git show origin/main:<path>`; kerja kode di worktree baru dari `origin/main`.
+
+## Status sekarang (Bull Babe, WhatsApp, deploy dicek 3 Des 2026 ±23.00 WIB; lainnya 30 Nov)
+- **Bull Babe nomor WA:** Rose = Filipina +63 955 822 4733 (`whatsapp-main` `676caf20`) `ready` sejak 22.23 WIB, dipulihkan dari sesi tersimpan (status DB di-set `ready` lalu auto-resume saat deploy `2a9df3f`; tanpa scan). Rosa = XL +62 877 8072 8233 (`whatsapp-2` `f46f6dd1`) `disconnected`: profil sesinya dipulihkan 3 Des 22.49 WIB dari backup `...-2-stale-2026-12-03T14-05-18-210Z` (satu-satunya backup dengan penanda login `last-wid-md`; salinan identik 533 file), profil gagal sebelumnya disimpan sebagai `...-2-replaced-2026-12-03T15-49-39`. **Belum dinyalakan**: Hanny buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f`; kalau sesi masih diterima WhatsApp, tersambung tanpa QR, kalau tidak, muncul QR. `ai_enabled` Bull Babe = true (cek lagi setelah XL ready). `member_chat_funnel` masih 0 baris.
+- **Akar insiden WA 3 Des:** (1) kode lama mengkarantina profil sesi (pindah ke `-stale-`) tiap nomor berstatus `error` dibuka lewat dialog QR, walau errornya hanya Chromium kehabisan CPU/RAM; sesi XL terbuang 6 kali dan Citilux sekali. Fix `1cdbe89` LIVE (`quarantineIfCorrupt`: galat sementara mempertahankan profil, maks 3 percobaan beruntun tanpa `ready`). (2) Host LXC 1 vCPU / 2 GiB dan 4 container `agnive-beta-worker*` crash-loop (>1.200 restart) memakan CPU; keempatnya dihentikan atas perintah Hanny lewat sesi audit (DB `insight-db` mereka mati). Sesudahnya RAM tersedia ±850 MB, load <0,5.
+- **Pagar "chat duluan" LIVE `d99a5a4` (run 47133896752):** semua company, saklar "Hanya hubungi nomor yang sudah chat duluan" di Pengaturan > WhatsApp (kartu Nomor, di bawah saklar rotasi), bawaan nyala (migrasi 116 `outbound_requires_inbound`, 14/14 company nyala). Sambutan lead form, event/sambutan member WordPress, dan tindak lanjut funnel member ditahan (`reason: no_inbound`) bila nomor tak punya pesan masuk (`@c.us` atau `@lid` lewat `lid_phone_map`); gagal baca = tahan; broadcast tidak terpengaruh. Akibat untuk company lain: sambutan lead dari form ikut ditahan sampai nomornya chat duluan, matikan saklar per company bila perlu.
+- **`chat_started` ke WordPress Bull Babe dikirim saat pesan masuk pertama tercatat (`d99a5a4`)**, tanpa menunggu AI; penanda `chat_started_sent_at` sama dengan jalur AI. Sisi WP: PR bullbabe #104 (WA dari WP hanya untuk nomor dengan `chat_started`, opsi `bb_agnee_wa_chat_gate`) dan #107 (form check robot berhenti saat registrasi off) sudah merge dan deploy 3 Des malam. BELUM terbukti dengan chat asli.
+- **Saringan Saluran `2a9df3f` LIVE (run 47135836771, sesi audit):** AI tidak membalas `@newsletter`, `@broadcast`, `status@` (agnive-hanny mengirim 328 balasan ke Saluran 21 Nov–2 Des). Laporan audit lengkap: `docs/AUDIT-PRODUKSI-2026-12-03.md`.
+- **Merge-all 3 Des malam:** PR Agnee #4 (tautan app NERVA Retail di jawaban + dokumen NervAgent) dan #5 (dokumen aktivasi Connect tahap 3) digabung dengan dokumen ini dalam satu push (cek `gh run list`); PR #3 (reply-only-guard) ditutup, digantikan `d99a5a4`. Cabang usang diarsipkan sebagai tag `archive/*` (lihat tabel).
+- **Saldo OpenRouter** terakhir ±$1,29 (3 Des 21.10); belum dicek ulang. Habis = AI semua company diam.
+- **Fitur slash (`f9e46f2`) dan dialog QR antre (`e9bff65`)** LIVE; belum diuji dengan model/WA asli.
+- **Deploy 28 Nov malam `e353042`** (run 46166163776 success, migrasi 112): tahap 3 Bull Babe (alat `ajukan_connect`, `src/member-connect*.js`) dan penjaga balasan otomatis WA Business/robot (pesan otomatis tidak dibalas AI, semua company). Tahap 3 kini bernyala di server (`MEMBER_CONNECT_ENABLED=1`, URL dan secret terisi); belum diuji ujung ke ujung dengan member asli.
+- **Produksi (29 Nov, ringkas):** `6b2bcf0` (nomor WA promosi per bahasa, migrasi 113) dan `1a803fe` (laporan supervisor, migrasi 114) sudah live; cek SHA live dan hasil run dengan perintah di bagian Akses.
+- **Laporan supervisor (29 Nov, sesi "Agnee Supervisor"):** penerima aktif hanya Citilux (3 orang: 2 harian, 1 mingguan); Beweix 2 orang `off`; ESBEJE dan Bull Babe belum punya penerima. Laporan Citilux TIDAK terkirim sejak 20 Nov karena WhatsApp utama Citilux `waiting_for_qr` sejak 26 Nov (inbox Citilux juga tidak bisa mengirim). Sebelum fix, sweeper menyusun ulang laporan + memanggil model tiap 10 menit lalu gagal kirim: ±3.600 panggilan `supervisor_report` 15–27 Nov (±$3,6). Fix `1a803fe`: cek nomor dulu tanpa efek samping (`outboundNotReadyError` di `src/server.js`), tidak siap = laporan tidak disusun; gagal lain dijeda 1 jam (`retry_after`); `last_error`/`last_failed_at` tampil merah di Pengaturan > Laporan; log sekali per penyebab; "Kirim sekarang" menjawab 409 dengan nama nomor; kunci teks `report.lastSent` yang hilang ditambahkan. Commit lanjutan hanya merapikan komentar (tanpa ubah perilaku).
+- **Follow-up otomatis belum general:** kartu Pengaturan > Follow-up menampilkan tahap khusus alur order ESBEJE (ringkasan order, proforma, menunggu pembayaran) ke semua company, dan tab Jadwal membingungkan (Hanny 29 Nov: 1 kartu seharusnya 1 tahap Funnel; tombol "+ Send" tak jelas; dua tombol simpan). Dikerjakan sesi "Follow-up otomatis: tahap umum, bukan khusus ESBEJE" (desain diusulkan ke Hanny dulu, belum dibangun).
+- Deploy 28 Nov berurutan, semua `success`: a1f2d7c (balasan staf dari HP mengambil alih chat), d6cad83 (playbook Rosa: Ganti akun, MT4→MT5), cb6d2ea (sambutan Rosa per langkah funnel member), ae47613 (penanda `[DIAM]` + pemilih produk), 5f726e7 (follow-up v2).
+- **Bull Babe (Rosa):** AI menyala sejak 27 Nov sore (`ai_enabled=true`, model `google/gemini-2.5-flash`). Nomor XL pernah kena ban WhatsApp 28 Nov (appeal oleh Hanny; hasilnya tidak tercatat, kini `ready`). Slot Filipina tetap aktif walau belum tersambung (keputusan Hanny 27 Nov). Funnel member tahap 1 sampai 3 dan funnel WA (di atas) LIVE di kode.
+- **ESBEJE (Agnes), dicek 28 Nov:** paket `trial` sampai 31 Des 2026 (bukan suspended). Agnes diam sejak 19 Nov karena `ai_enabled=false` (pengubahnya tidak tercatat) dan WhatsApp utama `waiting_for_qr` sejak 21 Nov. 28 Nov atas keputusan Hanny: `ai_model_chain` = `openai/gpt-5.4-mini`, `anthropic/claude-haiku-4.5`. Saklar AI dinyalakan SETELAH tim ESBEJE scan QR, karena kode mematikan AI otomatis saat nomor berpindah dari `waiting_for_qr` ke `ready`. Skor keyakinan berjalan mode shadow (a5d9c6b). Audit grup 18 Nov: 8 masalah belum diperbaiki.
+- **WhatsApp pairing:** patch whatsapp-web.js 1.34.8 untuk halaman `/login/` LIVE (f51e9ff). Hapus patch bila rilis npm baru sudah memuat fix upstream.
+- **Keputusan Hanny 28 Nov (popup 7 butir):** (1) commit push tahap 3 + penjaga balasan otomatis, SELESAI `e353042`; (2) plugin WP Bull Babe di-merge SETELAH slot Rosa tersambung; (3) ESBEJE: nyalakan AI + ganti model, AI menunggu scan QR; (4) model ESBEJE `openai/gpt-5.4-mini` + cadangan `anthropic/claude-haiku-4.5`, SUDAH di prod; (5) `LLM_MAX_TOKENS` tetap 2000; (6) pinjol: uji chat dulu baru commit; (7) dokumen ikut deploy, SELESAI.
+- **Saldo OpenRouter:** Hanny top up 28 Nov; saldo sudah dua kali habis (10–11 Nov, 25 Nov) dan mematikan AI semua company. Cek sebelum simulasi.
+- Playbook pinjol `agnive-hanny`: revisi "sisi manusiawi" (`pinjol.md`) dimuat prod 28 Nov; uji chat BELUM jalan karena panel Browser login sebagai Bull Babe, sesi "Pinjol playbook: sisi manusiawi" menunggu Hanny login sebagai anggota `agnive-hanny`. File belum di-commit (untracked di checkout ini).
+- Dokumen: 28 Nov `LLM_SETUP.md`, `TEST_DEPLOY.md`, `docs/WORK_HISTORY.md` dipindah ke `_arsip/` (isi sama, hanya tautan relatif diperbaiki); `README.md`, `PROJECT.md` diperbarui; `CLAUDE.md`, `HANDOVER.md`, `OUTSTANDING.md` baru. Di-commit ke `main` lewat cabang `docs/handover-281126`.
+
+## Cabang, PR, deploy
+| Cabang / worktree | Isi | Status |
+|---|---|---|
+| `main` | semua fitur live; terakhir merge PR #4/#5 + handover ini (3 Des ±23.10 WIB) | cek `git log -1 origin/main` dan SHA prod |
+| checkout ini `fix/wa-tuli-watchdog` | WIP sesi lain di `src/`, `web/`, `package*.json` | jangan commit dari sini; pemilik WIP memutuskan |
+| tag `archive/feat-simpan-global`, `archive/feat-landing-warna-kuota` | tombol "Simpan perubahan" global (Settings) + WIP inbox lama, basis 238 commit di belakang main | TIDAK di-merge (konflik besar); ambil ulang fitur bila masih mau |
+| tag `archive/feat-reply-only-guard` | reply-only per company (PR #3, migrasi 115 bentrok) | ditutup, digantikan `d99a5a4` |
+| tag `archive/nerva-all-chats-role`, `archive/nerva-usecase-docs-lama` | mode sementara `NERVA_ALL_CHATS_ROLE`, dokumen NervAgent versi lama | tidak di-merge; dokumen baru ikut PR #4 |
+| repo bullbabe | PR #104, #106, #107 merge 3 Des malam (deploy plugin otomatis); `fix/php-tests`, `claude/pengingat-kakak` | dua cabang terakhir belum di-merge |
+| worktree `.claude/worktrees/*`, `../agnee-*` | fitur yang sudah di main | dibersihkan 3 Des malam (`git worktree remove` hanya yang bersih); yang kotor dibiarkan, lihat `git worktree list` |
+
+Sesi di sidebar app: **"Agnee · Utama" (sesi induk semua pekerjaan Agnee sejak 3 Des; sub-sesi yang dimulai dari sana dinamai `Agnee · <topik>`, memory `feedback-sesi-utama-agnee.md`)**; section **Agnee** (dibuat ulang 3 Des) berisi Agnee · Utama, "Loading messages untuk nomor terkait" dan "Agnee update untuk Rosa" (sesi lama tidak bisa dinested lewat tool, hanya dikelompokkan). Diarsipkan 28 Nov karena selesai: "Playbook · Ganti akun & MT4→MT5 Rosa", "Agnee · Penjaga balasan otomatis WA Business". Masih terbuka: "Agnee untuk Bull Babe" (induk), "Integrasi · Tahap 3" (sisi WP), "Integrasi · Sambutan & pengingat" (plugin nomor Rosa), "Bullbabe WP · Perbaiki 4 tes PHP", "WhatsApp · Sambungkan Rosa", "Playbook template pinjol" + "Pinjol playbook: sisi manusiawi" (uji chat).
+
+## Menunggu pemilik
+- [ ] Satu chat asli ke Rose/Rosa untuk membuktikan `chat_started` sampai ke WP (`member_chat_funnel.chat_started_sent_at` terisi, user meta `bb_wa_funnel` di WP).
+- [ ] Tim Citilux scan QR WhatsApp utama (`waiting_for_qr` sejak 26 Nov); sampai itu laporan supervisor dan balasan inbox Citilux tidak terkirim.
+- [ ] Setujui desain follow-up general dari sesi "Follow-up otomatis: tahap umum, bukan khusus ESBEJE".
+- [ ] Tim ESBEJE scan QR WhatsApp utama, lalu nyalakan AI ESBEJE (sudah disetujui Hanny 28 Nov).
+- [ ] Kunci Lalamove production, rekening ESBEJE, alamat toko Cisauk.
+- [ ] **Hanny: buka `https://app.agnee.agnive.co/?connect=f46f6dd1-3196-43ac-838f-dd22e424735f` (XL / Rosa).** Profil sesi sudah dipulihkan dari backup; bila WhatsApp masih menerimanya, tersambung tanpa QR, bila tidak, pindai QR dari HP XL. Sesudah `ready`: cek `ai_enabled` Bull Babe.
+- [ ] **Hanny: top up saldo OpenRouter** (terakhir ±$1,29 per 3 Des 21.10; biaya model baru ±2–3 kali lipat).
+- [ ] Hanny/orang server: bila host dikembalikan ≥ 2 vCPU, naikkan lagi `cpus` app di `compose.yml` ke 1.75 (sekarang 1.0).
+- [x] Hanny (3 Des): Rose = nomor Filipina (EN, +63 955 822 4733, `whatsapp-main`); Rosa = nomor XL (ID). Bukan persona baru; playbook tetap satu persona Rosa.
+- [ ] Hanny: nyalakan tindak lanjut per tahap Bull Babe (`MEMBER_FOLLOWUP_ENABLED=1`) hanya setelah uji model asli; sekarang MATI.
+- [ ] Login di panel Browser sebagai anggota `agnive-hanny` supaya sesi pinjol bisa menjalankan uji chat.
+- [ ] Uji tahap 3 (ajukan Connect dari chat) dengan member asli; flag sudah nyala, endpoint WP `bb/v1/agnee/connect` sudah di main bullbabe (PR #95).
+
+## Jangan diulang / hati-hati
+- Nomor berstatus `error`/`disconnected` TIDAK di-auto-resume saat app start (`listAllWhatsappConnections` hanya `ready`/`authenticated`). Untuk menyalakan dari sesi tersimpan tanpa restart manual: buka dialog `?connect=<id>` (kode `1cdbe89` tidak lagi membuang profil), atau set status `ready` di DB sebelum deploy berikutnya. Backup profil `-stale-*` di volume `agnee_whatsapp-session` jangan dihapus sebelum nomornya `ready`; cek penanda login dengan `grep -a last-wid-md` di `Default/Local Storage/leveldb`.
+- Jangan restart `agnee-app-1` manual, jangan `down -v`, salin `docker logs` sebelum menghapus container. Postgres sudah tiga kali hilang (7 Okt, 8 Okt, 27 Nov disk penuh).
+- Jangan `gh run rerun` saat ada deploy lain jalan; run yang tertunda dibatalkan oleh push lebih baru, cek `merge-base --is-ancestor`.
+- Push pakai akun `agnivedev` (akun `hannyfx20` ditolak 403). Jangan push ke remote `deploy`.
+- SQL langsung ke `conversation_routing` tidak membersihkan cache; pakai API `/routing`. Kirim lewat `/v1/messages/send` mengunci chat ke manusia 30 menit.
+- Jangan nyalakan `ai_enabled` company mana pun tanpa perintah Hanny; jangan sentuh koneksi WA company lain.
+- Rosa: sapaan "Kak/Kakak", kalimat risiko cukup sekali, jangan mengarang jalur Move IB broker (Exness/HFM/KVB/Dupoin/Mahadana diteruskan ke tim).
+- Server = kontainer LXC 1 vCPU / 2 GiB per 3 Des: jangan menyalakan dua Chromium WhatsApp sekaligus, jangan `docker start` clipper/insight sebelum RAM host kembali, dan baca `nproc` serta `memory.max` (bukan `free`) bila WA crash "Page crashed!". Memory proyek: `insiden-lxc-dipotong-3des.md`.
+- Uji model dengan prompt besar (±19k token, `max_tokens` 2000): panggilan kecil bisa lolos walau saldo habis.
+- Jangan mengandalkan satu model di rantai company: OpenRouter bisa menghapus model tanpa kabar (3 Des). Minimal dua model beda vendor; saat error "no longer available", cek `git grep` id model itu di `src/` dan `OPENROUTER_MODEL` di `.env` server. Jangan menyalin isi `.env` ke dokumen.
+- SQL ke `companies.ai_model_chain` langsung dibaca tiap panggilan AI (tanpa cache), tapi tulisan lewat `ssh` + heredoc di shell sering merusak tanda kutip: kirim file SQL lewat stdin ke `psql`.
+
+## Peta dokumen
+| File | Isi |
+|---|---|
+| `CLAUDE.md` | Aturan wajib, dimuat otomatis |
+| `OUTSTANDING.md` | Butir terbuka saja |
+| `README.md` | Setup lokal, tes, MCP, deploy |
+| `PROJECT.md` | Arsitektur, alur data, fitur sampai 8 Okt, deployment server |
+| `CHANGELOG.md` | Rinci per perubahan (`[Unreleased]` di main lebih baru dari checkout ini) |
+| `DESIGN.md` | Panduan desain UI |
+| `docs/SETUP.md` | Runbook lokal/server, Nginx, deploy macet |
+| `docs/knowledge-source.md`, `docs/lead-webhook.md` | KS dan webhook lead |
+| `docs/HANDOVER-BULL-BABE-WA.md` | Bull Babe: dua nomor WA (Rosa dan Rose), funnel WA, integrasi member (versi 3 Des) |
+| `docs/SIMULASI-FUNNEL-WA-BULLBABE.md`, `docs/DESAIN-BULL-BABE-TAHAP3-CONNECT.md` | Simulasi 10 skenario funnel WA (1 Des), desain tahap 3 Connect |
+| `docs/SOP-STAGE-AGNES-ESBEJE.md` | SOP 5 stage Agnes, MoM 16 Nov (untracked) |
+| Hanya di `main`: `docs/PROGRESS.md`, `docs/KEBUTUHAN-ESBEJE-AGNES.md`, `docs/HASIL-*.md`, `docs/credit-system.md` | Progres ESBEJE s/d 18 Nov, kebutuhan Agnes, hasil uji model |
+| `_arsip/` | Dokumen lama (WORK_HISTORY s/d 11 Okt, LLM_SETUP, TEST_DEPLOY); jangan jadi acuan |
+| `playbooks/<company>/`, `knowledge/` | Data prompt per klien, ubah hanya atas permintaan |
+| `~/.claude/projects/-Users-hannysetiawan-Code-agnive-agnee/memory/` | Memory per fitur/insiden (indeks `MEMORY.md`) |
+
+## Akses dan lokasi (tanpa nilai rahasia)
+- Server: `ssh root@94.237.73.190`, stack di `/opt/agnee`, `COMPOSE_FILE=compose.yml:/root/agnee-net-override.yml`, jaringan `agnee_net4`. Server dipakai bersama Insight, agnive-clipper, nerva.
+- Kredensial: `.env` di `/opt/agnee` (server) dan `.env` lokal; jangan disalin ke dokumen. Produksi memakai variabel `PG*`, `DATABASE_URL` kosong.
+- Cek live:
+  - `git fetch && git log -1 --oneline origin/main`
+  - `ssh root@94.237.73.190 'docker exec agnee-app-1 cat /app/.git-sha; df -h /'`
+  - `gh run list -L 5`
+  - Saldo OpenRouter: dari container app, fetch `https://openrouter.ai/api/v1/credits` (lihat memory `insiden-saldo-openrouter.md`).
+- MCP Agnee: `https://mcp.agnee.agnive.co/mcp` (tersedia sebagai server `agnee` di sesi Claude).
+- Tes lokal dengan Postgres: `DATABASE_URL` + `CREDENTIALS_ENCRYPTION_KEY` (README bagian Tests); Postgres lokal di socket `/tmp:5432`, buat DB sementara lalu `dropdb`.

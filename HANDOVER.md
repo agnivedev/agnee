@@ -1,12 +1,28 @@
 # Handover · Agnee
-Diperbarui: 3 Des 2026 ±23.10 WIB oleh sesi "Agnee · Utama" (Bull Babe, WhatsApp, merge-all; bagian lain masih per 30 Nov)
+Diperbarui: 7 Des 2026 siang oleh sesi "Agnee · Utama (Supervisor outstanding)" (audit semua md, sinkron dokumen ke cabang `docs/supervisor-sync-071226`). Sebelumnya 7 Des ±00.00 WIB oleh sesi "Agnee · Supervisor" (audit stuck/lambat, fix slash, P1, P2 LIVE; P4 selesai di cabang, belum deploy). Catatan lebih lama (3 Des ke bawah) dipertahankan di bagian "Status lama"; salinan penuh sebelum pembaruan ini: `_arsip/HANDOVER-RIWAYAT-202612-sebelum-7des.md`
 
 ## Cara pakai
 Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti catatan (perintah di bagian Akses). Akhiri sesi dengan skill `handover`.
 
 **Peringatan checkout:** folder ini (`~/Code/agnive/agnee`) ada di cabang lama `fix/wa-tuli-watchdog`, 212 commit di belakang `origin/main`, dan berisi WIP sesi lain di `src/`, `web/`, `package*.json`. Baca kode terbaru dengan `git show origin/main:<path>`; kerja kode di worktree baru dari `origin/main`.
 
-## Status sekarang (Bull Babe, WhatsApp, deploy dicek 3 Des 2026 ±23.00 WIB; lainnya 30 Nov)
+## Status sekarang (6–7 Des 2026, sesi "Agnee · Supervisor")
+Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, push/deploy hanya atas "commit push" Hanny. Prod terakhir = `origin/main` `b278a97` (run 47671445419 success, migrasi 118 terpasang, app/mcp/postgres healthy; dicek ulang 7 Des siang: SHA prod sama, disk 89% sisa 2,3 GB, `nproc` 1).
+
+**LIVE dan terverifikasi (deploy 6 Des):**
+- `7887aa8` Audit stuck & lambat: 13 temuan (index chat migrasi 117, `statement_timeout` 60 dtk, pemulih nomor `error` `src/wa-error-recovery.js`, dialog Connect jujur) + gerbang memori Chromium (`src/memory-gate.js`, volume `/host-cgroup`; `WA_CHROMIUM_LEAN=0` mematikan). Dokumen: `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md`.
+- `2d0e33c` Fix saran "/" tidak galat tanpa pesan customer di DB + status memuat bertahap di panel percakapan.
+- P1 departemen (11 commit, `6496e1e`): 8 temuan audit grup ESBEJE 18 Nov ditutup (detail susulan, relay, catatan staf, kabar tunggu ganda, janji kosong, pengingat berhenti saat staf menangani, alamat Kp./Ds./Kec.). Status: `docs/P1-DEPARTEMEN-2026-12-04.md`. Tanpa saklar. BELUM diuji model/WA asli.
+- P2 core fix F0-F1 (`b278a97`, migrasi 118): cari dulu sebelum tanya tim, kabar tunggu (5 mnt jam kerja / "besok jam X" di luar jam kerja), kabar saat staf diam, penjaga janji, deflection; layar di kartu "AI tidak menebak". SEMUA saklar MATI bawaan, jadi belum mengubah klien mana pun. Status dan cara menyalakan: `docs/P2-CORE-FIX-F0-F1.md`. Rollout disarankan: putar ulang offline dulu, urutan Beweix, TM, agnive-hanny, Rosa, ESBEJE.
+
+**Di-push ke `main` 7 Des siang atas "commit push" Hanny (bersama sinkron dokumen ini; hasil run: `gh run list -L 3`, jangan anggap live sebelum `success`):**
+- P4 Tasks dua arah: commit `558f9d8` (17 file, migrasi 119 `tasks`), tes dijalankan ulang oleh supervisor dengan Postgres lokal sebelum push. Alat `buat_tugas` (AI ke departemen), task manusia ke AI lewat penyapu `sweepTasks`, layar Tasks 5 tab. Saklar `aiTaskCreate`/`aiTaskRun` mati bawaan. Status + 4 keputusan menunggu Hanny: `docs/P4-TASKS-2026-12-06.md` (di cabang itu).
+
+**Plan mode chatbot** (`docs/PLAN-MODE-CHATBOT-2026-12-04.md`, versi terbaru ada di `origin/main`; salinan untracked di checkout ini usang): urutan P1 selesai, P2 selesai, P4 selesai di cabang. Belum dimulai: P3 (follow-up general, desain 29 Nov), P5 (persona + kontak karyawan/vendor), lalu P6 lapisan prompt, P7 mode pack Sales+CS (butuh P5+P6), P8 mode per chat, P9-P11. Cabang lokal `claude/mode-chatbot-f1` (`2da41d9`) hanya pembawa dokumen rencana, belum push; isinya sudah diambil P2/P4, boleh dibuang.
+
+**Nomor WA Bull Babe:** Rose/Filipina `whatsapp-main` `ready` (dicek 6 Des 15.15 UTC). Rosa/XL `whatsapp-2` `disconnected` sejak 4 Des 12.10 WIB; Hanny menunda ("Nanti"), perlu buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f` (mungkin QR). Host LXC masih 1 vCPU / 2 GB, disk 89% (sisa ±2,3 GB; batas deploy 2 GB, `DEPLOY_MIN_FREE_MB`): deploy berikutnya makin dekat ke batas, cek `df -m /` dulu.
+
+## Status lama (3 Des 2026 dan sebelumnya, tetap berlaku kecuali tertulis lain)
 - **Bull Babe nomor WA:** Rose = Filipina +63 955 822 4733 (`whatsapp-main` `676caf20`) `ready` sejak 22.23 WIB, dipulihkan dari sesi tersimpan (status DB di-set `ready` lalu auto-resume saat deploy `2a9df3f`; tanpa scan). Rosa = XL +62 877 8072 8233 (`whatsapp-2` `f46f6dd1`) `disconnected`: profil sesinya dipulihkan 3 Des 22.49 WIB dari backup `...-2-stale-2026-12-03T14-05-18-210Z` (satu-satunya backup dengan penanda login `last-wid-md`; salinan identik 533 file), profil gagal sebelumnya disimpan sebagai `...-2-replaced-2026-12-03T15-49-39`. **Belum dinyalakan**: Hanny buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f`; kalau sesi masih diterima WhatsApp, tersambung tanpa QR, kalau tidak, muncul QR. `ai_enabled` Bull Babe = true (cek lagi setelah XL ready). `member_chat_funnel` masih 0 baris.
 - **Akar insiden WA 3 Des:** (1) kode lama mengkarantina profil sesi (pindah ke `-stale-`) tiap nomor berstatus `error` dibuka lewat dialog QR, walau errornya hanya Chromium kehabisan CPU/RAM; sesi XL terbuang 6 kali dan Citilux sekali. Fix `1cdbe89` LIVE (`quarantineIfCorrupt`: galat sementara mempertahankan profil, maks 3 percobaan beruntun tanpa `ready`). (2) Host LXC 1 vCPU / 2 GiB dan 4 container `agnive-beta-worker*` crash-loop (>1.200 restart) memakan CPU; keempatnya dihentikan atas perintah Hanny lewat sesi audit (DB `insight-db` mereka mati). Sesudahnya RAM tersedia ±850 MB, load <0,5.
 - **Pagar "chat duluan" LIVE `d99a5a4` (run 47133896752):** semua company, saklar "Hanya hubungi nomor yang sudah chat duluan" di Pengaturan > WhatsApp (kartu Nomor, di bawah saklar rotasi), bawaan nyala (migrasi 116 `outbound_requires_inbound`, 14/14 company nyala). Sambutan lead form, event/sambutan member WordPress, dan tindak lanjut funnel member ditahan (`reason: no_inbound`) bila nomor tak punya pesan masuk (`@c.us` atau `@lid` lewat `lid_phone_map`); gagal baca = tahan; broadcast tidak terpengaruh. Akibat untuk company lain: sambutan lead dari form ikut ditahan sampai nomornya chat duluan, matikan saklar per company bila perlu.
@@ -31,7 +47,9 @@ Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti cata
 ## Cabang, PR, deploy
 | Cabang / worktree | Isi | Status |
 |---|---|---|
-| `main` | semua fitur live; terakhir merge PR #4/#5 + handover ini (3 Des ±23.10 WIB) | cek `git log -1 origin/main` dan SHA prod |
+| `main` | semua fitur live; terakhir P2 `b278a97` (6 Des 2026) | cek `git log -1 origin/main` dan SHA prod |
+| `claude/p4-tasks-b73d96` (worktree `p4-tasks-b73d96`) | P4 Tasks dua arah `558f9d8`, migrasi 119 | di-push ke main 7 Des; worktree boleh dibersihkan setelah run success |
+| worktree `fix-stuck-lambat-3ba240`, `silly-mclaren-e29cad` (slash), `p1-departemen-a68f40`, `p2-core-fix-233fa0` | isinya sudah di `main` | boleh dibersihkan (`git worktree remove`) setelah sesinya diarsipkan |
 | checkout ini `fix/wa-tuli-watchdog` | WIP sesi lain di `src/`, `web/`, `package*.json` | jangan commit dari sini; pemilik WIP memutuskan |
 | tag `archive/feat-simpan-global`, `archive/feat-landing-warna-kuota` | tombol "Simpan perubahan" global (Settings) + WIP inbox lama, basis 238 commit di belakang main | TIDAK di-merge (konflik besar); ambil ulang fitur bila masih mau |
 | tag `archive/feat-reply-only-guard` | reply-only per company (PR #3, migrasi 115 bentrok) | ditutup, digantikan `d99a5a4` |
@@ -39,9 +57,19 @@ Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti cata
 | repo bullbabe | PR #104, #106, #107 merge 3 Des malam (deploy plugin otomatis); `fix/php-tests`, `claude/pengingat-kakak` | dua cabang terakhir belum di-merge |
 | worktree `.claude/worktrees/*`, `../agnee-*` | fitur yang sudah di main | dibersihkan 3 Des malam (`git worktree remove` hanya yang bersih); yang kotor dibiarkan, lihat `git worktree list` |
 
-Sesi di sidebar app: **"Agnee · Utama" (sesi induk semua pekerjaan Agnee sejak 3 Des; sub-sesi yang dimulai dari sana dinamai `Agnee · <topik>`, memory `feedback-sesi-utama-agnee.md`)**; section **Agnee** (dibuat ulang 3 Des) berisi Agnee · Utama, "Loading messages untuk nomor terkait" dan "Agnee update untuk Rosa" (sesi lama tidak bisa dinested lewat tool, hanya dikelompokkan). Diarsipkan 28 Nov karena selesai: "Playbook · Ganti akun & MT4→MT5 Rosa", "Agnee · Penjaga balasan otomatis WA Business". Masih terbuka: "Agnee untuk Bull Babe" (induk), "Integrasi · Tahap 3" (sisi WP), "Integrasi · Sambutan & pengingat" (plugin nomor Rosa), "Bullbabe WP · Perbaiki 4 tes PHP", "WhatsApp · Sambungkan Rosa", "Playbook template pinjol" + "Pinjol playbook: sisi manusiawi" (uji chat).
+**7 Des 2026 (Mac ini):** app di Mac ini hanya melihat dua sesi: "Agnee · Utama (Supervisor outstanding)" (`local_026d0422-…`, induk Agnee sekarang) dan "SUPERVISOR · Semua outstanding + audit MD (7 Des)" (`local_aecd8f79-…`, repo `bullbabe`, induk sisi WP/iklan Bull Babe). Sesi lama di bawah ini (judul "Agnee · Supervisor", "Agnee · Utama", sub-sesi P1/P2/P4, Bull Babe, pinjol) ada di Mac/akun lama dan tidak bisa di-rename atau diarsipkan dari sini. Sub-sesi baru dari induk ini diberi judul `Agnee · <topik>`.
+
+Sesi di sidebar app (Mac lama): **"Agnee · Utama" (sesi induk semua pekerjaan Agnee sejak 3 Des; sub-sesi yang dimulai dari sana dinamai `Agnee · <topik>`, memory `feedback-sesi-utama-agnee.md`)**; section **Agnee** (dibuat ulang 3 Des) berisi Agnee · Utama, "Loading messages untuk nomor terkait" dan "Agnee update untuk Rosa" (sesi lama tidak bisa dinested lewat tool, hanya dikelompokkan). Diarsipkan 28 Nov karena selesai: "Playbook · Ganti akun & MT4→MT5 Rosa", "Agnee · Penjaga balasan otomatis WA Business". Masih terbuka: "Agnee untuk Bull Babe" (induk), "Integrasi · Tahap 3" (sisi WP), "Integrasi · Sambutan & pengingat" (plugin nomor Rosa), "Bullbabe WP · Perbaiki 4 tes PHP", "WhatsApp · Sambungkan Rosa", "Playbook template pinjol" + "Pinjol playbook: sisi manusiawi" (uji chat).
+
+**Sesi samping "Bull Babe: aktifkan WhatsApp" (dari induk "Error", grup "Agnee · Supervisor", 26 Nov), DITUTUP 7 Des 2026:** tujuan tercapai, Rose/Filipina +63 955 822 4733 (slot `676caf20`) `ready` sejak 6 Des 16.17 UTC dan aktif (dicek langsung 7 Des; prod `b278a97`). Dua fix sesi itu LIVE: `a037cb8` (tombol "Refresh code" di dialog koneksi error) dan `2e18c54` (`authTimeoutMs` 120 dtk; diagnosisnya keliru, akar sebenarnya halaman `/login/`, fix `f51e9ff`, nilai itu tak berguna tapi tak berbahaya). Catatan: `docs/handover/HANDOVER-SISTEM-20261126-BULLBABE-WA-PAIRING.md`. Sub-sesi: tidak ada yang berjalan. Slot XL `f46f6dd1` masih `disconnected` sejak 4 Des (butir XL di bawah tetap berlaku).
 
 ## Menunggu pemilik
+- [x] "commit push" P4 + sinkron dokumen (Hanny 7 Des siang); cek hasil run dan migrasi 119 di prod.
+- [ ] Empat keputusan P4 (`docs/P4-TASKS-2026-12-06.md`): siapa boleh buat task untuk AI (sekarang supervisor saja), batas eksekusi AI/hari (bawaan 10), tindakan keluar (hanya chat yang sudah pernah menulis), tenggat bawaan.
+- [ ] Isian kebijakan toko ESBEJE untuk P1 (alamat, jam, kebijakan retur/garansi).
+- [ ] Keputusan: naikkan host LXC (min. 2 vCPU / 4 GB) atau `mem_limit` app; nomor `is_active=false` dibiarkan jalan atau dimatikan total.
+- [ ] Mulai P3 / P5 di sesi baru bila Hanny mau (bisa paralel).
+- [ ] Nyalakan saklar P2/P4 per company hanya setelah putar ulang offline dan atas perintah Hanny.
 - [ ] Satu chat asli ke Rose/Rosa untuk membuktikan `chat_started` sampai ke WP (`member_chat_funnel.chat_started_sent_at` terisi, user meta `bb_wa_funnel` di WP).
 - [ ] Tim Citilux scan QR WhatsApp utama (`waiting_for_qr` sejak 26 Nov); sampai itu laporan supervisor dan balasan inbox Citilux tidak terkirim.
 - [ ] Setujui desain follow-up general dari sesi "Follow-up otomatis: tahap umum, bukan khusus ESBEJE".
@@ -79,6 +107,7 @@ Sesi di sidebar app: **"Agnee · Utama" (sesi induk semua pekerjaan Agnee sejak 
 | `DESIGN.md` | Panduan desain UI |
 | `docs/SETUP.md` | Runbook lokal/server, Nginx, deploy macet |
 | `docs/knowledge-source.md`, `docs/lead-webhook.md` | KS dan webhook lead |
+| `docs/PLAN-MODE-CHATBOT-2026-12-04.md` (ambil dari `origin/main`), `docs/P1-DEPARTEMEN-2026-12-04.md`, `docs/P2-CORE-FIX-F0-F1.md`, `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md` | Plan mode chatbot dan status P1, P2, audit (di `main`); `docs/P4-TASKS-2026-12-06.md` baru di cabang P4 |
 | `docs/HANDOVER-BULL-BABE-WA.md` | Bull Babe: dua nomor WA (Rosa dan Rose), funnel WA, integrasi member (versi 3 Des) |
 | `docs/SIMULASI-FUNNEL-WA-BULLBABE.md`, `docs/DESAIN-BULL-BABE-TAHAP3-CONNECT.md` | Simulasi 10 skenario funnel WA (1 Des), desain tahap 3 Connect |
 | `docs/SOP-STAGE-AGNES-ESBEJE.md` | SOP 5 stage Agnes, MoM 16 Nov (untracked) |

@@ -1,5 +1,21 @@
 ## [Unreleased]
 
+- **Pemindahan harga dari playbook Umum ke Topik + Topik bawaan (persiapan kontrak integrasi untuk semua company).**
+  (1) Topik bawaan: kolom `playbook_products.is_default` (migrasi 124, paling banyak satu per company). Bila percakapan
+  belum jelas membahas Topik lain, AI membaca Topik bawaan, jadi pertanyaan langsung "berapa harganya?" tetap mendapat
+  harga dari Topik saat kontrak `on`. `resolveConversationProduct` (`src/server.js`) memakai bawaan sebagai cadangan
+  (tidak disimpan ke `chat_products`); company dengan satu Topik bawaan tidak memanggil penebak Topik. Latih AI >
+  Playbook: bintang di chip Topik, tombol "Jadikan bawaan"/"Lepas bawaan" (PATCH `isDefault`). Seed: `"default": true`
+  di `produk.json`. (2) Skrip umum `scripts/move-prices-to-topic.js`: membaca rencana JSON per company
+  (`playbooks/harga-ke-topik/*.json`), dry-run dengan diff, cadangan JSON sebelum menulis, satu transaksi per company,
+  idempoten, rollback dari cadangan, mode `--seed` untuk folder seed, dan `--audit`. Menolak rencana bila ada angka uang
+  yang tersisa di Umum/Fakta tanpa alasan (`keep`) atau hilang tanpa tujuan (`drop`). Tanpa cek slug di kode; beda per
+  company hanya di berkas rencana. (3) Rencana untuk TM (Topik "Recovery Package"), Bull Babe (Topik "Rebate Bull
+  Babe", termasuk angka dolar), dan ESBEJE (contoh Rp 104.000 diganti placeholder; ambang Rp 5 juta dibiarkan). Seed
+  `playbooks/bull-babe-capital/` dan `playbooks/esbeje/umum.md` sudah diperbarui. Data produksi BELUM diubah; cara
+  menjalankan di `docs/KONTRAK-INTEGRASI.md` bagian 12c. Tes `test/move-prices-to-topic.test.js` (Postgres: apply,
+  cadangan, ulang, rollback) dan `test/topik-bawaan.test.js` (alur `/v1/coach/simulate` dan jalur chat). Belum di-push/deploy.
+
 - **Harga hanya dari Topik playbook atau integrasi, sama untuk semua company (aturan Hanny 7 Des).** Saat kontrak
   integrasi `on`, penjaga harga hanya menerima angka dari data integrasi/terstruktur (DealPOS, katalog, promo, hasil
   alat) dan dari bagian `## PLAYBOOK TOPIK` yang aktif; bagian Umum, Fakta, brief, dokumen, KS, dan panduan mode bukan

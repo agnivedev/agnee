@@ -45,6 +45,10 @@ async function loadPlaybooks(db, folder, { apply = false } = {}) {
     if (product && apply && product.description !== item.description) {
       await db.updatePlaybookProduct(product.id, { description: item.description }, companyId);
     }
+    // "default": true = Topik bawaan (dibaca saat percakapan belum jelas membahas Topik lain).
+    if (product && apply && item.default !== undefined && Boolean(product.isDefault) !== Boolean(item.default)) {
+      await db.updatePlaybookProduct(product.id, { isDefault: Boolean(item.default) }, companyId);
+    }
     report.push({ scope: item.name, kind: 'produk', status: product ? 'ada' : 'baru' });
     scopes.push({ label: item.name, file: item.file, productId: product?.id || null });
   }

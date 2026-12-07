@@ -1,0 +1,184 @@
+{
+  "company": "tradersmastermind",
+  "notes": "Harga TM dipindah dari bagian Umum dan Fakta ke satu Topik bawaan 'Recovery Package' (keputusan Hanny 7 Des 2026: harga hanya dari Topik/integrasi). Bundle Mentorship ikut di Topik yang sama sebagai upsell, supaya company tetap satu Topik dan Topik itu selalu aktif.",
+  "topic": {
+    "name": "Recovery Package",
+    "isDefault": true,
+    "description": "Paket utama Trader's Mastermind: copy trade, ebook recovery, signal, dan pendampingan tim, plus upgrade Bundle Mentorship 1-on-1. Berlaku untuk semua lead."
+  },
+  "edits": [
+    {
+      "kind": "persona",
+      "find": "3. Anya menawarkan Recovery Package Rp99.000 sebagai solusi lengkap.",
+      "replace": "3. Anya menawarkan Recovery Package sebagai solusi lengkap (harganya di Topik Recovery Package)."
+    },
+    {
+      "kind": "persona",
+      "find": "sebutkan free signal Telegram dan Recovery Package Rp99.000 di balasan\n   pertama.",
+      "replace": "sebutkan free signal Telegram dan Recovery Package beserta harganya\n   (dari Topik Recovery Package) di balasan pertama."
+    },
+    {
+      "kind": "objection",
+      "find": "Dengan *Recovery Package Rp99.000*, kakak dapat:",
+      "replace": "Dengan *Recovery Package*, kakak dapat:"
+    },
+    {
+      "kind": "objection",
+      "find": "tinggal ambil Recovery Package Rp99.000.",
+      "replace": "tinggal ambil Recovery Package."
+    },
+    {
+      "kind": "objection",
+      "find": "Harga Rp99.000 ini dibuat sebagai akses awal",
+      "replace": "Harga Recovery Package dibuat sebagai akses awal"
+    },
+    {
+      "kind": "qna",
+      "find": "*Berapa harganya?* Recovery Package Rp99.000, sudah termasuk copy trade, ebook\nrecovery, signal, dan pendampingan tim.",
+      "replace": "*Berapa harganya?* Sebut harga Recovery Package persis seperti di Topik Recovery Package;\nsudah termasuk copy trade, ebook recovery, signal, dan pendampingan tim."
+    },
+    {
+      "kind": "qna",
+      "find": "*Harga normal Rp1.900.000:* hanya dipakai",
+      "replace": "*Harga normal (ada di Topik Recovery Package):* hanya dipakai"
+    },
+    {
+      "kind": "closing",
+      "find": "**Checkout Recovery Package Rp99.000**",
+      "replace": "**Checkout Recovery Package**"
+    },
+    {
+      "kind": "closing",
+      "find": "> Sementara itu kakak bisa mulai sendiri dengan *Recovery Package Rp99.000* —",
+      "replace": "> Sementara itu kakak bisa mulai sendiri dengan *Recovery Package* —"
+    },
+    {
+      "kind": "closing",
+      "find": "Rp188.000, berisi semua isi Recovery Package plus",
+      "replace": "Harganya di Topik Recovery Package. Berisi semua isi Recovery Package plus"
+    },
+    {
+      "kind": "discovery",
+      "find": "2️⃣ Mulai lebih lengkap lewat Recovery Package Rp99.000.",
+      "replace": "2️⃣ Mulai lebih lengkap lewat Recovery Package (sebut harganya dari Topik Recovery Package)."
+    },
+    {
+      "kind": "discovery",
+      "find": "Recovery Package Rp99.000",
+      "replace": "Recovery Package",
+      "all": true
+    },
+    {
+      "kind": "followup",
+      "find": "*Recovery Package Rp99.000* sudah termasuk copy trade,",
+      "replace": "*Recovery Package* sudah termasuk copy trade,"
+    }
+  ],
+  "facts": [
+    {
+      "question": "Berapa harga bundle Recovery Plan plus Mentorship?",
+      "find": "Rp188.000 — sudah termasuk semua isi Recovery Plan, plus sesi mentorship 1-on-1 langsung dengan Master Kopingho dan tim (nilai mentorship Rp14 juta).",
+      "replace": "Harganya ada di Topik Recovery Package. Sudah termasuk semua isi Recovery Plan, plus sesi mentorship 1-on-1 langsung dengan Master Kopingho dan tim (nilai mentorship juga di Topik Recovery Package)."
+    },
+    {
+      "question": "Apa bedanya Recovery Plan biasa dengan Bundle Mentorship?",
+      "find": "Recovery Plan (Rp99rb):",
+      "replace": "Recovery Plan:"
+    },
+    {
+      "question": "Apa bedanya Recovery Plan biasa dengan Bundle Mentorship?",
+      "find": "Bundle Mentorship (Rp188rb):",
+      "replace": "Bundle Mentorship:"
+    },
+    {
+      "question": "Apa link checkout Trading Recovery Plan?",
+      "find": "Recovery Plan saja (Rp99.000):",
+      "replace": "Recovery Plan saja:"
+    },
+    {
+      "question": "Apa link checkout Trading Recovery Plan?",
+      "find": "Bundle Recovery Plan + Mentorship (Rp188.000):",
+      "replace": "Bundle Recovery Plan + Mentorship:"
+    },
+    {
+      "question": "Bagaimana cara membuka percakapan dengan lead baru dari iklan?",
+      "find": "2️⃣ Recovery Package Rp99.000 berisi",
+      "replace": "2️⃣ Recovery Package (harga dari Topik Recovery Package) berisi"
+    },
+    {
+      "question": "Berapa harga produk atau layanan utama yang ditawarkan oleh Trader's Mastermind?",
+      "find": "Recovery Package Rp99.000. Bundle Mentorship Rp188.000 hanya disebut kalau lead menanyakan mentorship 1-on-1.",
+      "replace": "Harga Recovery Package dan Bundle Mentorship ada di Topik Recovery Package. Bundle Mentorship hanya disebut kalau lead menanyakan mentorship 1-on-1."
+    },
+    {
+      "question": "Apa nama produk atau layanan utama yang ditawarkan oleh Trader's Mastermind?",
+      "find": "Recovery Package, harga Rp99.000.",
+      "replace": "Recovery Package (harga di Topik Recovery Package)."
+    },
+    {
+      "question": "Apa fitur-fitur utama dari produk atau layanan yang ditawarkan oleh Trader's Mastermind?",
+      "find": "Recovery Package Rp99.000 berisi empat hal:",
+      "replace": "Recovery Package berisi empat hal:"
+    },
+    {
+      "question": "Apa itu Trading Recovery Plan?",
+      "find": "Sekarang dijual sebagai Recovery Package seharga Rp99.000: satu paket",
+      "replace": "Sekarang dijual sebagai Recovery Package (harga di Topik Recovery Package): satu paket"
+    },
+    {
+      "question": "Bagaimana menjawab lead yang bilang mau pikir-pikir dulu atau nanti saja?",
+      "find": "Recovery Package Rp99.000 tinggal diambil",
+      "replace": "Recovery Package tinggal diambil"
+    },
+    {
+      "question": "Data apa yang harus dikumpulkan dari lead sebelum kasih harga?",
+      "find": "Tidak ada. Harga Rp99.000 dan isi paket disebut sejak balasan pertama",
+      "replace": "Tidak ada. Harga (dari Topik Recovery Package) dan isi paket disebut sejak balasan pertama"
+    },
+    {
+      "question": "Bagaimana pola follow up kalau lead tidak membalas?",
+      "find": "free signal Telegram dan Recovery Package Rp99.000.",
+      "replace": "free signal Telegram dan Recovery Package."
+    },
+    {
+      "question": "Berapa harga program Trading Recovery Plan?",
+      "find": "Recovery Package Rp99.000. Sudah termasuk",
+      "replace": "Harga Recovery Package ada di Topik Recovery Package. Sudah termasuk"
+    },
+    {
+      "question": "Kenapa harganya cuma Rp99.000? Apakah ini beneran?",
+      "find": "Harga Rp99.000 dibuat sebagai akses awal",
+      "replace": "Harga Recovery Package (lihat Topik Recovery Package) dibuat sebagai akses awal"
+    },
+    {
+      "question": "Bagaimana gaya bahasa Anya saat membalas customer?",
+      "find": "Free signal Telegram dan Recovery Package Rp99.000 disebut sejak balasan pertama",
+      "replace": "Free signal Telegram dan Recovery Package beserta harganya (dari Topik Recovery Package) disebut sejak balasan pertama"
+    },
+    {
+      "question": "Bagaimana pesan closing saat lead sudah siap daftar?",
+      "find": "*Rp99.000 sudah termasuk copy trade, ebook recovery, signal, dan pendampingan tim.*",
+      "replace": "*Recovery Package sudah termasuk copy trade, ebook recovery, signal, dan pendampingan tim.*"
+    },
+    {
+      "question": "Bagaimana menawarkan bundle mentorship saat closing?",
+      "find": "Bundle Rp188.000 berisi",
+      "replace": "Bundle (harga di Topik Recovery Package) berisi"
+    },
+    {
+      "question": "Kenapa harganya cuma Rp99.000? Apakah ini beneran?",
+      "field": "question",
+      "find": "Kenapa harganya cuma Rp99.000? Apakah ini beneran?",
+      "replace": "Kenapa harga Recovery Package murah? Apakah ini beneran?"
+    }
+  ],
+  "keep": [],
+  "topicDocs": {
+    "qna": "Sumber harga Trader's Mastermind. Angka di sini wajib disebut persis.\n\n*Harga Recovery Package:* Rp99.000, sudah termasuk copy trade, ebook recovery, signal, dan pendampingan tim. Disebut sejak balasan pertama.\n\n*Harga Bundle Mentorship:* Rp188.000, berisi semua isi Recovery Package plus sesi mentorship 1-on-1 dengan Master Kopingho dan tim (nilai mentorship Rp14 juta), 15 slot per batch. Hanya disebut kalau lead menanyakan mentorship.\n\n*Harga normal Rp1.900.000:* hanya dipakai kalau lead mempertanyakan nilai paket. Jangan dipakai sebagai pembanding di percakapan biasa.\n\n*Berapa harganya?* Recovery Package Rp99.000, sudah termasuk copy trade, ebook\nrecovery, signal, dan pendampingan tim.\n\n*Kenapa harganya cuma Rp99.000?* Harga Rp99.000 dibuat sebagai akses awal supaya trader bisa mencoba sistem lengkap kami dengan hambatan yang ringan. Walaupun harganya ringan, isinya tetap lengkap: copy trade, ebook, signal, dan pendampingan tim.",
+    "persona": "3. Anya menawarkan Recovery Package Rp99.000 sebagai solusi lengkap.\n\nJangan menahan penawaran sampai discovery selesai. Setelah menyapa lead, sebutkan free signal Telegram dan Recovery Package Rp99.000 di balasan pertama.",
+    "discovery": "Kalimat berharga dari naskah balasan pertama di bagian Umum (Balasan Pertama & Discovery). Pakai persis bersama naskah itu:\n\n2️⃣ Mulai lebih lengkap lewat Recovery Package Rp99.000.\n\n2️⃣ Kalau mau dibantu lebih lengkap, ambil *Recovery Package Rp99.000*. Di dalamnya sudah ada *copy trade, ebook panduan recovery, signal, dan pendampingan langsung dari tim*.\n\nKalau mau sekalian dibantu recovery lebih terarah, ada *Recovery Package Rp99.000* yang berisi *copy trade, ebook, signal, dan pendampingan tim*:\n\nKalau mau jalur yang lebih lengkap, ada *Recovery Package Rp99.000*: sudah termasuk *copy trade, ebook, signal, dan pendampingan tim*.\n\nKalau kakak ingin recovery dengan sistem dan tim yang mendampingi, ada *Recovery Package Rp99.000* berisi *copy trade, ebook recovery, signal, dan pendampingan tim*:\n\nDi sana kakak bisa lihat signal gratis dari tim kami. Kalau nanti mau eksekusinya lebih praktis dan ada tim yang mendampingi, upgrade ke *Recovery Package Rp99.000* — sudah ada copy trade, ebook, signal, dan pendampingan tim.\n\nTapi kalau kakak ingin bukan cuma menerima signal dan ingin ada *copy trade, ebook, serta tim yang mendampingi*, ambil Recovery Package Rp99.000 lebih cocok.",
+    "objection": "Dengan *Recovery Package Rp99.000*, kakak dapat:\n\nSetelah kakak lihat cara tim kami bekerja, kalau ingin dibantu lebih lengkap tinggal ambil Recovery Package Rp99.000.\n\n\"Kenapa murah?\" Harga Rp99.000 ini dibuat sebagai akses awal supaya trader bisa mencoba sistem lengkap kami dengan hambatan yang ringan. Walaupun harganya ringan, isinya tetap lengkap: copy trade, ebook, signal, dan pendampingan tim.",
+    "closing": "1. **Checkout Recovery Package Rp99.000** — untuk lead yang sudah siap.\n\nKalau lead menolak call: \"Sementara itu kakak bisa mulai sendiri dengan *Recovery Package Rp99.000* — sudah termasuk copy trade, ebook recovery, signal, dan pendampingan tim.\"\n\nPesan checkout boleh ditambah: *Rp99.000 sudah termasuk copy trade, ebook recovery, signal, dan pendampingan tim.*\n\nBundle Mentorship, hanya kalau lead menanyakan mentorship: Rp188.000, berisi semua isi Recovery Package plus sesi mentorship 1-on-1 dengan Master Kopingho dan tim, 15 slot per batch.",
+    "followup": "+3 hari, follow-up terakhir: \"Kalau nanti mau dibantu, *Recovery Package Rp99.000* sudah termasuk copy trade, ebook recovery, signal, dan pendampingan tim.\""
+  }
+}

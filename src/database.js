@@ -3627,7 +3627,7 @@ class Database {
   async listPlaybookProducts(companyId, { onlyActive = false } = {}) {
     if (!this.enabled) return [];
     const result = await this.pool.query(`
-      SELECT p.id, p.name, p.description, p.active,
+      SELECT p.id, p.name, p.description, p.active, p.is_default AS "isDefault",
              p.created_at AS "createdAt", p.updated_at AS "updatedAt",
              COUNT(d.id) FILTER (WHERE btrim(d.content_md) <> '')::int AS "filledKinds"
       FROM playbook_products p
@@ -3642,7 +3642,7 @@ class Database {
   async getPlaybookProduct(productId, companyId) {
     if (!this.enabled) return null;
     const result = await this.pool.query(`
-      SELECT id, name, description, active
+      SELECT id, name, description, active, is_default AS "isDefault"
       FROM playbook_products WHERE id = $1 AND company_id = $2
     `, [productId, companyId]);
     return result.rows[0] || null;
@@ -3740,7 +3740,7 @@ class Database {
     const result = await this.pool.query(`
       INSERT INTO playbook_products (company_id, name, description, created_by)
       VALUES ($1, $2, $3, $4)
-      RETURNING id, name, description, active, created_at AS "createdAt", updated_at AS "updatedAt"
+      RETURNING id, name, description, active, is_default AS "isDefault", created_at AS "createdAt", updated_at AS "updatedAt"
     `, [companyId, name.trim(), description.trim(), createdBy || null]);
     return { ...result.rows[0], filledKinds: 0 };
   }
@@ -3753,14 +3753,32 @@ class Database {
     if (patch.name !== undefined) set('name', patch.name.trim());
     if (patch.description !== undefined) set('description', patch.description.trim());
     if (patch.active !== undefined) set('active', Boolean(patch.active));
+    if (patch.isDefault !== undefined) set('is_default', Boolean(patch.isDefault));
     if (!fields.length) return this.getPlaybookProduct(productId, companyId);
     values.push(productId, companyId);
-    const result = await this.pool.query(`
+    const sql = `
       UPDATE playbook_products SET ${fields.join(', ')}, updated_at = NOW()
       WHERE id = $${values.length - 1} AND company_id = $${values.length}
-      RETURNING id, name, description, active
-    `, values);
-    return result.rows[0] || null;
+      RETURNING id, name, description, active, is_default AS "isDefault"
+    `;
+    if (!patch.isDefault) return (await this.pool.query(sql, values)).rows[0] || null;
+    // Topik bawaan paling banyak satu per company: yang lama dilepas di transaksi yang sama.
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`
+        UPDATE playbook_products SET is_default = false, updated_at = NOW()
+        WHERE company_id = $1 AND is_default AND id <> $2
+      `, [companyId, productId]);
+      const result = await client.query(sql, values);
+      await client.query('COMMIT');
+      return result.rows[0] || null;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /** Ikut menghapus playbook produk itu (FK cascade); riwayat versinya ikut hilang. */

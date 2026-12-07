@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Plus, Upload, Pencil, Power, Trash2, FileText, FlaskConical } from 'lucide-react';
+import { Plus, Upload, Pencil, Power, Trash2, FileText, FlaskConical, Star } from 'lucide-react';
 import { api, messageFromError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,8 @@ export type Product = {
   name: string;
   description: string;
   active: boolean;
+  /** Topik bawaan: dibaca AI saat percakapan belum jelas membahas Topik lain. */
+  isDefault?: boolean;
   filledKinds?: number;
 };
 
@@ -93,6 +95,16 @@ export function ProductBar({ products, active, onSelect, onChanged, onImport, on
     }
   }
 
+  async function toggleDefault() {
+    if (!current) return;
+    try {
+      await api(`/v1/playbook-products/${current.id}`, { method: 'PATCH', body: { isDefault: !current.isDefault } });
+      onChanged(current.id);
+    } catch (error) {
+      setStatus(messageFromError(error, t('knowledge.product.saveFailed')));
+    }
+  }
+
   async function remove() {
     if (!current) return;
     const ok = await confirm.confirm({
@@ -143,6 +155,7 @@ export function ProductBar({ products, active, onSelect, onChanged, onImport, on
             onClick={() => onSelect(product.id)}
           >
             {product.name}
+            {product.isDefault ? <Star aria-label={t('knowledge.product.default')} className="size-3 fill-current text-green-dark" /> : null}
             <span className="font-mono text-[9px] text-muted uppercase">
               {product.active ? t('knowledge.product.filled', { count: product.filledKinds || 0 }) : t('knowledge.product.inactive')}
             </span>
@@ -197,12 +210,17 @@ export function ProductBar({ products, active, onSelect, onChanged, onImport, on
           <p className="m-0 max-w-2xl flex-1 text-[12px] text-muted">
             {current ? (current.description || current.name) : t('knowledge.product.generalHint')}
             {current && !current.active ? <><br /><strong className="text-amber-800">{t('knowledge.product.inactiveHint')}</strong></> : null}
+            {current?.isDefault ? <><br /><span className="text-ink/75">{t('knowledge.product.defaultHint')}</span></> : null}
           </p>
           {current ? (
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1">
               <Button size="sm" variant="ghost" onClick={startEdit}><Pencil aria-hidden className="size-3.5" /> {t('knowledge.product.edit')}</Button>
               <Button size="sm" variant="ghost" onClick={() => void toggleActive()}>
                 <Power aria-hidden className="size-3.5" /> {current.active ? t('knowledge.product.deactivate') : t('knowledge.product.activate')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => void toggleDefault()} aria-pressed={Boolean(current.isDefault)}>
+                <Star aria-hidden className={cn('size-3.5', current.isDefault && 'fill-current')} />
+                {current.isDefault ? t('knowledge.product.unsetDefault') : t('knowledge.product.setDefault')}
               </Button>
               <Button size="sm" variant="ghost" className="text-danger" onClick={() => void remove()}>
                 <Trash2 aria-hidden className="size-3.5" /> {t('knowledge.product.delete')}

@@ -1740,10 +1740,20 @@ async function buildApp(overrides = {}) {
    *  4. Customer menyebut nama produk secara utuh → itu (juga memindahkan
    *     tebakan otomatis sebelumnya kalau customer berganti topik).
    *  5. Tebakan otomatis yang tersimpan.
-   *  6. Model menebak dari pesan + ringkasan; hanya disimpan kalau yakin.
+   *  6. Topik bawaan (playbook_products.is_default) bila itu satu-satunya
+   *     Topik aktif: tidak perlu model.
+   *  7. Model menebak dari pesan + ringkasan; hanya disimpan kalau yakin.
+   *  8. Model tidak yakin → Topik bawaan bila ada (tidak disimpan, supaya
+   *     pesan berikutnya tetap bisa menunjuk Topik lain).
    *
    * Tebakan disimpan supaya model tidak dipanggil di setiap pesan. Kalau semua
-   * gagal, null: AI membaca playbook umum + katalog dan bertanya sendiri.
+   * gagal dan tidak ada Topik bawaan, null: AI membaca playbook umum + katalog
+   * dan bertanya sendiri.
+   *
+   * Topik bawaan ada karena aturan harga 7 Des 2026 (harga hanya dari Topik atau
+   * integrasi): company yang menjual satu paket menaruh harganya di satu Topik,
+   * dan customer yang langsung bertanya "berapa harganya?" harus tetap
+   * mendapat Topik itu. Ditandai lewat data per company, bukan kode khusus.
    */
   async function resolveConversationProduct({ companyId, chatId, text, productId, summary }) {
     const products = await database.listPlaybookProducts(companyId, { onlyActive: true });
@@ -1767,10 +1777,13 @@ async function buildApp(overrides = {}) {
     }
     if (stored && byId.has(stored.productId)) return byId.get(stored.productId);
 
+    const fallback = products.find((product) => product.isDefault) || null;
+    if (fallback && products.length === 1) return fallback;
+
     const companyAi = await getCompanyAi(companyId);
-    if (!companyAi.enabled || !String(text || '').trim()) return null;
+    if (!companyAi.enabled || !String(text || '').trim()) return fallback;
     const noTopicKey = `${companyId}:${chatId}:${String(text).trim().toLowerCase().slice(0, 200)}`;
-    if (chatId && productNoTopicCache.has(noTopicKey)) return null;
+    if (chatId && productNoTopicCache.has(noTopicKey)) return fallback;
     const result = await llmService.generateReply(
       `${summary ? `Ringkasan percakapan sejauh ini:\n${summary}\n\n` : ''}Pesan terbaru customer:\n${text}`,
       {
@@ -1791,7 +1804,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       productNoTopicCache.add(noTopicKey);
       if (productNoTopicCache.size > 2000) productNoTopicCache.clear();
     }
-    return picked || null;
+    return picked || fallback;
   }
 
   // Pesan yang sudah dinilai "bukan topik produk mana pun" (mis. pesan pribadi) tidak dinilai ulang.
@@ -10964,7 +10977,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       params: { type: 'object', required: ['id'], properties: { id: { type: 'string', format: 'uuid' } } },
       body: {
         type: 'object', additionalProperties: false, minProperties: 1,
-        properties: { ...PRODUCT_BODY_PROPS, active: { type: 'boolean' } },
+        properties: { ...PRODUCT_BODY_PROPS, active: { type: 'boolean' }, isDefault: { type: 'boolean' } },
       },
     },
   }, async (request, reply) => {

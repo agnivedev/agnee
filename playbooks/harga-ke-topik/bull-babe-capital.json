@@ -1,0 +1,44 @@
+{
+  "company": "bull-babe-capital",
+  "notes": "Angka dolar dan Fee Bull Babe dipindah ke satu Topik bawaan 'Rebate Bull Babe' (keputusan Hanny 7 Des 2026). Pesan edukasi simulasi dipindah utuh (dua bahasa) supaya angkanya tidak terpotong; aturan kirimnya tetap di Umum.",
+  "topic": {
+    "name": "Rebate Bull Babe",
+    "isDefault": true,
+    "description": "Rebate 90% dari komisi IB untuk member Bull Babe Capital: pesan edukasi dengan contoh simulasi, minimal Withdraw, dan Fee. Berlaku untuk semua member."
+  },
+  "edits": [
+    {
+      "kind": "objection",
+      "find": "Withdraw kapan saja mulai $1.",
+      "replace": "Withdraw kapan saja (minimal Withdraw ada di Topik Rebate Bull Babe)."
+    },
+    {
+      "kind": "closing",
+      "find": "(tambah Recipient atas nama Kakak, minimal $1)",
+      "replace": "(tambah Recipient atas nama Kakak)"
+    },
+    {
+      "kind": "qna",
+      "find": "Versi Indonesia:\n\"Gini bedanya, Kak 👇\nTanpa Bull Babe: komisi IB dari tiap trade Kakak nggak balik ke Kakak, rebate-nya 0.\nLewat Bull Babe: 90% dari komisi IB itu balik ke Kakak, trade-nya profit atau loss.\nContoh simulasi: komisi IB $20 per lot, Kakak trading 10 lot sebulan → komisi $200 → Bull Babe kasih 90% = $180 balik ke Kakak, mau trade-nya profit atau loss. Tanpa Bull Babe: $0.\nTrading tetap berisiko. Rebate bukan jaminan profit atau pengganti loss.\"\nSesudah pesan ini langsung satu aksi: pertanyaan berikutnya di funnel (atau link daftar bila tahapnya sudah di situ).\n\nEnglish version (for English chats):\n\"Here is the difference 👇\nWithout Bull Babe: the IB commission from each of your trades never comes back to you, rebate 0.\nWith Bull Babe: 90% of that IB commission comes back to you, whether the trade ends in profit or loss.\nSimulation example: IB commission $20 per lot, you trade 10 lots a month → $200 commission → Bull Babe gives you 90% = $180 back, whether your trades end in profit or loss. Without Bull Babe: $0.\nTrading is still risky. Rebate is not a guarantee of profit or a replacement for losses.\"",
+      "replace": "Isi pesannya (versi Indonesia dan English) ada di Topik Rebate Bull Babe, karena memuat angka simulasi. Kirim persis seperti di sana, sesuai bahasa chat.\nSesudah pesan ini langsung satu aksi: pertanyaan berikutnya di funnel (atau link daftar bila tahapnya sudah di situ)."
+    },
+    {
+      "kind": "qna",
+      "find": "Isi Amount (minimal $1), kirim. Dibayar dalam rupiah dengan Rate yang tampil di app, Fee Rp0 untuk Kakak.",
+      "replace": "Isi Amount (minimal Withdraw ada di Topik Rebate Bull Babe), kirim. Dibayar dalam rupiah dengan Rate yang tampil di app; Fee untuk Kakak juga ada di Topik Rebate Bull Babe."
+    }
+  ],
+  "facts": [],
+  "keep": [
+    {
+      "kind": "discovery",
+      "text": "saldonya cuma $0,03",
+      "reason": "kutipan ucapan member (saldo akun brokernya), bukan harga atau angka Bull Babe"
+    }
+  ],
+  "topicDocs": {
+    "qna": "*Pesan edukasi: tanpa Bull Babe vs lewat Bull Babe.* Kapan dikirim dan aturannya ada di bagian Umum (Tanya jawab). Angka simulasi di bawah tidak boleh diubah atau dihitung ulang, dan hanya untuk chat (bukan iklan).\n\nVersi Indonesia:\n\"Gini bedanya, Kak 👇\nTanpa Bull Babe: komisi IB dari tiap trade Kakak nggak balik ke Kakak, rebate-nya 0.\nLewat Bull Babe: 90% dari komisi IB itu balik ke Kakak, trade-nya profit atau loss.\nContoh simulasi: komisi IB $20 per lot, Kakak trading 10 lot sebulan → komisi $200 → Bull Babe kasih 90% = $180 balik ke Kakak, mau trade-nya profit atau loss. Tanpa Bull Babe: $0.\nTrading tetap berisiko. Rebate bukan jaminan profit atau pengganti loss.\"\n\nEnglish version (for English chats):\n\"Here is the difference 👇\nWithout Bull Babe: the IB commission from each of your trades never comes back to you, rebate 0.\nWith Bull Babe: 90% of that IB commission comes back to you, whether the trade ends in profit or loss.\nSimulation example: IB commission $20 per lot, you trade 10 lots a month → $200 commission → Bull Babe gives you 90% = $180 back, whether your trades end in profit or loss. Without Bull Babe: $0.\nTrading is still risky. Rebate is not a guarantee of profit or a replacement for losses.\"\n\n*Cara Withdraw, angka:* Isi Amount (minimal $1), kirim. Dibayar dalam rupiah dengan Rate yang tampil di app, Fee Rp0 untuk Kakak.",
+    "objection": "- Member ragu karena belum pernah dengar Bull Babe: tawarkan mulai dari satu akun dulu, cek rebate di Dashboard sendiri, Withdraw kapan saja mulai $1.",
+    "closing": "- Rebate sudah tercatat: \"Rebate Kakak sudah tercatat di app. Kalau saldonya sudah cukup, bisa Kakak withdraw lewat menu Withdraw (tambah Recipient atas nama Kakak, minimal $1). Dibayar tiap Jumat pukul 11.00 dan 15.00 WIB, tanpa biaya.\""
+  }
+}

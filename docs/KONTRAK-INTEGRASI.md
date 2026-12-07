@@ -277,8 +277,9 @@ Keputusan Hanny 7 Des: **langsung berlaku**. Company yang diikutkan bawaannya `o
 | | `shadow` / `on` | mode untuk semua company di daftar; entri `slug:mode` tetap menang |
 
 Saklar ini terpisah dari saklar per pemasangan (bagian 12a): AI memakai integrasi deklaratif hanya bila keduanya
-menyala. Urutan nyala: (1) pastikan harga company itu ada di Topik playbook atau integrasi, bukan di bagian Umum (bagian 12b),
-(2) tambahkan slug company ke `INTEGRATION_CONTRACT_COMPANIES`, (3) baca jejak topik `integrasi` di hari pertama.
+menyala. Urutan nyala: (1) pastikan harga company itu ada di Topik playbook atau integrasi, bukan di bagian Umum (bagian 12b;
+untuk semua company sekaligus lihat bagian 12c), (2) tambahkan slug company (atau `*`) ke `INTEGRATION_CONTRACT_COMPANIES`,
+(3) baca jejak topik `integrasi` di hari pertama.
 `slug:shadow` dipakai hanya bila perlu menyelidiki tanpa mengubah balasan. Menyalakan hanya atas perintah Hanny.
 
 ## 12a. Pemasangan per company (tabel `integration_installs`, layar Pasang integrasi)
@@ -346,10 +347,108 @@ kode tidak lagi membacanya. Migrasi `123_neutralize_allow_playbook_prices.sql` m
 menandai kolomnya USANG; kolom belum di-drop karena kontainer lain (`agnee-mcp-1`) dan rollback ke versi lama masih
 membacanya lewat `getCompanyConfig`. DROP COLUMN menyusul di migrasi terpisah.
 
-Sebelum menyalakan kontrak untuk sebuah company, cek harga di bagian Umum-nya. Per 7 Des: ESBEJE 0 harga di playbook
-(semua dari DealPOS), Beweix harga di 4 Topik (patuh), TM 18 harga di Umum, Bull Babe 12 harga di Umum. Memindahkan
-harga TM dan Bull Babe ke Topik adalah perubahan data produksi, hanya atas perintah Hanny.
+Sebelum menyalakan kontrak untuk sebuah company, cek harga di bagian Umum-nya (`scripts/move-prices-to-topic.js --audit`).
+Per 7 Des di produksi: TM dan Bull Babe memuat harga di Umum dan Fakta, ESBEJE satu contoh format (`Rp 104.000`), company
+lain 0. Rencana pemindahannya dan cara menjalankan ada di bagian 12c.
 Tes: `test/integration-playbook-prices.test.js`, `test/price-source-rule.test.js`, `test/price-detect.test.js`.
+
+## 12c. Memindahkan harga ke Topik dan menyalakan kontrak untuk semua company
+
+### Topik bawaan (migrasi 124)
+
+`playbook_products.is_default`: paling banyak satu Topik per company (partial unique index). Dipakai bila percakapan
+belum jelas membahas Topik lain: chat yang sudah menempel ke Topik tetap memakai Topik itu; penebak Topik (model) tetap
+menang bila ia memilih Topik; bila tidak ada pilihan, AI tidak dinyalakan, atau pesan kosong, AI membaca Topik bawaan.
+Company dengan satu Topik bawaan tidak memanggil penebak sama sekali. Cadangan ini tidak disimpan ke `chat_products`,
+jadi chat bisa pindah Topik nanti. Tanpa Topik bawaan perilaku sama seperti sebelumnya. Diatur di Latih AI > Playbook
+(bintang di chip, tombol "Jadikan bawaan"/"Lepas bawaan") atau `"default": true` di `produk.json` seed. Akibatnya Topik
+bawaan selalu ikut di prompt chat company itu (tambahan prompt, sama seperti Topik yang terpilih).
+
+Tanpa Topik bawaan, pertanyaan langsung "berapa harganya?" di company yang punya Topik tapi belum menempel ke chat bisa
+tidak memilih Topik apa pun; saat kontrak `on` angka harganya dibuang (sesuai desain: tanpa sumber, tanpa angka).
+
+### Rencana per company (`playbooks/harga-ke-topik/<slug>.json`)
+
+Dibuat dari dump playbook produksi 7 Des (baca-saja). Data, bukan kode: skripnya sama untuk semua company.
+
+| Company | Isi rencana | Dibiarkan di Umum (alasan di berkas) |
+|---|---|---|
+| tradersmastermind | Topik baru "Recovery Package" (bawaan); 6 dokumen Umum + 16 Fakta disunting (harga diganti rujukan tanpa angka); 6 dokumen Topik memuat Rp99.000, Bundle Rp188.000, nilai mentorship Rp14 juta, harga normal Rp1.900.000 | tidak ada |
+| bull-babe-capital | Topik baru "Rebate Bull Babe" (bawaan); 3 dokumen Umum disunting; pesan edukasi ID+EN dengan contoh simulasi dolar, minimal Withdraw $1, Fee Rp0 pindah ke 3 dokumen Topik | `saldonya cuma $0,03` (kutipan ucapan member, bukan harga) |
+| esbeje | tanpa Topik; contoh `Rp 104.000 per zak` di persona diganti `Rp <harga DealPOS> per zak` (`drop`: angka DealPOS asli yang bisa basi) | `di atas Rp 5 juta` ×2 (ambang internal VB, bukan harga jual) |
+| company lain | tidak ada (audit 7 Des: 0 angka uang di Umum/Fakta) | |
+
+Seed `playbooks/bull-babe-capital/` (umum.md, rebate-bull-babe.md, produk.json) dan `playbooks/esbeje/umum.md` sudah
+disamakan dengan rencana. TM tidak punya seed.
+
+Knowledge pack (`knowledge/clients/agnee`, `knowledge/clients/tradersmastermind`) masih memuat angka harga lama. Saat
+kontrak `on` pack bukan sumber harga, jadi angkanya dibuang dari balasan; company yang ingin AI menyebut harga paket itu
+perlu Topik.
+
+### Urutan wajib
+
+Menyalakan kontrak SEBELUM data dipindah membuat TM kehilangan harganya (di salinan: AI menjawab "belum bisa memastikan
+angkanya"). Urutannya:
+
+1. Deploy kode (migrasi 123 + 124). Kontrak masih mati, balasan tidak berubah.
+2. Pindahkan data playbook (di bawah), lalu pastikan dry-run kedua tidak menemukan perubahan.
+3. Tambahkan `INTEGRATION_CONTRACT_COMPANIES=*` ke `/opt/agnee/.env`, lalu recreate app dan mcp. Env dibaca saat
+   kontainer dibuat, jadi tanpa recreate tidak berlaku. Recreate memutus WhatsApp sebentar. Hanya atas perintah Hanny.
+
+### Perintah (di server, `cd /opt/agnee`)
+
+Image tidak memuat `scripts/` dan `playbooks/`, jadi keduanya di-mount dari checkout (sudah ditarik deploy). Kontainer
+berjalan sebagai uid 1000, jadi folder cadangan harus bisa ditulis uid itu.
+
+```bash
+mkdir -p /opt/agnee/backups/harga-ke-topik && chown 1000:1000 /opt/agnee/backups/harga-ke-topik
+```
+
+Dry-run (tidak menulis, menampilkan diff per dokumen dan Fakta):
+
+```bash
+docker compose run --rm --no-deps -T -v /opt/agnee/scripts:/app/scripts:ro -v /opt/agnee/playbooks:/app/playbooks:ro -v /opt/agnee/backups/harga-ke-topik:/backup app node scripts/move-prices-to-topic.js playbooks/harga-ke-topik/tradersmastermind.json playbooks/harga-ke-topik/bull-babe-capital.json playbooks/harga-ke-topik/esbeje.json
+```
+
+Apply: perintah yang sama ditambah `--apply --backup-dir /backup`. Tiap company ditulis dalam satu transaksi; sebelum
+menulis, semua produk dan dokumen playbook company itu plus Fakta yang disentuh disimpan ke
+`/opt/agnee/backups/harga-ke-topik/harga-ke-topik-<slug>-<waktu>.json`. Dokumen yang disunting mendapat versi baru di
+`playbook_doc_versions` (riwayat Latih AI tetap ada). Rencana yang ditolak pemeriksaan tidak menulis dan tidak membuat
+cadangan.
+
+Verifikasi: jalankan ulang dry-run; tiap company harus `Ringkas: 0 dokumen Umum, 0 Fakta, 0 dokumen Topik baru` (Topik berstatus `sudah`). Lalu audit:
+
+```bash
+docker compose run --rm --no-deps -T -v /opt/agnee/scripts:/app/scripts:ro app node scripts/move-prices-to-topic.js --audit
+```
+
+Lalu nyalakan kontrak: tambahkan satu baris `INTEGRATION_CONTRACT_COMPANIES=*` di `/opt/agnee/.env`, kemudian
+`docker compose up -d app mcp` (recreate; bila override jaringan dipakai, lewat `COMPOSE_FILE` di `.env` seperti deploy).
+
+### Rollback
+
+- **Kontrak** (cepat, tanpa menyentuh data): tambahkan `INTEGRATION_CONTRACT=off` (saklar darurat) atau hapus baris
+  `INTEGRATION_CONTRACT_COMPANIES`, lalu `docker compose up -d app mcp`. Harga yang sudah pindah ke Topik tetap dipakai
+  AI saat kontrak mati, karena saat mati seluruh prompt adalah sumber harga.
+- **Data playbook** per company, dari file cadangan (simulasi dulu, lalu `--apply`):
+
+```bash
+docker compose run --rm --no-deps -T -v /opt/agnee/scripts:/app/scripts:ro -v /opt/agnee/backups/harga-ke-topik:/backup app node scripts/move-prices-to-topic.js --rollback /backup/harga-ke-topik-<slug>-<waktu>.json
+```
+
+  Rollback menghapus Topik yang dibuat sesudah cadangan, mengembalikan setelan Topik lama, memulihkan isi dokumen
+  sebagai versi baru, dan mengembalikan Fakta. Diuji di salinan produksi: hasilnya sama persis dengan dump sebelum
+  pemindahan, dan apply ulang sesudahnya tetap jalan.
+- **Kode**: migrasi 124 hanya menambah kolom; versi lama mengabaikannya.
+
+### Hasil uji di salinan produksi (Postgres lokal, model di-stub, 7 Des)
+
+Tujuh company (TM, Bull Babe, ESBEJE, Beweix, AL Gold FX, agnive-hanny, Citilux), pertanyaan harga dan pertanyaan
+biasa, lewat `/v1/coach/simulate` dan jalur chat (`generateAutoReply`), kontrak `on` dan mati, sesudah pemindahan:
+balasan biasa sama persis on vs mati di ketujuh company; TM Rp99.000/Rp188.000 lolos lewat Topik bawaan tanpa penebak,
+harga basi dari pack (Rp4.900.000) dibuang; Bull Babe simulasi dolar utuh; ESBEJE harga katalog DealPOS lolos; Beweix
+harga lolos saat Topik terpilih, dibuang saat Topik tidak jelas; AL Gold FX dan Citilux harga karangan dibuang (on maupun
+mati). Tes otomatis: `test/move-prices-to-topic.test.js`, `test/topik-bawaan.test.js`.
 
 ## 13. Integrasi yang ada vs kontrak (audit 7 Des 2026)
 

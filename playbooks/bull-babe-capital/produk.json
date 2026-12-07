@@ -1,5 +1,12 @@
 {
   "company": "bull-babe-capital",
   "umum": "umum.md",
-  "produk": []
+  "produk": [
+    {
+      "name": "Rebate Bull Babe",
+      "file": "rebate-bull-babe.md",
+      "description": "Rebate 90% dari komisi IB untuk member Bull Babe Capital: pesan edukasi dengan contoh simulasi, minimal Withdraw, dan Fee. Berlaku untuk semua member.",
+      "default": true
+    }
+  ]
 }

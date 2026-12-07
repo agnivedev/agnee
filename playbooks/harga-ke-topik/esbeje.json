@@ -1,0 +1,32 @@
+{
+  "company": "esbeje",
+  "notes": "Harga jual ESBEJE berasal dari DealPOS (integrasi), jadi tidak ada Topik. Bagian Umum hanya memuat satu contoh format harga dan dua ambang VB; dinilai satu per satu di bawah.",
+  "topic": null,
+  "edits": [
+    {
+      "kind": "persona",
+      "find": "(mis. \"Rp 104.000 per zak\")",
+      "replace": "(mis. \"Rp <harga DealPOS> per zak\")"
+    }
+  ],
+  "facts": [],
+  "topicDocs": {},
+  "keep": [
+    {
+      "kind": "handoff",
+      "text": "perkiraan order di atas Rp 5 juta",
+      "reason": "ambang internal penggolongan VB (volume besar) untuk serah ke tim, bukan harga jual; tidak untuk disebut sebagai harga ke customer"
+    },
+    {
+      "kind": "discovery",
+      "text": "perkiraan nilai order di atas Rp 5 juta",
+      "reason": "ambang internal yang sama (definisi VK/VB), bukan harga jual"
+    }
+  ],
+  "drop": [
+    {
+      "key": "idr:104000",
+      "reason": "\"Rp 104.000 per zak\" adalah contoh format, tapi angkanya harga DealPOS asli MU 301 pada Nov 2026. Saat kontrak on, angka itu tidak sah dari bagian Umum dan bisa basi; diganti placeholder supaya AI selalu mengambil angka dari DealPOS."
+    }
+  ]
+}

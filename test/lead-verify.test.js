@@ -31,7 +31,7 @@ function signed(body, { secret = SECRET, timestamp = Date.now() } = {}) {
 
 const body = (broker, registrations, extra = {}) => ({ version: 1, source: 'anduman', broker, registrations, ...extra });
 
-async function app(t, { secret = SECRET, leads = seedLeads() } = {}) {
+async function app(t, { secret = SECRET, leads = seedLeads(), gate = null } = {}) {
   const stages = [];
   const database = {
     enabled: true, connected: true,
@@ -64,6 +64,16 @@ async function app(t, { secret = SECRET, leads = seedLeads() } = {}) {
     },
     async setPipelineStage(chatId, stage, by, companyId) { stages.push({ chatId, stage, by, companyId }); return { chatId, pipelineStage: stage }; },
   };
+  if (gate) {
+    // Pagar kirim proaktif + daftar STOP, bentuk sama dengan outbound-requires-inbound.test.js.
+    Object.assign(database, {
+      async listBroadcastOptOuts() { if (gate.optOutError) throw new Error('db down'); return (gate.optOuts || []).map((chatId) => ({ chatId })); },
+      async getOutboundRequiresInbound() { return gate.on !== false; },
+      async countInboundMessages(_c, chatId) { return (gate.inbound || []).filter((id) => id === chatId).length; },
+      async hasInboundFromPhone(_c, phone) { return (gate.inbound || []).some((id) => id.startsWith(phone)); },
+      async phoneForLid() { return null; },
+    });
+  }
   process.env.LEAD_VERIFY_SECRET = secret;
   process.env.LEAD_WEBHOOK_COMPANY = 'bb';
   const instance = await buildApp({ logger: false, startupEnabled: false, demoMode: true, database, sessionSecret: 'lv-session' });
@@ -82,7 +92,7 @@ test('email cocok (tanpa beda huruf besar): lead terverifikasi dan dikonfirmasi 
   const { server, leads, stages, sentTo } = await app(t);
   const res = await server.inject({ method: 'POST', url: '/webhook/lead-verify', ...signed(body('Exness', [{ email: 'rina@example.COM', registeredAt: '2026-10-14' }, { email: 'orang-lain@example.com' }])) });
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.json(), { ok: true, received: 2, matched: 1, confirmed: 1, alreadyConfirmed: 0, failed: 0 });
+  assert.deepEqual(res.json(), { ok: true, received: 2, matched: 1, confirmed: 1, alreadyConfirmed: 0, failed: 0, skipped: 0 });
   assert.equal(leads[0].status, 'verified');
   assert.ok(leads[0].confirmationSentAt);
   assert.deepEqual(stages, [{ chatId: '6281111111111@c.us', stage: 'closing', by: 'lead-verify', companyId: 'company-bb' }]);
@@ -182,7 +192,7 @@ const wpBody = (rows, extra = {}) => ({ version: 1, source: 'bullbabe-wp', broke
 test('WordPress: email broker (beda dari email member) mengonfirmasi lead Valetax', async (t) => {
   const { server, leads, stages, sentTo } = await app(t);
   const res = await server.inject({ method: 'POST', url: '/webhook/lead-verify', ...signed(wpBody([{ email: 'Dewi.Trade@valetax.test' }])) });
-  assert.deepEqual(res.json(), { ok: true, received: 1, matched: 1, confirmed: 1, alreadyConfirmed: 0, failed: 0 });
+  assert.deepEqual(res.json(), { ok: true, received: 1, matched: 1, confirmed: 1, alreadyConfirmed: 0, failed: 0, skipped: 0 });
   assert.equal(leads[3].status, 'verified');
   assert.deepEqual(stages, [{ chatId: '6284444444444@c.us', stage: 'closing', by: 'lead-verify', companyId: 'company-bb' }]);
   assert.equal((await sentTo('6284444444444@c.us')).length, 1);
@@ -208,4 +218,48 @@ test('source yang tidak dikenal ditolak', async (t) => {
   const { server } = await app(t);
   const res = await server.inject({ method: 'POST', url: '/webhook/lead-verify', ...signed(wpBody([{ submissionId: 'member-12' }], { source: 'lainnya' })) });
   assert.equal(res.statusCode, 400);
+});
+
+/*
+ * Aturan Hanny 3 Des 2026: Rosa tidak WA duluan ke nomor yang belum pernah chat, dan nomor STOP tidak dikirimi.
+ * Lead tetap terverifikasi (pipeline closing); konfirmasi yang ditahan tidak ditandai terkirim.
+ */
+test('pagar: nomor yang belum pernah chat tidak dikirimi konfirmasi; sesudah member chat, kiriman berikutnya mengirim', async (t) => {
+  const gate = { on: true, inbound: [] };
+  const { server, leads, stages, sentTo } = await app(t, { gate });
+  const res = await server.inject({ method: 'POST', url: '/webhook/lead-verify', ...signed(body('Exness', [{ email: 'rina@example.com' }])) });
+  assert.deepEqual(res.json(), { ok: true, received: 1, matched: 1, confirmed: 0, alreadyConfirmed: 0, failed: 0, skipped: 1 });
+  assert.equal(leads[0].status, 'verified');
+  assert.equal(leads[0].confirmationSentAt, null);
+  assert.equal(stages.length, 1);
+  assert.equal((await sentTo('6281111111111@c.us')).length, 0);
+
+  gate.inbound.push('6281111111111@c.us');
+  const again = await server.inject({ method: 'POST', url: '/webhook/lead-verify', ...signed(body('Exness', [{ email: 'rina@example.com' }])) });
+  assert.equal(again.json().confirmed, 1);
+  assert.equal((await sentTo('6281111111111@c.us')).length, 1);
+});
+
+test('pagar: nomor STOP tidak dikirimi walau sudah pernah chat', async (t) => {
+  const { server, leads, sentTo } = await app(t, { gate: { on: true, inbound: ['6281111111111@c.us'], optOuts: ['6281111111111@c.us'] } });
+  const res = await server.inject({ method: 'POST', url: '/webhook/lead-verify', ...signed(body('Exness', [{ email: 'rina@example.com' }])) });
+  assert.equal(res.json().skipped, 1);
+  assert.equal(res.json().confirmed, 0);
+  assert.equal(leads[0].status, 'verified');
+  assert.equal((await sentTo('6281111111111@c.us')).length, 0);
+});
+
+test('pagar: daftar STOP tak terbaca = tahan kiriman (jangan kirim ke orang yang mungkin sudah berhenti)', async (t) => {
+  const { server, sentTo } = await app(t, { gate: { on: true, inbound: ['6281111111111@c.us'], optOutError: true } });
+  const res = await server.inject({ method: 'POST', url: '/webhook/lead-verify', ...signed(body('Exness', [{ email: 'rina@example.com' }])) });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().skipped, 1);
+  assert.equal((await sentTo('6281111111111@c.us')).length, 0);
+});
+
+test('pagar: saklar chat-dulu mati dan nomor bukan STOP: konfirmasi tetap terkirim', async (t) => {
+  const { server, sentTo } = await app(t, { gate: { on: false, inbound: [] } });
+  const res = await server.inject({ method: 'POST', url: '/webhook/lead-verify', ...signed(body('Exness', [{ email: 'rina@example.com' }])) });
+  assert.equal(res.json().confirmed, 1);
+  assert.equal((await sentTo('6281111111111@c.us')).length, 1);
 });

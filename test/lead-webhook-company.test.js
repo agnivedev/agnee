@@ -100,7 +100,7 @@ test('verifikasi per company: brokerEmail cocok, template company dipakai, compa
   const { server, leads, sentTo } = await app(t);
   await lead(server, 'acme', leadBody(), 'secret-lead-acme');
   const res = await verify(server, 'acme', { version: 1, source: 'acme-robot', broker: 'valetax', registrations: [{ email: 'DEWI.T@broker.test' }] }, 'secret-verify-acme');
-  assert.deepEqual(res.json(), { ok: true, received: 1, matched: 1, confirmed: 1, alreadyConfirmed: 0, failed: 0 });
+  assert.deepEqual(res.json(), { ok: true, received: 1, matched: 1, confirmed: 1, alreadyConfirmed: 0, failed: 0, skipped: 0 });
   assert.equal(leads[0].status, 'verified');
   assert.equal((await sentTo('628123456789@c.us')).at(-1).body, 'Hai Dewi! Akun Valetax aktif di Acme Trading.');
   const again = await verify(server, 'acme', { version: 1, source: 'acme-robot', broker: 'Valetax', registrations: [{ submissionId: 'a1' }] }, 'secret-verify-acme');

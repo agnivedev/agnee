@@ -132,12 +132,14 @@ test('runner: mati tanpa company, dan tidak jalan di luar jendela', async () => 
 });
 
 test('tiap sentuhan tindak lanjut: paling banyak satu link dan berakhir dengan satu aksi konkret', () => {
-  const ACTION = /(nama lengkap|full name|\/go\/|nomor akun|account number|SUDAH DEPOSIT|DEPOSIT DONE|SUDAH TRADING|TRADING DONE|menu Friends|Friends menu)/i;
+  const ACTION = /(nama lengkap|full name|\/go\/|#connect|youtu\.be|SUDAH DEPOSIT|DEPOSIT DONE|SUDAH TRADING|TRADING DONE|menu Friends|Friends menu)/i;
+  // Link dihitung termasuk yang ditulis tanpa https (wizard app, video), seperti template T1.
+  const LINK = /https?:\/\/|(?:^|\s)(?:app\.bullbabecapital\.com|youtu\.be)\//g;
   for (const [stage, texts] of Object.entries(fu.TEXT)) {
     for (const lang of ['id', 'en']) {
       for (let i = 1; i <= 3; i += 1) {
         const t = fu.messageFor(row({ lang }), stage, i);
-        assert.ok((t.match(/https?:\/\//g) || []).length <= 1, `${stage} ${lang} ${i}: maks satu link`);
+        assert.ok((t.match(LINK) || []).length <= 1, `${stage} ${lang} ${i}: maks satu link`);
         assert.match(t, ACTION, `${stage} ${lang} ${i}: harus ada aksi`);
         assert.ok((t.match(/\?/g) || []).length <= 1, `${stage} ${lang} ${i}: maks satu pertanyaan`);
       }
@@ -149,4 +151,23 @@ test('tidak dobel dengan pesan dari WordPress: 20 jam sesudah event member (samb
   const base = row({ memberStatus: 'created', lastInboundAt: at(WIB10, -100 * H) });
   assert.equal(fu.decide({ ...base, memberLastEventAt: at(WIB10, -3 * H) }, WIB10).reason, 'wp_message_gap');
   assert.equal(fu.decide({ ...base, memberLastEventAt: at(WIB10, -21 * H) }, WIB10).send, true);
+});
+
+test('connect lewat wizard app, bukan nomor akun ke chat: no_broker_signup #2 dan tahap no_account_number', () => {
+  const ASK_NUMBER = /(kirim (?:email login|nomor akun)[^.]*ke sini|send (?:your )?(?:trading account number|.*login email)[^.]*here|ajukan Connect|submit the Connect)/i;
+  for (const lang of ['id', 'en']) {
+    const r = row({ lang });
+    const signup2 = fu.messageFor(r, 'no_broker_signup', 2);
+    assert.match(signup2, /app\.bullbabecapital\.com\/#connect/, `no_broker_signup ${lang} 2: arahkan ke wizard`);
+    assert.doesNotMatch(signup2, ASK_NUMBER);
+    for (let i = 1; i <= 3; i += 1) {
+      const t = fu.messageFor(r, 'no_account_number', i);
+      assert.doesNotMatch(t, ASK_NUMBER, `no_account_number ${lang} ${i}: jangan minta nomor akun ke chat`);
+      assert.match(t, /app\.bullbabecapital\.com\/#connect|youtu\.be\/EHt2E3863M4/, `no_account_number ${lang} ${i}: wizard atau video`);
+      assert.doesNotMatch(t, /\{(app|video|link|broker)\}/, 'penanda terisi');
+      assert.doesNotMatch(t, /gagal/i);
+    }
+  }
+  assert.match(fu.messageFor(row({ lang: 'id' }), 'no_account_number', 2), /youtu\.be\/EHt2E3863M4/);
+  assert.match(fu.messageFor(row({ lang: 'id' }), 'no_account_number', 3), /balas chat ini/);
 });

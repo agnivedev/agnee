@@ -311,15 +311,16 @@ function nextStep(state = {}) {
   if (rank >= STAGE_RANK.processing || state.connectSubmitted) {
     return { key: 'processing', guidance: [...guidance, 'Akun sudah diajukan dan sedang dicek. Jangan bilang Connected sebelum sistem mengabari; jawab status dari cek_member.'] };
   }
+  // Sejak T1 2 langkah (agnee PR #9): connect lewat wizard di app, bukan nomor akun dikirim ke chat.
   if (a.punya_akun === 'belum') {
     return {
       key: 'daftar_broker',
-      guidance: [...guidance, `Pesan ini berisi SATU link saja: ${goLink(state.broker) || '(broker ini belum punya link, teruskan ke tim)'}, dengan satu kalimat "daftar pakai email yang sama dengan akun Bull Babe", lalu satu aksi: "kirim nomor akun trading-nya ke sini kalau sudah jadi". Jangan menempelkan langkah panjang atau link lain; langkah rinci dari playbook hanya bila member bertanya. Bila member bilang sudah selesai daftar, catat punya_akun=sudah.`],
+      guidance: [...guidance, `Pesan ini berisi SATU link saja: ${goLink(state.broker) || '(broker ini belum punya link, teruskan ke tim)'}, dengan satu kalimat "daftar pakai email yang sama dengan akun Bull Babe", lalu satu aksi: "kalau sudah jadi, kabari aku ya, nanti aku tunjukkan cara hubungkannya di app". Jangan meminta nomor akun trading dikirim ke chat. Jangan menempelkan langkah panjang atau link lain; langkah rinci dari playbook hanya bila member bertanya. Bila member bilang sudah selesai daftar, catat punya_akun=sudah.`],
     };
   }
   return {
     key: 'nomor_akun',
-    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Satu langkah per pesan: minta email login broker dan nomor akun trading (jangan password), lalu ajukan dengan ajukan_connect bila alatnya ada (kalau tidak ada: "Siap kak, kami cek yah" dan teruskan ke tim). Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
+    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Langkah berikutnya SATU: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (isi email login broker dan nomor akun trading di sana; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. Jangan meminta nomor akun dikirim ke chat. Hanya bila member sendiri minta dibantu lewat chat (atau wizard tidak bisa dipakai) dan alat ajukan_connect ada: minta email login broker dan nomor akun di sini lalu ajukan (kalau alatnya tidak ada: "Siap kak, kami cek yah" dan teruskan ke tim). Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
     action: 'ajukan_connect',
   };
 }
@@ -520,7 +521,8 @@ function preConnectComplete(state) {
 const GUIDE = [
   '## FUNNEL PENDAFTARAN LEWAT CHAT (alat catat_funnel)',
   '- Ikuti "Pertanyaan berikutnya" di catatan funnel: satu pertanyaan per pesan, casual. Jawaban member dicatat dengan catat_funnel, lalu ikuti arahan yang kembali.',
-  '- Urutan sebelum connect: paham rebate? → biasa trading di broker apa? → sudah punya akun broker pilihan? → seberapa sering trading? → email untuk akun Bull Babe (daftar_member) → link daftar atau panduan pindah IB → email login broker + nomor akun (ajukan_connect).',
+  '- Urutan sebelum connect: paham rebate? → biasa trading di broker apa? → sudah punya akun broker pilihan? → seberapa sering trading? → email untuk akun Bull Babe (daftar_member) → link daftar atau panduan pindah IB → hubungkan akun di wizard Hubungkan broker app.bullbabecapital.com/#connect (video youtu.be/EHt2E3863M4).',
+  '- Nomor akun trading TIDAK diminta lewat chat (kecuali broker terpandu tim yang arahannya menyebut lain). ajukan_connect hanya cadangan bila member sendiri minta dibantu lewat chat atau wizard tidak bisa dipakai.',
   '- Sesudah Connected: sudah deposit? → sudah buka posisi pertama? Deposit dilaporkan member sendiri: catat sudah_deposit=sudah bila member bilang sudah deposit (termasuk balasan "SUDAH DEPOSIT").',
   '- Jangan menanyakan ulang yang sudah tercatat. Kalau member menjawab beberapa sekaligus, catat semuanya dan lompat ke pertanyaan yang belum.',
   '- Pengecualian: pendaftar baru yang akun Bull Babe-nya sudah jadi lewat situs (langkah broker signup di catatan funnel) TIDAK melewati tanya-jawab. Balasan pertama langsung template 2 langkah (link daftar broker, wizard Hubungkan broker, video); pertanyaan dijawab sesudahnya.',

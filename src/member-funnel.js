@@ -20,6 +20,7 @@
  */
 
 const crypto = require('node:crypto');
+const memberWaFunnel = require('./member-wa-funnel.js');
 
 const STAGES = ['signup', 'processing', 'connected', 'rebate', 'wd'];
 const rank = (stage) => STAGES.indexOf(stage);
@@ -68,7 +69,7 @@ const EVENT_LABEL = {
   withdrawal_failed: 'WD gagal, saldo dikembalikan',
   stage: 'status akun diperbarui',
   welcome_otp: 'sambutan Rosa: masukkan Verification code',
-  welcome_password: 'sambutan Rosa: atur password lalu Login',
+  welcome_password: 'sambutan Rosa: akun Bull Babe jadi, langkah berikutnya daftar broker lalu hubungkan di app',
   welcome_broker: 'sambutan Rosa: pilih broker',
   welcome_connect: 'sambutan Rosa: Connect account',
   welcome_processing: 'sambutan Rosa: akun sedang dicek',
@@ -112,6 +113,8 @@ const STEP_TEXT = {
     id: 'Langkah berikutnya: masukkan Verification code 6 angka yang kami kirim ke email Kakak. Belum masuk? Cek folder spam dulu, lalu tekan Resend code.',
     en: 'Next step: enter the 6-digit Verification code we emailed you. Nothing yet? Check your spam folder first, then tap Resend code.',
   },
+  // Hanya untuk akun yang dibuat dari chat (member-create, password acak). Pendaftar dari form membuat password
+  // sendiri sebelum OTP (bullbabe PR #113, 6 Des 2026), jadi sambutan langkah ini untuk mereka = template T1 (welcomeText).
   password: {
     id: `Langkah berikutnya: buka email dari kami lalu tekan "Atur password", kemudian Login di ${APP}.`,
     en: `Next step: open our email and tap "Set password", then Login at ${APP}.`,
@@ -156,11 +159,24 @@ function firstName(name) {
   return String(name || '').trim().split(/\s+/)[0].slice(0, 40);
 }
 
-/** Teks sambutan untuk satu langkah. `intro` = sertakan penjelasan singkat Bull Babe (hanya pesan pertama ke member). */
-function welcomeText({ step, name = '', language = 'id', intro = true } = {}) {
+/**
+ * Teks sambutan untuk satu langkah. `intro` = sertakan penjelasan singkat Bull Babe (hanya pesan pertama ke member).
+ * Langkah password: akun dari form (chatCreated false) mendapat template T1 2 langkah (daftar broker lewat
+ * link /go/, lalu wizard Hubungkan broker), sama dengan balasan pertama Rosa; `broker` = nama broker, `url` = link /go/.
+ * Hanya akun yang dibuat dari chat (password acak) yang masih diminta "Atur password".
+ */
+function welcomeText({ step, name = '', language = 'id', intro = true, chatCreated = false, broker = '', url = '' } = {}) {
   if (!STEP_TEXT[step]) return '';
   const en = language === 'en';
   const lang = en ? 'en' : 'id';
+  if (step === 'password' && !chatCreated) {
+    return memberWaFunnel.brokerSignupText({
+      lang,
+      name,
+      broker: broker || (en ? 'broker' : 'broker pilihan kamu'),
+      url: url || `${memberWaFunnel.SITE}/#broker`,
+    });
+  }
   const first = firstName(name);
   const hi = en ? `Hi${first ? ` ${first}` : ''}, I'm Rosa from Bull Babe Capital.` : `Halo${first ? ` Kak ${first}` : ' Kak'}, aku Rosa dari Bull Babe Capital.`;
   // Sapaan memakai "Kak"; teks langkah sudah memakai "Kakak".

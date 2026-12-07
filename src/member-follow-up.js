@@ -89,7 +89,7 @@ function decide(row, now = new Date()) {
 
 /* ── Templat ─────────────────────────────────────────────────────────── */
 
-// {broker} {link}. Tanpa sinyal, janji profit, nominal deposit, kata gagal/ditolak. STOP disebut di sentuhan pertama tiap tahap.
+// {broker} {link} {app} (wizard Hubungkan broker) {video}. Tanpa sinyal, janji profit, nominal deposit, kata gagal/ditolak. STOP disebut di sentuhan pertama tiap tahap.
 const TEXT = {
   // Arahan Hanny 1 Des: satu jalur, satu aksi per pesan (satu link atau satu balasan yang diminta).
   no_email: {
@@ -107,25 +107,27 @@ const TEXT = {
   no_broker_signup: {
     id: [
       'Kak, daftar {broker} lewat link ini ya, pakai email yang sama dengan akun Bull Babe: {link} (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Sudah selesai daftar {broker}, Kak? Kalau sudah, kirim nomor akun trading-nya ke sini. Kalau belum, linknya: {link}',
+      'Sudah selesai daftar {broker}, Kak? Kalau sudah, tinggal hubungkan akunnya di app lewat wizard Hubungkan broker: {app}\nKalau belum, link daftarnya ada di pesanku sebelumnya ya.',
       'Ini pengingat terakhir dariku, Kak. Link daftar {broker}-nya tetap bisa dipakai kapan saja: {link}',
     ],
     en: [
       'Please register at {broker} through this link, using the same email as your Bull Babe account: {link} (Reply STOP if you do not want more reminders.)',
-      'Done registering at {broker}? If so, send your trading account number here. If not yet, here is the link: {link}',
+      'Done registering at {broker}? If so, just connect it in the app with the Connect broker wizard: {app}\nIf not yet, the sign-up link is in my previous message.',
       'This is my last reminder. The {broker} sign-up link stays valid anytime: {link}',
     ],
   },
+  // Sejak T1 2 langkah (agnee PR #9): akun dihubungkan member sendiri di wizard app, bukan dikirim ke chat.
+  // Bantuan lewat chat (ajukan_connect) tetap ada bila member minta dibantu, tapi bukan arahan utama.
   no_account_number: {
     id: [
-      'Kak, kirim email login {broker} dan nomor akun trading-nya ke sini ya (jangan kirim password), nanti aku ajukan Connect-nya. (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Nomor akun trading {broker} biasanya ada di email dari {broker} setelah daftar. Kirim ke sini ya, Kak, bareng email login {broker}-nya.',
-      'Ini pengingat terakhir dariku, Kak. Kapan pun nomor akun {broker}-nya siap, kirim aja ke sini.',
+      'Kak, akun {broker}-nya tinggal dihubungkan ke Bull Babe. Buka app dan ikuti wizard Hubungkan broker ya: {app} (Balas STOP kalau nggak mau dikabari lagi.)',
+      'Nomor akun trading {broker} biasanya ada di email dari {broker} sesudah daftar, Kak. Kalau bingung isi wizard Hubungkan broker, ada videonya: {video}',
+      'Ini pengingat terakhir dariku, Kak. Kapan pun siap, hubungkan akun {broker}-nya di {app}\nKalau mau dibantu, balas chat ini aja.',
     ],
     en: [
-      'Please send your {broker} login email and trading account number here (never your password), and I will submit the Connect for you. (Reply STOP if you do not want more reminders.)',
-      'Your {broker} trading account number is usually in the email {broker} sent after sign-up. Send it here together with your {broker} login email.',
-      'This is my last reminder. Whenever your {broker} account number is ready, just send it here.',
+      'Your {broker} account just needs to be connected to Bull Babe. Open the app and follow the Connect broker wizard: {app} (Reply STOP if you do not want more reminders.)',
+      'Your {broker} trading account number is usually in the email {broker} sent after sign-up. Stuck on the Connect broker wizard? Watch the video: {video}',
+      'This is my last reminder. Whenever you are ready, connect your {broker} account at {app}\nIf you want a hand, just reply here.',
     ],
   },
   connected_no_deposit: {
@@ -173,7 +175,9 @@ function messageFor(row, stageKey, attempt) {
   const bk = row.broker ? funnel.BROKERS[row.broker] : null;
   const name = bk?.name || (lang === 'en' ? 'the broker' : 'broker');
   const link = funnel.goLink(row.broker) || `${funnel.SITE}/#broker`;
-  return t.replace(/\{broker\}/g, name).replace(/\{link\}/g, link);
+  const bare = (u) => u.replace(/^https:\/\//, '');
+  return t.replace(/\{broker\}/g, name).replace(/\{link\}/g, link)
+    .replace(/\{app\}/g, bare(funnel.APP_CONNECT)).replace(/\{video\}/g, bare(funnel.CONNECT_VIDEO));
 }
 
 /* ── Runner ──────────────────────────────────────────────────────────── */

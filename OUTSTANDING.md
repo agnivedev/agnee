@@ -1,18 +1,28 @@
 # Outstanding · Agnee
-Diperbarui: 3 Des 2026 ±23.10 WIB (bagian Bull Babe, WhatsApp, repo; lainnya per 30 Nov). Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang). Audit produksi semua company: `docs/AUDIT-PRODUKSI-2026-12-03.md`.
+Diperbarui: 7 Des 2026 siang oleh sesi "Agnee · Utama (Supervisor outstanding)" (audit semua dokumen md; bagian Plan mode chatbot P1–P4 per 7 Des; bagian lain per 3 Des atau lebih lama). Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang). Audit produksi semua company: `docs/AUDIT-PRODUKSI-2026-12-03.md`.
+
+## Plan mode chatbot P1–P11 (7 Des 2026)
+Sudah live: audit stuck/lambat, fix slash, P1 departemen, P2 core fix (saklar mati). P4 di-push ke main 7 Des siang (cek run).
+- [ ] **P4 Tasks dua arah** (`558f9d8`, migrasi 119, saklar `aiTaskCreate`/`aiTaskRun` mati): di-push 7 Des, pastikan run success. 4 keputusan menunggu Hanny: `docs/P4-TASKS-2026-12-06.md`. Sisa: tombol "buat task untuk AI" di inbox, pesan WA ke grup departemen untuk task, jam kirim task AI, cek visual layar.
+- [ ] **P2 belum diuji dan belum dinyalakan**: putar ulang offline (`scripts/replay-chats.js` bila sudah ada, atau simulate stub), lalu nyalakan per company urutan Beweix, TM, agnive-hanny, Rosa, ESBEJE; model dan WA asli belum pernah dipakai; cek visual kartu "AI tidak menebak". Cara: `docs/P2-CORE-FIX-F0-F1.md`.
+- [ ] **P1 belum diuji dengan model/WA asli**; isian kebijakan toko ESBEJE menunggu Hanny; "Bisa kak" untuk diskon masuk penjaga janji P2 (cek saat saklar nyala); foto + teks beruntun dibalas dua kali belum diperbaiki.
+- [ ] **Belum dimulai**: P3 follow-up general (desain 29 Nov, 1 kartu = 1 tahap Funnel), P5 persona + kontak karyawan/vendor, P6 lapisan prompt, P7 mode pack Sales+CS, P8 mode per chat, P9-P11. Dikerjakan di sesi terpisah atas perintah Hanny.
+- [ ] **Server**: 1 vCPU / 2 GB, disk 89% (sisa ±2,3 GB, batas deploy 2 GB). Keputusan Hanny: naikkan host atau `mem_limit`. Rosa/XL `disconnected` sejak 4 Des (Hanny "Nanti"): buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f`. Nomor `is_active=false` tetap dijalankan agar chat lama bisa dibalas; keputusan dibiarkan atau dimatikan menunggu Hanny.
+- [ ] Pesan masuk saat nomor putus >60 menit tetap tidak tercatat di DB (butuh backfill di jalur penyusul WhatsApp).
+- [ ] Padatkan `MEMORY.md` (peringatan hook >20 KB).
 
 ## Dokumen dan repo (3 Des)
 - [ ] Tag arsip `archive/feat-simpan-global` (tombol "Simpan perubahan" global, basis 238 commit di belakang): ambil ulang di cabang baru dari main bila fitur masih diinginkan.
 - [ ] Checkout utama ini masih di `fix/wa-tuli-watchdog` dengan WIP sesi lain (`src/`, `web/`, `package*.json`, 2 tes untracked, stash `WIP on main`): pemilik WIP memutuskan simpan/buang, lalu pindahkan checkout ke `main`.
-- [ ] Commit `docs/SOP-STAGE-AGNES-ESBEJE.md`.
 
 ## Bull Babe / Rosa dan Rose (3 Des)
 Rose = nomor Filipina (EN, +63 955 822 4733 `whatsapp-main`), Rosa = nomor XL (ID, +62 877 8072 8233 `whatsapp-2`); dikonfirmasi Hanny 3 Des, bukan persona baru.
+- 7 Des (dicek langsung): Rose/Filipina `676caf20` `ready` sejak 6 Des 16.17 UTC dan aktif; XL `f46f6dd1` `disconnected` sejak 4 Des. Sesi samping "aktifkan WhatsApp Bull Babe" (26 Nov) selesai dan ditutup; butir XL di bawah tetap terbuka. Dialog "QR is not available" belum punya backoff (kirim `qr-refresh` tiap ±3 dtk). Catatan: `docs/handover/HANDOVER-SISTEM-20261126-BULLBABE-WA-PAIRING.md`.
 - [ ] **Bukti `chat_started` dengan chat asli** (`d99a5a4` + WP #104 sudah live): `member_chat_funnel.chat_started_sent_at` terisi dan WP mencatat `bb_wa_funnel.chat_started_at`. Sampai itu, WP menahan semua WA member (pagar #104, bisa dimatikan dengan opsi `bb_agnee_wa_chat_gate=0`).
 - [ ] Pagar "chat duluan" (`d99a5a4`) menyala di 14/14 company: tanya pemilik company yang memakai sambutan lead dari form (ESBEJE, Beweix, Citilux) apakah saklarnya perlu dimatikan.
 - [ ] Chat `@lid` tanpa pemetaan nomor belum bisa mengirim `chat_started` (tanpa nomor); dicoba lagi di pesan berikutnya setelah `lid_phone_map` terisi.
 - [ ] **XL (Rosa) `disconnected`, profil sesi sudah dipulihkan dari backup 14.05 UTC (3 Des 22.49 WIB).** Hanny buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f`; sukses = `WhatsApp ready` untuk `f46f6dd1` di log, gagal = QR (pindai dari HP XL). Sesudahnya cek `ai_enabled` dan kolom `phone_number` slot Filipina. Rose (Filipina) `ready` sejak 22.23 WIB.
-- [ ] Batas CPU app di `compose.yml` sementara 1.0 (`5e4a6cb`; produksi `e9bff65`, run 47119514084 success). Bila host LXC kembali ≥ 2 vCPU (idealnya ≥ 4 GB RAM), naikkan lagi ke 1.75. Setiap deploy me-restart semua WA dan build di 1 CPU >15 menit: gabungkan dokumen ke push kode, dan cek `nproc`, `df -h /` (87%, 2,5 GB), RAM sebelum push.
+- [ ] Batas CPU app di `compose.yml` sementara 1.0 (`5e4a6cb`; produksi `e9bff65`, run 47119514084 success). Bila host LXC kembali ≥ 2 vCPU (idealnya ≥ 4 GB RAM), naikkan lagi ke 1.75. Setiap deploy me-restart semua WA dan build di 1 CPU >15 menit: gabungkan dokumen ke push kode, dan cek `nproc`, `df -h /` (89%, 2,3 GB per 7 Des), RAM sebelum push.
 - [ ] **Saldo OpenRouter ±$1,29 (3 Des 21.10)**: Hanny top up; biaya model baru ±2–3 kali model lama. Cek dengan `/api/v1/credits` dari container app (memory `insiden-saldo-openrouter.md`).
 - [ ] **Uji satu chat Rosa dengan model baru** (`/v1/coach/simulate` atau chat asli): gpt-5.4-mini + haiku-4.5 belum terbukti membalas dengan kepatuhan playbook; Chrome sesi tidak login ke Agnee, minta Hanny login atau pakai sesi MCP.
 - [ ] Rantai model company lain: agnive, beweix-digital, dsn, esbeje-media, fera, super-human-1..3 tidak punya rantai sendiri dan memakai default (`OPENROUTER_MODEL` = gpt-5.4-mini sejak 3 Des); bila ada yang butuh model lain, atur lewat Pengaturan.
@@ -41,7 +51,7 @@ Rose = nomor Filipina (EN, +63 955 822 4733 `whatsapp-main`), Rosa = nomor XL (I
 - [ ] WhatsApp utama ESBEJE `waiting_for_qr` sejak 21 Nov: tim ESBEJE scan QR, lalu nyalakan AI (disetujui Hanny 28 Nov; AI otomatis mati saat pairing baru).
 - [ ] Pantau model baru ESBEJE (gpt-5.4-mini + haiku-4.5, 28 Nov): harga, klaim "barang sudah disiapkan" (kelemahan haiku), biaya per hari.
 - [ ] Skor keyakinan (shadow): kalibrasi ambang dari tabel `ai_confidence_scores` (perintah di `docs/PROGRESS.md`). Jangan menahan balasan sebelum ada label benar/salah.
-- [ ] Temuan audit grup 18 Nov: diperbaiki di cabang `claude/p1-departemen-a68f40` (P1, 6 Des, BELUM push; status per temuan di `docs/P1-DEPARTEMEN-2026-12-04.md`). Sisa: foto + teks beruntun dibalas dua kali; "Bisa kak" untuk diskon (P2); uji model + WA asli setelah AI ESBEJE nyala.
+- [ ] Temuan audit grup 18 Nov: 8 temuan ditutup oleh P1 departemen, LIVE 6 Des (`6496e1e`, run 47668840463; status per temuan di `docs/P1-DEPARTEMEN-2026-12-04.md`). Sisa: foto + teks beruntun dibalas dua kali; "Bisa kak" untuk diskon (penjaga janji P2, saklar mati); uji model + WA asli setelah AI ESBEJE nyala.
 - [ ] Isian Hanny kebijakan toko ESBEJE untuk playbook (min order eceran, titip security, isi per kemasan, foto produk, hollow gypsum, besi telapak custom, diskon volume): daftar di `docs/P1-DEPARTEMEN-2026-12-04.md`.
 - [ ] SOP stage Agnes (MoM 16 Nov): kerjakan stage 1–2 dulu (`docs/SOP-STAGE-AGNES-ESBEJE.md`).
 - [ ] Uji di WhatsApp asli: rute departemen "get back", penjaga ketidakyakinan, pertanyaan kembar, funnel closing, penjaga harga terikat barang (188fc45).
@@ -53,7 +63,7 @@ Rose = nomor Filipina (EN, +63 955 822 4733 `whatsapp-main`), Rosa = nomor XL (I
 - [ ] Saldo OpenRouter: pantau (lihat Bull Babe di atas); alert WA gagal kalau nomor Beweix belum tersambung, SMTP alert belum diisi.
 - [ ] Uji chat playbook pinjol `agnive-hanny` lalu commit (disetujui 28 Nov). Tertahan: panel Browser login sebagai Bull Babe; Hanny perlu login sebagai anggota `agnive-hanny`.
 - [ ] Hapus patch whatsapp-web.js saat rilis npm memuat fix halaman `/login/`.
-- [ ] Disk server 82% (30 Nov); clipper dan backup WA pernah memenuhi disk.
+- [ ] Disk server 89% (7 Des, sisa 2,3 GB; batas deploy 2 GB); clipper dan backup WA pernah memenuhi disk.
 - [ ] Rotasi kunci Lalamove production yang sempat ditempel di chat 26 Okt.
 - [ ] Saklar "AI belajar dari chat/departemen" belum dinyalakan di company mana pun; belum diuji model asli.
 - [ ] Verifikasi DealPOS asli (`SellingPrice` vs `UnitPrice`) dan pensiunkan tarikan harga ganda.

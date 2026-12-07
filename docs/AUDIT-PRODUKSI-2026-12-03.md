@@ -2,7 +2,7 @@
 
 Penulis: sesi audit (Claude), atas permintaan sesi induk "Agnee · Utama".
 
-**Cara audit.** Saya hanya membaca: tidak ada SQL tulis, restart, kirim WA, atau perubahan setelan di produksi. Satu-satunya jejak di server adalah salinan `docker logs` sementara di `/root`, yang sudah dipindah ke lokal lalu dihapus. Satu perbaikan kode (K2) sudah disiapkan di worktree `playbook-ganti-akun-a90095`, belum di-commit.
+**Cara audit.** Saya hanya membaca: tidak ada SQL tulis, restart, kirim WA, atau perubahan setelan di produksi. Satu-satunya jejak di server adalah salinan `docker logs` sementara di `/root`, yang sudah dipindah ke lokal lalu dihapus. Satu perbaikan kode (K2) disiapkan di worktree `playbook-ganti-akun-a90095`; LIVE 3 Des `2a9df3f`.
 
 **Fokus Hanny:** error yang tidak punya jalan keluar, dan yang putus di tengah jalan tanpa jejak di log, terutama yang dialami customer.
 
@@ -58,7 +58,7 @@ Penulis: sesi audit (Claude), atas permintaan sesi induk "Agnee · Utama".
 - `ai_usage_logs` `agnive-hanny` dalam 7 hari: 757 `auto_reply`, 417 `product_detect`, 235 `media_read`. Sebagian besar dari Saluran.
 - Kode: `src/whatsapp-manager.js:830` hanya menyaring `status@broadcast`; `handleInboundMessage` (`src/server.js:1127`) tidak menyaring `@newsletter`. Saringan yang benar sudah ada di `src/chat-import.js:59` dan di query DB (`src/database.js:7933`), tapi tidak di jalur pesan masuk.
 
-**Perbaikan (worktree ini, belum commit):**
+**Perbaikan (LIVE 3 Des `2a9df3f`, run 47135836771):**
 - `isNonConversationSender()` di `src/whatsapp-manager.js` menolak `@newsletter`, `@broadcast`, dan `status@` sebelum pesan masuk ke `onMessage`.
 - Tes baru: `test/whatsapp-non-conversation.test.js` (2 tes, lulus).
 - File ini tidak disentuh worktree `agnee-wt-karantina`.

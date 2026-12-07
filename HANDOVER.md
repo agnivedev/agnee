@@ -7,7 +7,7 @@ Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti cata
 **Peringatan checkout:** folder ini (`~/Code/agnive/agnee`) ada di cabang lama `fix/wa-tuli-watchdog`, 212 commit di belakang `origin/main`, dan berisi WIP sesi lain di `src/`, `web/`, `package*.json`. Baca kode terbaru dengan `git show origin/main:<path>`; kerja kode di worktree baru dari `origin/main`.
 
 ## Status sekarang (6–7 Des 2026, sesi "Agnee · Supervisor")
-Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, push/deploy hanya atas "commit push" Hanny. Prod terakhir = `origin/main` `b09f8de` (P4, 7 Des); sebelumnya `b278a97` (run 47671445419 success, migrasi 118 terpasang, app/mcp/postgres healthy; dicek ulang 7 Des siang: SHA prod sama, disk 89% sisa 2,3 GB, `nproc` 1).
+Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, push/deploy hanya atas "commit push" Hanny. Prod terakhir = `origin/main` `c1e0630` (P3, 7 Des, run 47776060083); sebelumnya `b09f8de` (P4) dan `b278a97` (run 47671445419 success, migrasi 118 terpasang, app/mcp/postgres healthy; dicek ulang 7 Des siang: SHA prod sama, disk 89% sisa 2,3 GB, `nproc` 1).
 
 **LIVE dan terverifikasi (deploy 6 Des):**
 - `7887aa8` Audit stuck & lambat: 13 temuan (index chat migrasi 117, `statement_timeout` 60 dtk, pemulih nomor `error` `src/wa-error-recovery.js`, dialog Connect jujur) + gerbang memori Chromium (`src/memory-gate.js`, volume `/host-cgroup`; `WA_CHROMIUM_LEAN=0` mematikan). Dokumen: `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md`.
@@ -68,7 +68,7 @@ Sesi di sidebar app (Mac lama): **"Agnee · Utama" (sesi induk semua pekerjaan A
 - [x] Empat keputusan P4 diputuskan Hanny 7 Des: semua sesuai bawaan yang sudah live (task untuk AI hanya supervisor; 10 eksekusi AI/hari/company; AI hanya kirim ke chat yang sudah menulis duluan; tenggat task tanpa jam ikut SLA per prioritas). Kode tidak berubah; teks "menunggu Hanny" di `docs/P4-TASKS-2026-12-06.md` diperbarui di push berikutnya.
 - [ ] Isian kebijakan toko ESBEJE untuk P1 (alamat, jam, kebijakan retur/garansi).
 - [ ] Keputusan: naikkan host LXC (min. 2 vCPU / 4 GB) atau `mem_limit` app; nomor `is_active=false` dibiarkan jalan atau dimatikan total.
-- [x] P3 dimulai 7 Des di sub-sesi "Agnee · P3 follow-up general" (keputusan: kartu otomatis sesuai fitur). P5 belum.
+- [x] P3 LIVE 7 Des `c1e0630` (kartu otomatis sesuai fitur; arahan umum ikut berlaku untuk TM, disetujui Hanny). P5 belum.
 - [ ] Nyalakan saklar P2/P4 per company hanya setelah putar ulang offline dan atas perintah Hanny.
 - [ ] Satu chat asli ke Rose/Rosa untuk membuktikan `chat_started` sampai ke WP (`member_chat_funnel.chat_started_sent_at` terisi, user meta `bb_wa_funnel` di WP).
 - [ ] Tim Citilux scan QR WhatsApp utama (`waiting_for_qr` sejak 26 Nov); sampai itu laporan supervisor dan balasan inbox Citilux tidak terkirim.

@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- **Saran balasan "/" tetap jalan saat saklar "AI aktif" company dimatikan.** Saklar itu hanya mengatur balasan
+  otomatis ke customer; saran untuk staf (staf yang membaca dan menekan Kirim) tidak lagi ikut tertolak. Di produksi
+  (7 Des) company dengan `ai_settings.enabled=false` hanya melihat "AI belum bisa dipakai saat ini. Hubungi tim Agnee."
+  Gerbang di `POST /v1/chats/:chatId/reply-suggestions` kini: lolos bila AI aktif, atau bila alasan penolakannya hanya
+  saklar company (`reason: 'off'`) dan model tersedia di tingkat platform. Tetap ditolak 503: paket berhenti / company
+  ditutup, credit habis, dan AI mati di tingkat platform. Tak ada balasan otomatis yang terkirim lewat rute ini.
+
 - **Pemindahan harga dari playbook Umum ke Topik + Topik bawaan (persiapan kontrak integrasi untuk semua company).**
   (1) Topik bawaan: kolom `playbook_products.is_default` (migrasi 124, paling banyak satu per company). Bila percakapan
   belum jelas membahas Topik lain, AI membaca Topik bawaan, jadi pertanyaan langsung "berapa harganya?" tetap mendapat

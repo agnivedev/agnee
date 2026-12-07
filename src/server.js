@@ -9995,8 +9995,13 @@ Aturan:
     const companyId = request.agneeSession.companyId;
     const { chatId } = request.params;
     if (chatId.endsWith('@g.us')) return reply.code(400).send({ error: 'Saran balasan hanya untuk chat pribadi.', reasonKey: 'suggest.group' });
+    // Saklar "AI aktif" milik company hanya mengatur BALASAN OTOMATIS ke customer.
+    // Saran untuk staf tetap jalan saat saklar itu mati (staf yang membaca dan
+    // mengirim). Yang tetap menutupnya: paket berhenti, credit habis, dan AI
+    // dimatikan di tingkat platform (reason 'off' tanpa saklar company).
     const companyAi = await getCompanyAi(companyId);
-    if (!companyAi.enabled) return aiUnavailable(reply, companyAi);
+    const staffAssistOk = companyAi.enabled || (companyAi.reason === 'off' && llmService.enabled);
+    if (!staffAssistOk) return aiUnavailable(reply, companyAi);
     if (suggestRateLimited(companyId)) {
       return reply.code(429).send({ error: 'Terlalu banyak permintaan saran. Coba lagi beberapa menit.', reasonKey: 'suggest.rateLimited' });
     }

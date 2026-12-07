@@ -83,7 +83,7 @@ const SUP = {
 };
 const AGENT = { ...SUP, id: 'agent-1', userId: 'agent-1', email: 'agent@toko.test', role: 'agent' };
 
-function fakeDatabase(conversation, calls) {
+function fakeDatabase(conversation, calls, { aiSettings = {}, companyConfig = {} } = {}) {
   const known = {
     enabled: true, connected: true,
     async connect() {}, async close() {},
@@ -92,8 +92,8 @@ function fakeDatabase(conversation, calls) {
     async authenticateUser(email, password) { return [SUP, AGENT].find((u) => u.email === email && password === 'password-123') || null; },
     async getActiveSessionUser(userId) { return [SUP, AGENT].find((u) => u.id === userId) || null; },
     async setPresence() {},
-    async getAiSettings() { return { enabled: true, modelChain: [], identity: 'team_member' }; },
-    async getCompanyConfig() { return { planStatus: 'active', status: 'active', knowledgeClient: 'agnee', aiIdentity: 'team_member' }; },
+    async getAiSettings() { return { enabled: true, modelChain: [], identity: 'team_member', ...aiSettings }; },
+    async getCompanyConfig() { return { planStatus: 'active', status: 'active', knowledgeClient: 'agnee', aiIdentity: 'team_member', ...companyConfig }; },
     async getWhatsappConnection(companyId) { return { id: 'conn-1', clientId: `agnee-${companyId}`, connectionKey: 'whatsapp-main', isActive: true }; },
     async fullConversation(companyId, chatId) { calls.push(['fullConversation', companyId, chatId]); return conversation; },
   };
@@ -106,11 +106,11 @@ function fakeDatabase(conversation, calls) {
   });
 }
 
-async function setup(t, { conversation, reply = 'Boleh kak, Bull Babe itu komunitas trading. Mau saya jelaskan cara daftarnya?', variants } = {}) {
+async function setup(t, { conversation, reply = 'Boleh kak, Bull Babe itu komunitas trading. Mau saya jelaskan cara daftarnya?', variants, aiSettings, companyConfig, llmEnabled = true } = {}) {
   const seen = [];
   const calls = [];
   const llm = {
-    enabled: true, model: 'tiruan',
+    enabled: llmEnabled, model: 'tiruan',
     async generateReply(message, options) {
       seen.push({ message, options });
       if (options.systemPrompt === rs.VARIANT_SYSTEM) {
@@ -119,7 +119,7 @@ async function setup(t, { conversation, reply = 'Boleh kak, Bull Babe itu komuni
       return { text: reply, model: 'tiruan', usage: {} };
     },
   };
-  const app = await buildApp({ logger: false, startupEnabled: false, demoMode: true, sessionSecret: 'reply-suggest', database: fakeDatabase(conversation, calls), llmService: llm });
+  const app = await buildApp({ logger: false, startupEnabled: false, demoMode: true, sessionSecret: 'reply-suggest', database: fakeDatabase(conversation, calls, { aiSettings, companyConfig }), llmService: llm });
   t.after(() => app.close());
   const login = async (user) => {
     const res = await app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: user.email, password: 'password-123' } });
@@ -256,6 +256,48 @@ test('mergeTurns: isi sama tapi waktu berjauhan tetap dua pesan; sisi berbeda ti
   );
   assert.equal(merged.length, 3);
   assert.deepEqual(rs.mergeTurns([], []), []);
+});
+
+test('rute: saklar AI company mati, saran untuk staf tetap jalan dan tidak ada balasan otomatis', async (t) => {
+  const { seen, suggest, agentCookie } = await setup(t, { conversation: CHAT, aiSettings: { enabled: false } });
+  const res = await suggest(agentCookie);
+  assert.equal(res.statusCode, 200, res.body);
+  assert.deepEqual(res.json().suggestions.map((s) => s.kind), ['recommended', 'short', 'alt']);
+  assert.ok(seen.every((call) => call.options.purpose === 'reply_suggest'), 'hanya panggilan saran, tidak ada auto_reply');
+});
+
+test('rute: paket berhenti tetap menutup saran walau saklar AI company hidup', async (t) => {
+  for (const companyConfig of [{ planStatus: 'suspended' }, { status: 'closed' }]) {
+    const { seen, suggest, agentCookie } = await setup(t, { conversation: CHAT, companyConfig });
+    const res = await suggest(agentCookie);
+    assert.equal(res.statusCode, 503, JSON.stringify(companyConfig));
+    assert.match(res.json().error, /Paket perusahaan ini sedang berhenti/);
+    assert.deepEqual(seen, [], 'model tidak dipanggil');
+  }
+});
+
+test('rute: paket berhenti menutup saran juga saat saklar AI company mati', async (t) => {
+  const { seen, suggest, agentCookie } = await setup(t, { conversation: CHAT, aiSettings: { enabled: false }, companyConfig: { planStatus: 'suspended' } });
+  const res = await suggest(agentCookie);
+  assert.equal(res.statusCode, 503);
+  assert.deepEqual(seen, []);
+});
+
+test('rute: credit habis tetap menutup saran, termasuk saat saklar AI company mati', async (t) => {
+  for (const aiSettings of [{}, { enabled: false }]) {
+    const { seen, suggest, agentCookie } = await setup(t, { conversation: CHAT, aiSettings, companyConfig: { creditMode: true, creditTotal: 0 } });
+    const res = await suggest(agentCookie);
+    assert.equal(res.statusCode, 503);
+    assert.match(res.json().error, /Credit AI perusahaan ini habis/);
+    assert.deepEqual(seen, []);
+  }
+});
+
+test('rute: AI mati di tingkat platform (tanpa model) tetap ditolak 503', async (t) => {
+  const { seen, suggest, agentCookie } = await setup(t, { conversation: CHAT, aiSettings: { enabled: false }, llmEnabled: false });
+  const res = await suggest(agentCookie);
+  assert.equal(res.statusCode, 503);
+  assert.deepEqual(seen, []);
 });
 
 test('rute: tanpa login ditolak', async (t) => {

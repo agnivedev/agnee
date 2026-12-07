@@ -40,6 +40,78 @@ const OPEN_QUESTION_ACK = 'Baik kak 🙏 Begitu sudah ada kabar, langsung saya s
 // Kalimat perkenalan utuh: "Halo kak, saya Agnes dari ESBEJE." / "Perkenalkan, saya Rosa dari Bull Babe."
 const INTRO = /^(?:(?:halo|hallo|hai|hi|hello|selamat\s+(?:pagi|siang|sore|malam))\b[^.!?\n]{0,25}?[,!]?\s*|perkenalkan,?\s*)(?:saya|aku|i'?m|i\s+am|my\s+name\s+is)\s+\S+\s+(?:dari|from)\s+[^.!?\n]{1,60}[.!]?\s*(?:\p{Extended_Pictographic}\s*)*$/iu;
 
+// Meminta data login (email login, username, nomor akun) tanpa menyebut password: pengingat ditambahkan.
+// Playbook Bull Babe mewajibkannya, dan berlaku wajar untuk company mana pun yang meminta data login.
+const LOGIN_REQUEST = /\b(?:email\s+(?:login|yang\s+(?:dipakai|digunakan)\s+(?:untuk\s+)?login)|login\s+email|username|user\s*id|login\s+id|nomor\s+akun(?:\s+trading)?|account\s+(?:id|number))\b/i;
+const ASKS = /\b(?:kirim|kirimkan|kirimin|kasih|sebut|sebutkan|tulis|tuliskan|info(?:kan)?|share|send|boleh\s+minta|minta)\b|\?/i;
+const PASSWORD_WORD = /\b(?:password|kata\s+sandi|sandi|pin|otp)\b/i;
+
+function addPasswordReminder(text, english) {
+  if (!LOGIN_REQUEST.test(text) || !ASKS.test(text) || PASSWORD_WORD.test(text)) return { text, added: false };
+  const note = english ? "(please don't send your password)" : '(jangan kirim password ya)';
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    if (LOGIN_REQUEST.test(lines[i]) && ASKS.test(lines[i])) {
+      const parts = sentenceSplit.split(lines[i]);
+      const k = parts.findIndex((p) => LOGIN_REQUEST.test(p) && ASKS.test(p));
+      if (k < 0) continue;
+      // Tepat sesudah anak kalimat yang meminta data login: "kirim email login broker (jangan kirim password ya), nanti ..."
+      const clauses = parts[k].split(/(?<=,)\s+/);
+      const c = clauses.findIndex((cl) => LOGIN_REQUEST.test(cl));
+      const m = clauses[c].match(/^(.*?)([,.!?]*)$/s);
+      clauses[c] = `${m[1].trimEnd()} ${note}${m[2] || (c === clauses.length - 1 ? '.' : '')}`;
+      parts[k] = clauses.join(' ');
+      lines[i] = parts.join(' ');
+      return { text: lines.join('\n'), added: true };
+    }
+  }
+  return { text, added: false };
+}
+
+// Pertanyaan CS sebelumnya "X apa/mana?" yang sudah dijawab customer dan sudah diakui CS (jawabannya disebut CS
+// di giliran berikut): permintaan X di balasan ini dibuang. Bull Babe 7 Des: "trading di broker apa?" dijawab
+// "Go hfm", Rosa membalas "HFM bisa ...", lalu kemudian meminta "nama broker-nya" lagi.
+const STOP = new Set(('yang dan atau di ke dari ini itu aku saya kak kakak sudah udah belum bisa mau ada apa mana ya iya ok oke go '
+  + 'sih dong deh nih tuh juga lagi aja saja kalau kalo gimana bagaimana untuk buat dengan pakai sama tapi terus lalu nya the a is').split(' '));
+const tokens = (t) => String(t || '').toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+
+function answeredNouns(history) {
+  const turns = (history || []).map((h) => ({ role: h?.role === 'assistant' ? 'assistant' : 'user', text: String(h?.content ?? h?.text ?? '') }));
+  const nouns = new Set();
+  turns.forEach((turn, i) => {
+    if (turn.role !== 'assistant') return;
+    for (const m of turn.text.matchAll(/\b([a-z]{3,})(?:-?nya)?\s+(?:apa|mana|yang\s+mana)\s*\?/gi)) {
+      const noun = m[1].toLowerCase();
+      if (STOP.has(noun)) continue;
+      const asked = new Set(tokens(turn.text));
+      for (let u = i + 1; u < turns.length; u += 1) {
+        if (turns[u].role !== 'user') continue;
+        const values = tokens(turns[u].text).filter((w) => !STOP.has(w) && !asked.has(w) && w !== noun);
+        const later = turns.slice(u + 1).filter((t) => t.role === 'assistant').map((t) => new Set(tokens(t.text)));
+        if (values.some((v) => later.some((set) => set.has(v)))) { nouns.add(noun); break; }
+      }
+    }
+  });
+  return nouns;
+}
+
+function dropReasked(text, nouns) {
+  if (!nouns.size) return { text, removed: [] };
+  const removed = [];
+  let out = text;
+  for (const noun of nouns) {
+    const n = noun.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Pertanyaan utuh tentang hal itu: "Brokernya apa kak?", "Kakak trading di broker apa?"
+    const whole = new RegExp(`(^|[.!?]\\s+|\\n)[^.!?\\n]*\\b${n}(?:-?nya)?\\s+(?:apa|mana|yang\\s+mana)\\b[^.!?\\n]*\\?`, 'gi');
+    out = out.replace(whole, (all, lead) => { removed.push(all.trim()); return lead; });
+    // Bagian permintaan: "email login broker dan nama broker-nya" -> "email login broker"
+    const part = new RegExp(`(?:\\s*,\\s*|\\s+(?:dan|serta|atau)\\s+)(?:juga\\s+)?nama\\s+${n}(?:-?nya)?\\b|\\bnama\\s+${n}(?:-?nya)?\\s*(?:,\\s*|\\s+(?:dan|serta)\\s+)`, 'gi');
+    out = out.replace(part, (all) => { removed.push(all.trim()); return ''; });
+  }
+  out = out.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return { text: out, removed };
+}
+
 function escapeRe(text) { return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 function departmentPattern(names) {
@@ -77,9 +149,16 @@ function finalizeReply({ text, history = [], departmentNames = [], openQuestion 
     if (kept.length === parts.length) return line;
     return kept.length ? kept.join(' ') : null;
   });
-  if (!dropped.length) return { text: original, dropped };
-  const rebuilt = lines.filter((line) => line !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  if (rebuilt) return { text: rebuilt, dropped };
+  const base = dropped.length ? lines.filter((line) => line !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim() : original;
+  if (base) {
+    const reasked = dropReasked(base, answeredNouns(history));
+    reasked.removed.forEach((sentence) => dropped.push({ code: 'reasked', sentence }));
+    const english = /\b(?:please|your|you|the)\b/i.test(reasked.text) && !/\b(?:kak|kakak|yang|dan|untuk)\b/i.test(reasked.text);
+    const reminded = addPasswordReminder(reasked.text || base, english);
+    if (reminded.added) dropped.push({ code: 'password_reminder', sentence: '' });
+    if (!dropped.length) return { text: original, dropped };
+    if (reminded.text) return { text: reminded.text, dropped };
+  }
   // Balasan yang cuma perkenalan (customer menyapa lagi): lebih baik terkirim daripada diam.
   if (dropped.every((d) => d.code === 'repeat_intro')) return { text: original, dropped: [] };
   // Hanya tawaran/perkenalan yang terbuang: tetap jawab customer dengan kabar jujur.

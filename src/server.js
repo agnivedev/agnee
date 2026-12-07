@@ -3,6 +3,7 @@
 const sentenceSplit = require('./sentences');
 const customerReplyFinal = require('./customer-reply-final');
 const internalLeakGuard = require('./internal-leak-guard');
+const guideImages = require('./guide-images');
 
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
@@ -1400,6 +1401,8 @@ async function buildApp(overrides = {}) {
   const typingWarnedAt = new Map();
   // Media NERVA yang dicatat alat nerva_* selama satu giliran auto-reply.
   const nervaOutbox = nervaTools.createOutbox();
+  // Gambar panduan (kirim_gambar) yang dipilih AI selama satu giliran; dikirim setelah teks balasan.
+  const guideOutbox = guideImages.createOutbox();
   // Konfirmasi dua langkah untuk alat tulis NERVA (setuju/tolak saran, tugas).
   const nervaConfirmations = nervaTools.createConfirmations();
   function warnTypingFailure(companyId, error) {
@@ -1466,6 +1469,7 @@ async function buildApp(overrides = {}) {
           }
         }
         if (kind === 'ai') await sendNervaMedia(companyId, message, meta);
+        if (kind === 'ai') await sendGuideImages(companyId, message, meta);
       },
     });
   }
@@ -1497,6 +1501,39 @@ async function buildApp(overrides = {}) {
       });
     } catch (error) {
       app.log.warn({ err: error, companyId, chatId: message.from }, 'Media NERVA tidak terkirim (teks balasan tetap terkirim)');
+    }
+  }
+
+  /**
+   * Gambar panduan yang dipilih AI (kirim_gambar) di giliran ini, setelah teks balasan terkirim.
+   * Cloud API belum punya jalur media: dilewati. Gagal hanya dicatat; teks balasan sudah terkirim.
+   */
+  async function sendGuideImages(companyId, message, meta) {
+    const key = `${companyId}:${message.from}`;
+    const items = guideOutbox.take(key);
+    if (!items.length) return;
+    const provider = meta?.provider === 'cloud_api' ? 'cloud_api' : await getWhatsappProvider(companyId).catch(() => 'whatsapp_web');
+    if (provider === 'cloud_api') {
+      app.log.warn({ companyId, chatId: message.from, count: items.length }, 'Gambar panduan dilewati: Cloud API belum punya jalur media');
+      return;
+    }
+    for (const item of items.slice(0, guideImages.MAX_PER_REPLY)) {
+      try {
+        const image = await database.getGuideImage(companyId, item.id, { withData: true });
+        if (!image?.isActive || !image.data) continue;
+        const caption = guideImages.clean(image.caption, 500);
+        const sent = await sendOutbound(companyId, message.from, caption, {
+          attachment: { data: Buffer.from(image.data).toString('base64'), mimetype: image.mimeType, filename: `${String(image.title).slice(0, 60) || 'panduan'}.${image.mimeType.split('/')[1]}` },
+        });
+        guideOutbox.markSent(key, image.id);
+        if (database.enabled && database.connected) {
+          await database.recordOutboundReply({
+            chatId: message.from, messageId: sent?.messageId || sent?.id?._serialized || null, author: 'ai', body: guideImages.outboundBody(image), inReplyTo: message.body || null,
+          }, companyId).catch((error) => app.log.warn({ err: error }, 'Gambar panduan terkirim tapi tidak tercatat'));
+        }
+      } catch (error) {
+        app.log.warn({ err: error, companyId, chatId: message.from, imageId: item.id }, 'Gambar panduan tidak terkirim (teks balasan tetap terkirim)');
+      }
     }
   }
 
@@ -2935,7 +2972,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     });
   }
 
-  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, simulatedTasks = null, mediaOutbox = false, funnelInbound = null, funnelTranscript = null }) {
+  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, simulatedTasks = null, mediaOutbox = false, guidePreview = false, funnelInbound = null, funnelTranscript = null }) {
     const mode = agentModes.normalizeMode(agentMode);
     const ops = mode === 'internal_ops';
     const kb = await getKnowledgeBase(companyId);
@@ -3209,6 +3246,31 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       }).catch((error) => { app.log.warn({ err: error, companyId }, 'Konteks funnel WhatsApp member gagal disusun'); return null; })
       : null;
     if (waFunnel) memberTools.push(...waFunnel.tools);
+    // Gambar panduan (migrasi 125): daftar aktif masuk prompt, alat kirim_gambar mencatat pilihan.
+    // Chat sungguhan: antrean dikirim setelah teks (sendGuideImages). Simulator: hanya ditampilkan.
+    const guideChosen = [];
+    let guideTools = [];
+    let guideSection = '';
+    // Hanya saat gambarnya benar-benar bisa terkirim (chat sungguhan) atau ditampilkan (simulator);
+    // relay departemen, tugas AI, dan follow-up tidak mengirim media, jadi alatnya tidak ditawarkan.
+    if (!ops && !ks && dbLive && (mediaOutbox || guidePreview) && canCall('listGuideImages')) {
+      const images = await database.listGuideImages(companyId, { activeOnly: true }).catch(() => []);
+      if (images.length) {
+        const guideKey = `${companyId}:${chatId}`;
+        if (mediaOutbox && chatId) guideOutbox.reset(guideKey);
+        guideSection = guideImages.section(images);
+        guideTools = [guideImages.toolSpec({
+          images,
+          recentlySent: (id) => Boolean(chatId) && guideOutbox.recentlySent(guideKey, id),
+          choose: (image) => {
+            if (guideChosen.length >= guideImages.MAX_PER_REPLY || guideChosen.some((g) => g.id === image.id)) return false;
+            guideChosen.push({ id: image.id, title: image.title });
+            if (mediaOutbox && chatId) guideOutbox.add(guideKey, image);
+            return true;
+          },
+        })];
+      }
+    }
     if (waFunnel?.brokerSignup && memberStageRow) memberSection = memberFunnel.contextSection(memberStageRow, { brokerSignup: true });
     const memberFunnelActive = Boolean(waFunnel);
     // Departemen hanya dipakai pada chat nyata (ada chatId): simulator Coach
@@ -3325,6 +3387,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       memberSection,
       memberTools.some((tool) => tool.name === 'cek_member') ? memberFunnel.GUIDE : '',
       memberConnectGuide,
+      guideSection,
       waFunnel?.section || '',
       ...(waFunnel?.guides || []),
       promoRules.section(promos),
@@ -3381,7 +3444,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       playbookContext,
       paymentContext,
       companyConfig,
-      tools: [...hubTools, ...nervaToolList, ...priceTools, ...deliveryTools, ...summaryTools, ...orderTools, ...locationTools, ...addressTools, ...calcTools, ...memberTools, ...(contract?.tools || []), ...departmentTools]
+      tools: [...hubTools, ...nervaToolList, ...priceTools, ...deliveryTools, ...summaryTools, ...orderTools, ...locationTools, ...addressTools, ...calcTools, ...memberTools, ...guideTools, ...(contract?.tools || []), ...departmentTools]
         .map((tool) => ({
           ...tool,
           // Hasil alat dicatat: angka di dalamnya sah disebut ke customer (penjaga harga).
@@ -3397,6 +3460,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
           },
         })),
       toolOutputs,
+      // Gambar panduan yang dipilih AI di giliran ini ({id,title}); simulator menampilkannya.
+      guideChosen,
       // Kontrak integrasi giliran ini (null bila saklar mati): galat dan keluaran alat deklaratif untuk guardContract.
       contract,
       strictPrices,
@@ -9119,7 +9184,9 @@ Aturan:
     const ctx = await buildReplyContext({
       companyId, text: customerRead, chatId: request.body.chatId || null, productId: request.body.productId || null,
       agentMode: request.body.agentMode || 'standard', simulatedQuestions, simulatedTasks, funnelInbound: 'dry', funnelTranscript: transcript,
+      guidePreview: true,
     });
+    const guideChosen = ctx.guideChosen || [];
     // role 'staff' = pesan manusia dari tim di tengah percakapan (diketik di
     // Agnee atau HP); diberi penanda yang sama dengan chat sungguhan.
     const history = transcript.map((turn) => ({
@@ -9270,6 +9337,8 @@ Aturan:
       runId: saved?.id || null,
       // Hasil baca lampiran (untuk riwayat giliran berikutnya dan ditampilkan ke penguji).
       attachmentText: attachmentText || null,
+      // Gambar panduan yang akan dikirim AI setelah teks ini (alat kirim_gambar).
+      guideImages: guideChosen,
     };
   });
 
@@ -15336,6 +15405,74 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       return reply.code(409).send({ error: 'Lokasi ini titik jemput ongkir otomatis Lalamove. Jadikan lokasi lain titik jemput, atau matikan ongkir otomatis, dulu.' });
     }
     await database.deleteCompanyLocation(companyId, existing.id);
+    return { ok: true };
+  });
+
+  // ── Gambar panduan (Latih AI > Gambar panduan, migrasi 125) ──────────────
+  // Membaca boleh semua anggota; mengubah hanya supervisor. Isi gambar hanya lewat /file.
+  const guideIdParams = { type: 'object', properties: { id: { type: 'string', format: 'uuid' } }, required: ['id'] };
+  const guideFields = {
+    title: { type: 'string', minLength: 1, maxLength: 120 },
+    whenToUse: { type: 'string', maxLength: 500 },
+    caption: { type: 'string', maxLength: 500 },
+    isActive: { type: 'boolean' },
+  };
+
+  app.get('/v1/guide-images', async (request) => {
+    if (!canCall('listGuideImages')) return { images: [], limit: guideImages.MAX_PER_COMPANY };
+    return { images: await database.listGuideImages(request.agneeSession.companyId), limit: guideImages.MAX_PER_COMPANY };
+  });
+
+  app.get('/v1/guide-images/:id/file', { schema: { params: guideIdParams } }, async (request, reply) => {
+    if (!canCall('getGuideImage')) return reply.code(503).send({ error: 'Database tidak tersedia.' });
+    const image = await database.getGuideImage(request.agneeSession.companyId, request.params.id, { withData: true });
+    if (!image) return reply.code(404).send({ error: 'Gambar tidak ditemukan.' });
+    return reply.header('Content-Type', image.mimeType).header('Cache-Control', 'private, max-age=300')
+      .header('X-Content-Type-Options', 'nosniff').send(Buffer.from(image.data));
+  });
+
+  app.post('/v1/guide-images', {
+    bodyLimit: 6 * 1024 * 1024,
+    schema: { body: { type: 'object', additionalProperties: false, required: ['title', 'mimeType', 'data'], properties: {
+      ...guideFields, mimeType: { type: 'string', maxLength: 60 }, data: { type: 'string', maxLength: 4_300_000 },
+    } } },
+  }, async (request, reply) => {
+    if (!isSupervisor(request.agneeSession)) return reply.code(403).send({ error: 'Hanya supervisor yang dapat mengatur gambar panduan.' });
+    if (!canCall('createGuideImage')) return reply.code(503).send({ error: 'Database tidak tersedia.' });
+    const companyId = request.agneeSession.companyId;
+    if (await database.countGuideImages(companyId) >= guideImages.MAX_PER_COMPANY) {
+      return reply.code(422).send({ error: `Maksimal ${guideImages.MAX_PER_COMPANY} gambar panduan per company.` });
+    }
+    const checked = guideImages.validateUpload({ mimeType: request.body.mimeType, dataBase64: request.body.data });
+    if (!checked.ok) return reply.code(422).send({ error: checked.error });
+    const title = guideImages.clean(request.body.title, 120);
+    if (!title) return reply.code(422).send({ error: 'Isi judul gambar.' });
+    const image = await database.createGuideImage(companyId, {
+      title, whenToUse: guideImages.clean(request.body.whenToUse, 500), caption: guideImages.clean(request.body.caption, 500),
+      mimeType: checked.mimeType, data: checked.data,
+      isActive: request.body.isActive !== false, createdBy: request.agneeSession.userId || null,
+    });
+    return reply.code(201).send({ image });
+  });
+
+  app.patch('/v1/guide-images/:id', {
+    schema: { params: guideIdParams, body: { type: 'object', additionalProperties: false, properties: guideFields } },
+  }, async (request, reply) => {
+    if (!isSupervisor(request.agneeSession)) return reply.code(403).send({ error: 'Hanya supervisor yang dapat mengatur gambar panduan.' });
+    if (!canCall('updateGuideImage')) return reply.code(503).send({ error: 'Database tidak tersedia.' });
+    const patch = { ...request.body };
+    for (const key of ['title', 'whenToUse', 'caption']) if (typeof patch[key] === 'string') patch[key] = guideImages.clean(patch[key], key === 'title' ? 120 : 500);
+    if (patch.title === '') return reply.code(422).send({ error: 'Isi judul gambar.' });
+    const image = await database.updateGuideImage(request.agneeSession.companyId, request.params.id, patch);
+    if (!image) return reply.code(404).send({ error: 'Gambar tidak ditemukan.' });
+    return { image };
+  });
+
+  app.delete('/v1/guide-images/:id', { schema: { params: guideIdParams } }, async (request, reply) => {
+    if (!isSupervisor(request.agneeSession)) return reply.code(403).send({ error: 'Hanya supervisor yang dapat mengatur gambar panduan.' });
+    if (!canCall('deleteGuideImage')) return reply.code(503).send({ error: 'Database tidak tersedia.' });
+    const ok = await database.deleteGuideImage(request.agneeSession.companyId, request.params.id);
+    if (!ok) return reply.code(404).send({ error: 'Gambar tidak ditemukan.' });
     return { ok: true };
   });
 

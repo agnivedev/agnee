@@ -24,6 +24,7 @@ import { SavedTemplates } from './SavedTemplates';
 import { ProductBar, ImportPanel, productQuery, type Product } from './PlaybookProducts';
 import { Markdown, diffLines } from './DocMarkdown';
 import { TrainAssistant } from './TrainAssistant';
+import { GuideImagesSection } from './GuideImagesSection';
 import { findPriceMentions } from './price-detect';
 import { ProposalsSection, usePendingProposals } from '../knowledge-proposals/ProposalsSection';
 
@@ -37,11 +38,11 @@ import { ProposalsSection, usePendingProposals } from '../knowledge-proposals/Pr
  * dan panel Uji AI) dan Template. Tautan lama #coach dan #brief tetap berlaku:
  * keduanya membuka layar Playbook dengan bagian yang bersangkutan.
  */
-type Section = 'playbook' | 'template' | 'usulan';
-const SECTIONS: Section[] = ['playbook', 'template', 'usulan'];
+type Section = 'playbook' | 'template' | 'gambar' | 'usulan';
+const SECTIONS: Section[] = ['playbook', 'template', 'gambar', 'usulan'];
 function sectionFromHash(): Section {
   const hash = window.location.hash.replace('#', '');
-  return hash === 'template' || hash === 'usulan' ? hash : 'playbook';
+  return hash === 'template' || hash === 'usulan' || hash === 'gambar' ? hash : 'playbook';
 }
 
 /** One icon per document kind, so the list reads at a glance, not just by label text. */
@@ -439,6 +440,7 @@ export function KnowledgePage() {
 
         {section === 'playbook' ? <PlaybookDocs refreshKey={refreshKey} /> : null}
         {section === 'usulan' ? <ProposalsSection onChanged={() => { setRefreshKey((n) => n + 1); void proposals.reload(); }} /> : null}
+        {section === 'gambar' ? <GuideImagesSection /> : null}
         {section === 'template' ? <div className="max-w-4xl"><SavedTemplates onApplied={() => setRefreshKey((n) => n + 1)} /><KsSection key={refreshKey} /></div> : null}
       </main>
       <TrainAssistant onChanged={() => setRefreshKey((value) => value + 1)} />

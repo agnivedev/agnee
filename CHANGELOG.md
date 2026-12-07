@@ -6,6 +6,24 @@
 ### Fixed
 - Saran "/" lama tidak lagi muncul sesudah customer membalas: cache saran per chat kini ikut penanda aktivitas terakhir chat dan dibuang bila berubah.
 
+- **Gambar panduan: AI bisa mengirim screenshot ke customer (semua company, data per company).** Permintaan Hanny
+  7 Des sesudah uji Rosa: customer bertanya "akun trading lihatnya di mana" dan hanya dapat jawaban umum. Layar baru
+  Latih AI > Gambar panduan: supervisor mengunggah PNG/JPG/WebP (maks. 3 MB, 60 per company) dengan judul, "Kapan
+  dipakai", keterangan, dan saklar aktif. Jenis berkas dibaca dari isinya, bukan dari klaim browser. Di tiap giliran
+  AI, judul + "Kapan dipakai" gambar aktif masuk prompt dan alat `kirim_gambar` ditawarkan; gambar yang dipilih
+  dikirim sebagai lampiran SETELAH teks balasan (maks. 2 per balasan, gambar yang sama tidak dikirim ulang ke chat
+  yang sama dalam 6 jam) dan dicatat di riwayat sebagai "[Gambar panduan: judul]". Cloud API belum punya jalur
+  media: dilewati dengan catatan log. Simulator (`/v1/coach/simulate`) menampilkan `guideImages` tanpa mengirim.
+  Migrasi `125_guide_images.sql`; rute `GET/POST/PATCH/DELETE /v1/guide-images` (ubah hanya supervisor) dan
+  `GET /v1/guide-images/:id/file`. Tes: `test/guide-images.test.js`, `test/guide-images-db.test.js`.
+
+- **Rosa tidak menanyakan ulang yang sudah dijawab, dan pengingat password selalu ikut.** Uji ulang 7 Des: Rosa
+  meminta "nama broker-nya" padahal customer sudah menjawab "Go hfm", dan meminta email login tanpa "(jangan kirim
+  password ya)". Pagar akhir (`src/customer-reply-final.js`, semua company): pertanyaan tentang hal yang sudah
+  ditanya, dijawab customer, dan diakui AI dibuang; permintaan data login (email/akun/login) yang tidak menyebut
+  password diberi "(jangan kirim password ya)" / "(please don't send your password)". Tes di
+  `test/customer-reply-final.test.js` dan simulate di `test/internal-leak-guard.test.js`.
+
 - **Alasan internal dari alat tidak lagi sampai ke customer (semua company).** Uji Hanny 7 Des: Rosa menulis
   "Karena nomor ini dipakai lebih dari satu member, aku nggak bisa lihat data akunnya dari sini", menyalin hasil
   alat `cek_member`, lalu menyuruh buka Support padahal customer sudah mengirim email brokernya. Dua lapis baru

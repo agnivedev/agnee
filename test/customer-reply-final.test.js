@@ -77,3 +77,43 @@ test('kalimat tentang customer milik calon pengguna (Beweix/Agnee) tidak dibuang
   const en = 'As our valued customer, you get priority support.';
   assert.equal(finalizeReply({ text: en }).text, en);
 });
+
+// Bull Babe 7 Des (uji Hanny): broker sudah dijawab "Go hfm" dan diakui Rosa ("HFM bisa"), lalu Rosa
+// meminta "nama broker-nya" lagi dan lupa pengingat password saat meminta email login.
+const BB_HISTORY = [
+  { role: 'assistant', content: 'Biasanya Kakak trading di broker apa?' },
+  { role: 'user', content: 'Go hfm' },
+  { role: 'assistant', content: 'Siap, Kak. HFM bisa, tinggal lanjut daftar lewat link ini.' },
+  { role: 'user', content: 'Akun trading liat nya dimana' },
+];
+const BB_REPLY = 'Biasanya nomor akun trading ada di email dari broker saat akun dibuat, Kak. Kalau belum ketemu, kirim saja email login broker dan nama broker-nya, nanti aku teruskan ke tim ya.';
+
+test('yang sudah dijawab dan diakui tidak ditanyakan ulang; pengingat password ditambahkan', () => {
+  const out = finalizeReply({ text: BB_REPLY, history: BB_HISTORY });
+  assert.equal(out.text, 'Biasanya nomor akun trading ada di email dari broker saat akun dibuat, Kak. Kalau belum ketemu, kirim saja email login broker (jangan kirim password ya), nanti aku teruskan ke tim ya.');
+  assert.deepEqual(out.dropped.map((d) => d.code), ['reasked', 'password_reminder']);
+});
+
+test('pertanyaan utuh yang sudah dijawab dibuang; yang belum dijawab tetap ditanyakan', () => {
+  const out = finalizeReply({ text: 'Siap kak. Brokernya apa kak?', history: BB_HISTORY });
+  assert.equal(out.text, 'Siap kak.');
+  // Customer tidak menjawab (bertanya balik) dan CS tidak pernah menyebut jawabannya: boleh ditanya lagi.
+  const unanswered = [
+    { role: 'assistant', content: 'Kakak trading di broker apa?' },
+    { role: 'user', content: 'Bagusan mana?' },
+    { role: 'assistant', content: 'Aku nggak bisa menilai broker mana yang lebih bagus, Kak.' },
+  ];
+  const text = 'Biasanya Kakak trading di broker apa?';
+  assert.deepEqual(finalizeReply({ text, history: unanswered }), { text, dropped: [] });
+});
+
+test('pengingat password: hanya saat meminta data login, tidak dobel, bahasa Inggris', () => {
+  assert.equal(finalizeReply({ text: 'Boleh kirim email login broker dan nomor akun tradingnya?' }).text,
+    'Boleh kirim email login broker dan nomor akun tradingnya (jangan kirim password ya)?');
+  assert.equal(finalizeReply({ text: 'Please send your login email and account ID.' }).text,
+    "Please send your login email and account ID (please don't send your password).");
+  const already = 'Kirim email login dan nomor akun ya kak (jangan kirim password ya).';
+  assert.deepEqual(finalizeReply({ text: already }), { text: already, dropped: [] });
+  const info = 'Nomor akun trading biasanya ada di email dari broker, Kak.';
+  assert.deepEqual(finalizeReply({ text: info }), { text: info, dropped: [] });
+});

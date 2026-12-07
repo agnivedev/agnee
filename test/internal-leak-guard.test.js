@@ -163,3 +163,16 @@ test('chat sungguhan: kalimat bocoran tidak terkirim ke customer', async (t) => 
     assert.ok(h.state.outbound.every((o) => !/lebih dari satu member/.test(o.body || '')), 'yang dicatat juga bersih');
   });
 });
+
+test('simulate: tidak menanyakan ulang broker yang sudah dijawab, pengingat password ikut', async (t) => {
+  // Penjaga ketidakyakinan bawaan harness (playbook toko) dimatikan: yang diuji pagar akhir.
+  const h = await harness(t, { script: async () => 'Kalau belum ketemu, kirim saja email login broker dan nama broker-nya, nanti aku teruskan ke tim ya.', extra: { async getUncertaintyGuard() { return 'off'; } } });
+  const transcript = [
+    { role: 'agent', text: 'Biasanya Kakak trading di broker apa?' },
+    { role: 'customer', text: 'Go hfm' },
+    { role: 'agent', text: 'Siap, Kak. HFM bisa, tinggal lanjut daftar lewat link ini.' },
+  ];
+  const res = await h.simulate('Akun trading liat nya dimana', transcript);
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(res.json().reply, 'Kalau belum ketemu, kirim saja email login broker (jangan kirim password ya), nanti aku teruskan ke tim ya.');
+});

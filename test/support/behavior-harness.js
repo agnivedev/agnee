@@ -97,7 +97,7 @@ async function harness(t, {
   if (captureSend) {
     const original = { getState: WhatsappManager.prototype.getState, getClient: WhatsappManager.prototype.getClient };
     const fakeClient = {
-      pupPage: { async evaluate(_fn, chatId, text) { state.sent.push({ chatId, text }); return { messageId: `fake-${state.sent.length}`, timestamp: 1 }; } },
+      pupPage: { async evaluate(_fn, chatId, text, options) { state.sent.push({ chatId, text, ...(options?.attachment ? { attachment: options.attachment } : {}) }); return { messageId: `fake-${state.sent.length}`, timestamp: 1 }; } },
     };
     WhatsappManager.prototype.getState = function () { return { phase: 'ready', syncPercent: null }; };
     WhatsappManager.prototype.getClient = function () { return fakeClient; };

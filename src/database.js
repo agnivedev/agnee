@@ -7910,6 +7910,69 @@ class Database {
     return result.rowCount > 0;
   }
 
+  // ── Gambar panduan (screenshot yang boleh dikirim AI) ────────────────────
+
+  static GUIDE_IMAGE_COLUMNS = `id, title, when_to_use AS "whenToUse", caption, product_id AS "productId",
+    mime_type AS "mimeType", size_bytes AS "sizeBytes", is_active AS "isActive", created_at AS "createdAt", updated_at AS "updatedAt"`;
+
+  /** Tanpa isi gambar. `activeOnly` untuk prompt AI. */
+  async listGuideImages(companyId, { activeOnly = false } = {}) {
+    if (!this.enabled) return [];
+    const result = await this.pool.query(
+      `SELECT ${Database.GUIDE_IMAGE_COLUMNS} FROM guide_images WHERE company_id = $1 ${activeOnly ? 'AND is_active' : ''} ORDER BY created_at DESC LIMIT 200`,
+      [companyId],
+    );
+    return result.rows;
+  }
+
+  async countGuideImages(companyId) {
+    if (!this.enabled) return 0;
+    const result = await this.pool.query('SELECT COUNT(*)::int AS n FROM guide_images WHERE company_id = $1', [companyId]);
+    return result.rows[0].n;
+  }
+
+  /** Dengan isi gambar (Buffer) bila `withData`. */
+  async getGuideImage(companyId, id, { withData = false } = {}) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(
+      `SELECT ${Database.GUIDE_IMAGE_COLUMNS}${withData ? ', data' : ''} FROM guide_images WHERE company_id = $1 AND id = $2`,
+      [companyId, id],
+    );
+    return result.rows[0] || null;
+  }
+
+  async createGuideImage(companyId, { title, whenToUse = '', caption = '', productId = null, mimeType, data, isActive = true, createdBy = null }) {
+    const result = await this.pool.query(
+      `INSERT INTO guide_images (company_id, title, when_to_use, caption, product_id, mime_type, size_bytes, data, is_active, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${Database.GUIDE_IMAGE_COLUMNS}`,
+      [companyId, title, whenToUse, caption, productId, mimeType, data.length, data, isActive, createdBy],
+    );
+    return result.rows[0];
+  }
+
+  async updateGuideImage(companyId, id, patch) {
+    const fields = { title: 'title', whenToUse: 'when_to_use', caption: 'caption', productId: 'product_id', isActive: 'is_active' };
+    const sets = [];
+    const values = [companyId, id];
+    for (const [key, column] of Object.entries(fields)) {
+      if (patch[key] === undefined) continue;
+      values.push(patch[key]);
+      sets.push(`${column} = $${values.length}`);
+    }
+    if (!sets.length) return this.getGuideImage(companyId, id);
+    const result = await this.pool.query(
+      `UPDATE guide_images SET ${sets.join(', ')}, updated_at = now() WHERE company_id = $1 AND id = $2 RETURNING ${Database.GUIDE_IMAGE_COLUMNS}`,
+      values,
+    );
+    return result.rows[0] || null;
+  }
+
+  async deleteGuideImage(companyId, id) {
+    if (!this.enabled) return false;
+    const result = await this.pool.query('DELETE FROM guide_images WHERE company_id = $1 AND id = $2', [companyId, id]);
+    return result.rowCount > 0;
+  }
+
   // ── Rekening pembayaran & bukti transfer ─────────────────────────────────
 
   static PAYMENT_ACCOUNT_COLUMNS = `

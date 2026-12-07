@@ -11224,11 +11224,27 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     if (!requireCoachSupervisor(request, reply)) return;
     if (!requireCoachDb(reply)) return;
     const companyId = request.agneeSession.companyId;
-    const [settings, stats] = await Promise.all([
+    const [settings, stats, signals] = await Promise.all([
       database.getFollowUpSettings(companyId),
       database.getFollowUpStats(companyId),
+      database.getFollowUpStageSignals?.(companyId, { lookbackDays: followUpStages.AVAILABILITY_LOOKBACK_DAYS })
+        .catch((error) => {
+          request.log.warn({ err: error, companyId }, 'Sinyal tahap follow-up gagal dibaca');
+          return null;
+        }),
     ]);
-    return { ...settings, stats };
+    // Kartu tahap yang tampil dipilih dari fitur yang aktif (keputusan Hanny
+    // 7 Des 2026). Saklar tahap tersimpan tidak disentuh.
+    const availableStages = followUpStages.availableStages({
+      ...(signals || {}),
+      aiOrders: dealposOrders.isUsable(signals ? {
+        enabled: signals.dealposEnabled, aiOrdersEnabled: signals.aiOrdersEnabled,
+        orderOutlet: signals.orderOutlet, orderTag: signals.orderTag, orderTaxType: signals.orderTaxType,
+      } : null),
+    });
+    const stageDefaults = Object.fromEntries(followUpStages.TOGGLEABLE_STAGES
+      .map((key) => [key, { offsetsHours: followUpStages.STAGES[key].offsetsHours }]));
+    return { ...settings, stats, availableStages, stageDefaults };
   });
 
   app.patch('/v1/follow-up/settings', {
@@ -11308,7 +11324,11 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       plans,
       products: products.map((p) => ({ id: p.id, name: p.name })),
       goals: Object.keys(followUpPlan.GOALS),
-      limits: { maxDays: followUpPlan.MAX_DAYS, maxSlots: followUpPlan.MAX_SLOTS },
+      limits: {
+        maxDays: followUpPlan.MAX_DAYS, maxSlots: followUpPlan.MAX_SLOTS,
+        maxStageMessages: followUpPlan.MAX_STAGE_MESSAGES,
+        firstHour: followUpPlan.STAGE_FIRST_HOUR, lastHour: followUpPlan.STAGE_LAST_HOUR,
+      },
     };
   });
 
@@ -11318,6 +11338,10 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
         type: 'object', additionalProperties: false, required: ['days'],
         properties: {
           productId: { type: ['string', 'null'], format: 'uuid' },
+          // Tahap kartu (Pengaturan > Follow-up). null = jadwal lama untuk
+          // semua tahap; tetap bisa disimpan/dihapus supaya baris lama bisa
+          // dibersihkan.
+          stage: { type: ['string', 'null'], enum: [...followUpPlan.PLAN_STAGES, null] },
           days: FOLLOW_UP_DAYS_SCHEMA,
         },
       },
@@ -11327,11 +11351,19 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     if (!requireCoachDb(reply)) return;
     const companyId = request.agneeSession.companyId;
     const productId = request.body.productId || null;
+    const stage = request.body.stage || null;
     if (await followUpPlanProduct(companyId, productId) === undefined) {
       return reply.code(404).send({ error: 'Produk tidak ditemukan.' });
     }
-    const days = followUpPlan.trimDays(followUpPlan.normalizeDays(request.body.days));
-    return database.saveFollowUpPlan({ productId, days }, request.agneeSession.userId, companyId);
+    let days;
+    if (stage) {
+      const normalized = followUpPlan.normalizeStageDays(request.body.days);
+      if (normalized.error) return reply.code(400).send({ error: normalized.error });
+      days = normalized.days;
+    } else {
+      days = followUpPlan.trimDays(followUpPlan.normalizeDays(request.body.days));
+    }
+    return database.saveFollowUpPlan({ productId, stage, days }, request.agneeSession.userId, companyId);
   });
 
   /**
@@ -11518,7 +11550,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       text: prepared.text,
       day: prepared.dayIndex + 1,
       attemptInDay: prepared.attemptInDay,
-      dayCap: row.dayCaps[prepared.dayIndex],
+      dayCap: prepared.dayCap ?? row.dayCaps[prepared.dayIndex],
       stage: prepared.stage,
     };
   });
@@ -11545,7 +11577,12 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     // Cek plafon ulang di sini: draft yang sudah disetujui bisa saja menganggur
     // di layar sementara scheduler mengirim dan memenuhi plafon hari itu. Tahap
     // funnel ikut dicek ulang: customer bisa saja sudah transfer selama itu.
-    const { verdict, plan } = await followUpScheduler.evaluate(withManualGap(row));
+    const manualRow = withManualGap(row);
+    const evaluated = await followUpScheduler.evaluate(manualRow);
+    const { verdict, plan } = evaluated;
+    // Jadwal yang dipakai bisa bergantung pada tahap chat (follow-up-plan.js
+    // pickSchedule): plafon hari itu diambil dari jadwal yang sama.
+    const effectiveRow = evaluated.row || manualRow;
     if (!verdict.send) {
       if (verdict.stop) {
         await database.stopFollowUpSequence(chatId, companyId, verdict.stop).catch(() => {});
@@ -11568,7 +11605,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
         { companyId, chatId },
         {
           text: request.body.text, dayIndex: verdict.dayIndex, attemptInDay: verdict.attemptInDay,
-          minGapMinutes: withManualGap(row).minGapMinutes, dayCap: withManualGap(row).dayCaps[verdict.dayIndex],
+          minGapMinutes: effectiveRow.minGapMinutes, dayCap: effectiveRow.dayCaps[verdict.dayIndex],
           stage: plan?.stage || null,
         },
       );

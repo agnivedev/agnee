@@ -29,7 +29,8 @@ const FUNNEL_LOOKBACK_DAYS = 7;
  * - Rincian, proforma, dan pembayaran adalah saat paling panas: customer sudah
  *   memegang angka. Pengingat pertama 3 jam kemudian (sering cuma lupa
  *   membalas), lalu besok, lalu lusa. Tiga pesan, satu per hari.
- * - Orang yang baru tanya barang/harga belum memegang apa pun; dua pesan
+ * - Customer yang berhenti membalas sebelum ada rincian/tagihan (tahap umum,
+ *   berlaku untuk semua jenis bisnis) belum memegang apa pun; dua pesan
  *   cukup: satu pertanyaan konkret di hari yang sama, satu penutup di hari
  *   ketiga. Lebih dari itu ke orang yang belum berniat beli terbaca sebagai
  *   spam, dan laporan spam mematikan nomor WhatsApp seluruh company.
@@ -38,7 +39,7 @@ const FUNNEL_LOOKBACK_DAYS = 7;
 const STAGES = {
   inquiry: {
     offsetsHours: [6, 48],
-    label: 'tanya barang/harga lalu diam',
+    label: 'customer berhenti membalas (belum ada rincian harga atau tagihan)',
   },
   summary: {
     offsetsHours: [3, 24, 48],
@@ -80,6 +81,35 @@ const DEFERRAL_MAX_HOURS = 30 * 24;
  * (harga bisa sudah berubah); hanya terjadi pada pengingat yang ditunda.
  */
 const STALE_FIGURES_HOURS = 72;
+
+/** Hari yang dipakai untuk menilai "pernah ada" rincian/proforma di company. */
+const AVAILABILITY_LOOKBACK_DAYS = 30;
+
+/**
+ * Tahap yang relevan untuk satu company, dari fitur yang aktif (keputusan
+ * Hanny 7 Des 2026: kartu di Pengaturan > Follow-up dipilih otomatis).
+ * Hanya mengatur kartu yang tampil; resolveStage dan saklar tersimpan tidak
+ * berubah, jadi tahap yang tersembunyi tetap berjalan dengan jadwal bawaan.
+ *
+ * @param {object} s sinyal company:
+ *   pricedCatalog   katalog aktif dengan harga (manual atau DealPOS)
+ *   dealposConnected koneksi DealPOS menyala
+ *   recentSummary   ada rincian GRAND TOTAL terkirim 30 hari terakhir
+ *   aiOrders        pesanan AI DealPOS siap (dealpos-orders.isUsable)
+ *   recentProforma  ada proforma 30 hari terakhir
+ *   paymentAccount  ada rekening aktif
+ *   bankAccount, paymentLink  isian lama di companies
+ * @returns {string[]} urut seperti TOGGLEABLE_STAGES; 'inquiry' selalu ada.
+ */
+function availableStages(s = {}) {
+  const on = {
+    inquiry: true,
+    summary: Boolean(s.pricedCatalog || s.dealposConnected || s.recentSummary),
+    proforma: Boolean(s.aiOrders || s.recentProforma),
+    payment: Boolean(s.paymentAccount || String(s.bankAccount || '').trim() || String(s.paymentLink || '').trim()),
+  };
+  return TOGGLEABLE_STAGES.filter((key) => on[key]);
+}
 
 /** Kosong atau sebagian -> semua tahap punya nilai; yang tidak disebut menyala. */
 function normalizeStageToggles(raw) {
@@ -536,9 +566,11 @@ function stageBrief(plan, { step = 1, totalSteps = 1 } = {}) {
 
   const first = step === 1;
   const goals = {
+    // Tahap umum untuk semua jenis bisnis (toko, jasa, kelas, keanggotaan):
+    // tidak boleh mengandaikan barang fisik atau pengiriman.
     inquiry: first
-      ? 'Sebut barang yang dia tanyakan, lalu ajukan SATU pertanyaan konkret yang membawa ke rincian pesanan (jumlah yang dibutuhkan, atau lokasi kirim kalau jumlahnya sudah jelas).'
-      : 'Bawa satu hal berguna tentang barang yang dia tanyakan (stok, pilihan ukuran, waktu kirim) dari playbook/katalog, lalu tawarkan menyusun rinciannya.',
+      ? 'Sebut singkat hal yang terakhir dibahas (dari pesan terakhir customer atau pesan kami di atas), lalu ajukan SATU pertanyaan lanjutan yang wajar untuk langkah berikutnya menurut playbook produknya.'
+      : 'Bawa satu hal berguna yang berkaitan dengan hal yang terakhir dibahas, HANYA dari playbook/fakta, lalu tawarkan bantuan untuk langkah berikutnya.',
     summary: first
       ? 'Tanyakan apakah rincian pesanan itu sudah sesuai dan boleh diproses. Sebut barang utamanya dan grand totalnya persis seperti di data.'
       : 'Tawarkan satu kemudahan untuk lanjut (mengubah jumlah, ganti barang, atau ambil di toko) lalu ajak konfirmasi rinciannya. Jangan menyalin ulang rinciannya.',
@@ -568,7 +600,7 @@ function stageBrief(plan, { step = 1, totalSteps = 1 } = {}) {
 }
 
 module.exports = {
-  STAGES, TOGGLEABLE_STAGES, FUNNEL_LOOKBACK_DAYS, DEFERRAL_MIN_HOURS, DEFERRAL_MAX_HOURS, STALE_FIGURES_HOURS,
+  STAGES, TOGGLEABLE_STAGES, FUNNEL_LOOKBACK_DAYS, AVAILABILITY_LOOKBACK_DAYS, availableStages, DEFERRAL_MIN_HOURS, DEFERRAL_MAX_HOURS, STALE_FIGURES_HOURS,
   normalizeStageToggles, resolveStage, parseOrderSummary, isOrderSummaryText, carriesPaymentInfo,
   isDecline, isDeferral, deferralHours, claimsPayment, allowedFigures, checkFigures, checkWording, repeatsPrevious,
   relativeTime, stageBrief,

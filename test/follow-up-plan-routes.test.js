@@ -64,7 +64,7 @@ test('GET jadwal mengembalikan produk, tujuan, dan batas', async (t) => {
   const body = res.json();
   assert.deepEqual(body.products, [{ id: PRODUCT, name: 'Nila CGI' }]);
   assert.ok(body.goals.includes('promo'));
-  assert.deepEqual(body.limits, { maxDays: 14, maxSlots: 3 });
+  assert.deepEqual(body.limits, { maxDays: 14, maxSlots: 3, maxStageMessages: 3, firstHour: 8, lastHour: 20 });
 });
 
 test('PUT menyimpan jadwal ternormalisasi; hari kosong di ujung dibuang', async (t) => {

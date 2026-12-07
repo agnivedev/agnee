@@ -1,5 +1,7 @@
 'use strict';
 
+const leakGuard = require('./internal-leak-guard');
+
 /**
  * Balasan yang berhenti di tengah kalimat tidak boleh sampai ke customer.
  * OpenRouter mengembalikan isi setengah jadi dengan finish_reason "error"
@@ -265,8 +267,11 @@ class LlmService {
         } catch (err) {
           output = { error: err.message };
         }
+        // Field `rahasia` (alasan internal) tidak dikirim ke model; pemanggil tetap punya hasil utuh
+        // (ctx.toolOutputs) untuk pagar bocoran internal.
+        const { visible } = leakGuard.splitSecret(output);
         toolCalls.push({ name: call.function?.name, args });
-        conversation.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(output).slice(0, 8000) });
+        conversation.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(visible).slice(0, 8000) });
       }
       // Calls beyond four in one turn are answered as refused, so the model
       // is not left waiting on a result that never comes.

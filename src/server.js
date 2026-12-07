@@ -2,6 +2,7 @@
 
 const sentenceSplit = require('./sentences');
 const customerReplyFinal = require('./customer-reply-final');
+const internalLeakGuard = require('./internal-leak-guard');
 
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
@@ -2059,7 +2060,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       });
       const raw = result?.text ? staffContext.stripStaffLabel(result.text) : '';
       if (!raw || isSilentReply(raw)) return await finish('needs_human', 'AI tidak yakin bisa menjalankan tugas ini dengan data yang ada.');
-      const finalized = await finalizeForCustomer({ companyId, chatId, text: raw, history, departmentNames: ctx.departmentNames || [] });
+      const finalized = await finalizeForCustomer({ companyId, chatId, text: raw, history, departmentNames: ctx.departmentNames || [], ctx });
       if (!finalized.text) return await finish('needs_human', 'Balasan AI hanya berisi catatan internal; tidak dikirim.');
       const sent = await sendOutbound(companyId, chatId, finalized.text);
       await database.recordOutboundReply({ chatId, messageId: sent?.messageId || null, author: 'ai', body: finalized.text }, companyId).catch(() => {});
@@ -4074,14 +4075,24 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
    * Pagar terakhir (customer-reply-final): catatan untuk staf, tawaran kosong saat pertanyaan departemen
    * masih menggantung, perkenalan berulang. Dipakai generateAutoReply dan /v1/coach/simulate.
    */
-  async function finalizeForCustomer({ companyId, chatId = null, text, history = [], departmentNames = [], openQuestion }) {
+  async function finalizeForCustomer({ companyId, chatId = null, text, history = [], departmentNames = [], openQuestion, ctx = null }) {
     const open = typeof openQuestion === 'boolean' ? openQuestion
       : (departmentNames.length ? await hasOpenDepartmentQuestion(companyId, chatId) : false);
-    const out = customerReplyFinal.finalizeReply({ text, history, departmentNames, openQuestion: open });
+    // Bocoran internal dulu: alasan/larangan dari hasil alat dan nama alat tidak boleh sampai ke customer.
+    const leak = internalLeakGuard.scrubReply({
+      text,
+      toolOutputs: ctx?.toolOutputs || [],
+      toolNames: (ctx?.tools || []).map((tool) => tool?.name || tool?.spec?.name).filter(Boolean),
+    });
+    if (leak.dropped.length) {
+      app.log.warn({ companyId, chatId, dropped: leak.dropped.map((d) => d.code) }, 'Bocoran internal dibuang dari balasan sebelum dikirim');
+    }
+    if (!leak.text) return { text: null, dropped: leak.dropped };
+    const out = customerReplyFinal.finalizeReply({ text: leak.text, history, departmentNames, openQuestion: open });
     if (out.dropped.length) {
       app.log.warn({ companyId, chatId, dropped: out.dropped.map((d) => d.code) }, 'Kalimat dibuang dari balasan sebelum dikirim');
     }
-    return out;
+    return { text: out.text, dropped: [...leak.dropped, ...out.dropped] };
   }
 
   /**
@@ -4114,7 +4125,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       if (history.length && history[history.length - 1].role === 'user' && history[history.length - 1].content === message.body) history.pop();
     }
     const finalized = await finalizeForCustomer({
-      companyId, chatId: message.from, text, history, departmentNames: seen.departmentNames || [],
+      companyId, chatId: message.from, text, history, departmentNames: seen.departmentNames || [], ctx: seen.ctx || null,
       // Dibaca sekali di buildReplyContext; pertanyaan yang dibuat giliran ini juga terhitung.
       openQuestion: seen.ctx ? Boolean(seen.ctx.openDepartmentQuestion || seen.ctx.departmentAsked?.length) : undefined,
     });
@@ -9181,6 +9192,7 @@ Aturan:
           teks = (await finalizeForCustomer({
             companyId, chatId: request.body.chatId || null, text: teks, history,
             departmentNames: ctx.departmentNames || [], openQuestion: Boolean(ctx.openDepartmentQuestion) || simulatedQuestions.length > 0,
+            ctx,
           })).text;
         }
       }

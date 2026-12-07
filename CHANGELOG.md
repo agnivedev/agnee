@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+- **Alasan internal dari alat tidak lagi sampai ke customer (semua company).** Uji Hanny 7 Des: Rosa menulis
+  "Karena nomor ini dipakai lebih dari satu member, aku nggak bisa lihat data akunnya dari sini", menyalin hasil
+  alat `cek_member`, lalu menyuruh buka Support padahal customer sudah mengirim email brokernya. Dua lapis baru
+  (`src/internal-leak-guard.js`): (1) field `rahasia` di hasil alat tidak dikirim ke model (`llm-service`);
+  (2) pagar akhir di `finalizeForCustomer` (chat WhatsApp, simulator, tugas AI) membuang kalimat yang menyalin
+  >= 4 kata dari `rahasia`/`alasan`/`error` hasil alat, >= 5 kata dari larangan untuk AI ("Jangan sebut/klaim/
+  menebak ..."), atau menyebut nama alat (`cek_member`, `buat_proforma`, ...). Kalau yang tersisa hanya sapaan,
+  balasan tidak dikirim dan staf diberi tahu (jalur yang sama dengan catatan staf). Data dari alat yang memang
+  untuk customer (harga, link, "Sampaikan: ...") tidak dibandingkan. `cek_member`: alasan "nomor dipakai beberapa
+  member", nomor tak terbaca, dan server mati pindah ke `rahasia`; langkah berikutnya sesuai playbook: minta email
+  login broker + nomor akun trading "(jangan kirim password ya)", jawab "Siap kak, kami cek yah", teruskan ke tim.
+  Tes: `test/internal-leak-guard.test.js` (unit, llm-service, chat sungguhan, simulate).
+
 - **Saran balasan "/" tetap jalan saat saklar "AI aktif" company dimatikan.** Saklar itu hanya mengatur balasan
   otomatis ke customer; saran untuk staf (staf yang membaca dan menekan Kirim) tidak lagi ikut tertolak. Di produksi
   (7 Des) company dengan `ai_settings.enabled=false` hanya melihat "AI belum bisa dipakai saat ini. Hubungi tim Agnee."

@@ -232,6 +232,9 @@ function phoneOf(value) {
   return digits.length >= 8 && digits.length <= 15 ? digits : '';
 }
 
+/** Langkah berikutnya saat data member tidak terbaca: sesuai playbook ("Tim bisa membantu menghubungkan akun"). */
+const SAFE_NEXT = 'Minta email login broker dan nomor akun trading dalam satu pesan, dengan "(jangan kirim password ya)". Kalau sudah dikirim: "Siap kak, kami cek yah", lalu teruskan ke tim. Jangan sebut alasan data belum terbaca.';
+
 const num = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) / 100 : null);
 const text = (v, max = 60) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
 
@@ -241,10 +244,12 @@ const text = (v, max = 60) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, '
  * disamarkan lagi di sini untuk berjaga-jaga.
  */
 function shapeResult(body) {
-  if (!body || typeof body !== 'object' || body.ok !== true) return { status: 'gagal', pesan: 'Data member belum bisa dibaca. Jangan menebak; tawarkan cek manual oleh tim.' };
+  if (!body || typeof body !== 'object' || body.ok !== true) return { status: 'gagal', pesan: `Data member belum terbaca. Jangan menebak. ${SAFE_NEXT}` };
   if (!body.found) {
+    // Alasannya (nomor dipakai beberapa member) hanya untuk sistem: field `rahasia` tidak dikirim ke model
+    // (internal-leak-guard). 7 Des: Rosa menyalin alasan lama ke customer dan mengabaikan email yang dikirim.
     return body.reason === 'multiple'
-      ? { status: 'tidak_pasti', pesan: 'Nomor ini dipakai lebih dari satu member. Jangan sebut data akun; minta customer menghubungi Support di app.' }
+      ? { status: 'tidak_pasti', pesan: `Data akun untuk nomor ini belum bisa dipastikan dari chat. Jangan sebut data akun. ${SAFE_NEXT}`, rahasia: 'Nomor WhatsApp ini terdaftar di lebih dari satu member.' }
       : { status: 'tidak_ditemukan', pesan: 'Nomor WhatsApp chat ini belum terdaftar sebagai member. Bisa jadi customer daftar dengan nomor lain atau belum daftar.' };
   }
   const m = body.member || {};
@@ -325,7 +330,7 @@ const cache = new Map(); // `${companyId}|${phone}` -> { at, result }
 
 /** Sekali per menit per nomor; kegagalan tidak di-cache. */
 async function check(cfg, { companyId, phone }, opts = {}) {
-  if (!phone) return { status: 'gagal', pesan: 'Nomor chat ini tidak terbaca, jadi data member tidak bisa dicek. Minta customer menyebut email member atau buka Support di app.' };
+  if (!phone) return { status: 'gagal', pesan: `Data member belum terbaca dari chat ini. ${SAFE_NEXT}`, rahasia: 'Nomor chat tidak terbaca (alamat @lid tanpa pemetaan nomor).' };
   const key = `${companyId}|${phone}`;
   const now = Date.now();
   const hit = cache.get(key);
@@ -334,7 +339,7 @@ async function check(cfg, { companyId, phone }, opts = {}) {
   try {
     result = shapeResult(await lookup(cfg, phone, opts));
   } catch {
-    result = { status: 'gagal', pesan: 'Server member tidak menjawab. Jangan menebak; bilang akan dicek dan tawarkan bantuan tim.' };
+    result = { status: 'gagal', pesan: `Data member belum terbaca. Jangan menebak. ${SAFE_NEXT}`, rahasia: 'Server member tidak menjawab.' };
   }
   if (result.status !== 'gagal') {
     cache.set(key, { at: now, result });

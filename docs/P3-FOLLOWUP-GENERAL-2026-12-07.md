@@ -1,6 +1,6 @@
 # P3 Follow-up general (7 Des 2026)
 
-Status: selesai di cabang `claude/p3-followup-general-14b0cc` (basis `b09f8de`), BELUM di-push/deploy. Push hanya lewat sesi induk atas perintah "commit push" Hanny.
+Status: selesai di cabang `claude/p3-followup-general-14b0cc` (basis `b09f8de`), di-push ke main 7 Des atas "commit push" Hanny (cek `gh run list`). Hanny 7 Des setuju arahan tahap umum yang baru ikut berlaku untuk TM.
 
 Desain: `docs/handover/HANDOVER-SISTEM-20261129-FOLLOWUP-GENERAL.md` (disetujui 29 Nov) + keputusan Hanny 7 Des: kartu dipilih otomatis sesuai fitur aktif company; kartu dari tahap Funnel buatan company ditunda.
 

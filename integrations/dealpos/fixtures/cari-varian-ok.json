@@ -1,0 +1,11 @@
+{ "tool": "dealpos_cari_varian", "title": "Barang ditemukan (bentuk respons /Variant ESBEJE 27 Okt)",
+  "credentials": { "host": "contoh.dealpos.co.id", "clientId": "client-uji", "clientSecret": "rahasia-uji-123" }, "input": { "barang": "MU 480" },
+  "responses": [ { "match": "/Token/OAuth2", "status": 200, "body": { "access_token": "token-uji", "expires_in": 172800 } }, { "match": "/Variant", "status": 200, "body": [
+    { "ID": "v-480", "Code": "MU480-40", "Name": "MU 480 Base Plester 40KG", "UnitPrice": 116400, "UnitCost": 98000, "Unit": "sak" },
+    { "ID": "v-301", "Code": "MU301-40", "Name": "MU 301 Perekat Bata 40KG", "UnitPrice": 62000, "UnitCost": 51000, "Unit": "sak" },
+    { "ID": "v-tint", "Code": "BASE-T", "Name": "Base Tinting", "UnitPrice": null }
+  ] } ],
+  "expect": { "status": "ok", "integrasi": "dealpos", "data": [
+    { "nama": "MU 480 Base Plester 40KG", "kode": "MU480-40", "varian_id": "v-480", "harga": "Rp 116.400", "harga_angka": 116400, "harga_mata_uang": "IDR", "satuan": "sak" },
+    { "nama": "MU 301 Perekat Bata 40KG", "harga_angka": 62000 }
+  ] } }

@@ -1,0 +1,3 @@
+{ "tool": "member_demo_cek_member", "credentials": { "apiKey": "kunci-uji-rahasia" }, "context": { "phone": "628111222333" },
+  "response": { "status": 200, "body": { "name": "Budi", "status": "AKTIF", "rebate_usd": 12.5, "office": { "open": "08:30:00" } } },
+  "expect": { "status": "ok", "data": { "nama": "Budi", "status": "aktif", "rebate": "$12.50 (USD)", "rebate_angka": 12.5, "kantor_buka": "08:30" } } }

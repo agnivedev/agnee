@@ -1,5 +1,23 @@
 ## [Unreleased]
 
+- **Kontrak integrasi v1.0: aturan baku + paket zip untuk integrasi pihak ketiga (fondasi, saklar MATI bawaan).**
+  Dokumen `docs/KONTRAK-INTEGRASI.md`: empat aturan wajib (angka/status hanya dari integrasi, alat hanya bila tersambung,
+  penjaga kode untuk angka/status tanpa sumber, galat = kabar tunggu + tanya departemen), isi paket zip (`manifest.json`,
+  `guide.id.md`, `fixtures/*.json`, ikon PNG), panggilan HTTP deklaratif tanpa kode, batas keamanan, aturan coding, dan
+  keputusan yang menunggu Hanny. Kode: `src/integration-contract.js` (validator manifest + pembaca zip aman: tanpa kode,
+  anti bom zip/traversal/symlink/`__proto__`, fixture wajib lulus, sha256), `src/integration-runtime.js` (https +
+  allow-list host + tolak alamat privat lewat DNS + tanpa redirect + batas waktu 15 dtk + batas 1 MB, rahasia dilarang di
+  URL dan disensor dari hasil, galat jadi kode pendek), `src/integration-guard.js` (penjaga generik: uang dalam mata uang
+  apa pun, persen, jam, status, angka berkata kunci), `src/integration-registry.js` (gating alat per company, blok prompt
+  "DATA INTEGRASI", jalur galat). `buildReplyContext` memanggil registri lewat `integrationContext`; `guardContract`
+  berjalan sesudah `guardUncertainty` di `generateAutoReply` dan `/v1/coach/simulate` (respons simulator punya field baru
+  `integration`, null bila saklar mati). Jejak galat masuk "AI tidak menebak" topik `integrasi`. DealPOS didaftarkan
+  sebagai integrasi bawaan (`integrations/dealpos/`, binding `native`, 7 fixture); tes membuktikan alat, prompt, dan
+  balasan DealPOS identik dengan saklar mati maupun hidup. Saklar env: `INTEGRATION_CONTRACT=off|shadow|on` (bawaan
+  `off`) + `INTEGRATION_CONTRACT_COMPANIES`. Belum ada tabel pemasangan maupun layar unggah zip, jadi menyalakan saklar
+  belum mengubah klien mana pun. `Dockerfile` kini menyalin `integrations/` ke image. Tes baru: `integration-contract`, `integration-runtime`, `integration-guard`,
+  `integration-contract-simulate`.
+
 - **Rosa Bull Babe: pesan WA disejajarkan dengan funnel sekarang (T1 2 langkah, robot registrasi mati sejak 3 Des 2026).**
   Follow-up `no_broker_signup` #2 dan seluruh tahap `no_account_number` tidak lagi meminta nomor akun dikirim ke chat;
   arahnya wizard Hubungkan broker `app.bullbabecapital.com/#connect` + video (`member-follow-up.js`, penanda baru `{app}`

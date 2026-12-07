@@ -1,0 +1,4 @@
+{ "tool": "$connection", "title": "Client secret salah",
+  "credentials": { "host": "contoh.dealpos.co.id", "clientId": "client-uji", "clientSecret": "rahasia-uji-123" },
+  "responses": [ { "match": "/Token/OAuth2", "status": 401, "body": { "error": "invalid_client" } } ],
+  "expect": { "ok": false, "kode": "http_401" } }

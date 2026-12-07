@@ -1,0 +1,3 @@
+{ "tool": "member_demo_cek_member", "credentials": { "apiKey": "kunci-uji-rahasia" }, "context": { "phone": "628111222333" },
+  "response": { "status": 503, "body": { "error": "maintenance" } },
+  "expect": { "status": "integration_error", "kode": "http_503" } }

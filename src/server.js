@@ -103,6 +103,7 @@ const DEPOSIT_REPORT_RE = /\b(?:sudah|udah|udh|sdh|dah)\s*(?:deposit|depo|dp)\b|
 const nervaTools = require('./nerva-tools.js');
 const nervaProactive = require('./nerva-proactive.js');
 const uncertainty = require('./uncertainty-guard.js');
+const integrationRegistry = require('./integration-registry.js');
 const deflection = require('./deflection-guard.js');
 const answerSearch = require('./answer-search.js');
 const waitUpdates = require('./wait-updates.js');
@@ -2881,6 +2882,37 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     return { section, tools, guides, brokerSignup };
   }
 
+  /**
+   * Konteks kontrak integrasi untuk satu giliran (integration-registry.js). Null bila saklar
+   * INTEGRATION_CONTRACT mati atau company tidak ada di INTEGRATION_CONTRACT_COMPANIES.
+   * Pemasangan paket dibaca lewat database.listIntegrationInstalls bila ada (tabelnya menyusul,
+   * lihat docs/KONTRAK-INTEGRASI.md); kredensial sudah didekripsi di lapisan DB dan tak pernah masuk prompt.
+   */
+  async function chatPhone(companyId, chatId) {
+    if (!chatId || String(chatId).endsWith('@g.us')) return '';
+    if (String(chatId).endsWith('@lid')) {
+      return canCall('phoneForLid') ? String(await database.phoneForLid(companyId, chatId).catch(() => '') || '').replace(/\D/g, '') : '';
+    }
+    return String(chatId).split('@')[0].replace(/\D/g, '');
+  }
+
+  async function integrationContext({ companyId, companyConfig, product, dbLive, nativeActive, chatId = null }) {
+    const cfg = integrationRegistry.readConfig();
+    if (!integrationRegistry.enabledFor(cfg, { companyId, slug: companyConfig?.slug })) return null;
+    const installs = dbLive && canCall('listIntegrationInstalls')
+      ? await database.listIntegrationInstalls(companyId).catch((error) => {
+        app.log.warn({ err: error?.message, companyId }, 'Pemasangan integrasi gagal dibaca; integrasi deklaratif dilewati');
+        return [];
+      })
+      : [];
+    return integrationRegistry.forCompany({
+      cfg, companyId, slug: companyConfig?.slug, installs: installs || [], nativeActive, product,
+      // Nomor HP chat ini saja (@lid lewat peta milik company); simulator tanpa chat = kosong, alat yang butuh menjawab galat.
+      chatContext: { phone: await chatPhone(companyId, chatId), timezone: companyConfig?.timezone || 'Asia/Jakarta' },
+      fetchImpl: (...args) => fetch(...args), lookup: overrides.integrationLookup, log: app.log,
+    });
+  }
+
   async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, simulatedTasks = null, mediaOutbox = false, funnelInbound = null, funnelTranscript = null }) {
     const mode = agentModes.normalizeMode(agentMode);
     const ops = mode === 'internal_ops';
@@ -3235,6 +3267,14 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       ? (await database.listDepartments(companyId).catch(() => []))
         .filter((d) => d.members?.length > 0 || d.whatsappGroupId).map((d) => d.name)
       : [];
+    // Kontrak integrasi (docs/KONTRAK-INTEGRASI.md). Mati bawaan: null = alat, prompt, dan penjaga persis seperti sebelumnya.
+    // DealPOS terdaftar sebagai integrasi bawaan (native): alat dan penjaganya tidak diubah registri.
+    const contract = !ops && !ks
+      ? await integrationContext({
+        companyId, companyConfig, product, dbLive, chatId,
+        nativeActive: { dealpos: catalogHasPos || (!catalogReady && priceItems.length > 0) || orderTools.length > 0 },
+      })
+      : null;
     const factSections = [
       playbookContext
         ? (ops
@@ -3264,6 +3304,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // jadi nomor lama persis seperti sebelum ada mode.
       modeBlock,
       ops ? agentModes.senderLine(sender) : '',
+      contract?.guide || '',
       departmentGuide,
       handoffCard.constraintsBlock(constraintText),
     ].filter(Boolean).join('\n\n');
@@ -3296,7 +3337,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       playbookContext,
       paymentContext,
       companyConfig,
-      tools: [...hubTools, ...nervaToolList, ...priceTools, ...deliveryTools, ...summaryTools, ...orderTools, ...locationTools, ...addressTools, ...calcTools, ...memberTools, ...departmentTools]
+      tools: [...hubTools, ...nervaToolList, ...priceTools, ...deliveryTools, ...summaryTools, ...orderTools, ...locationTools, ...addressTools, ...calcTools, ...memberTools, ...(contract?.tools || []), ...departmentTools]
         .map((tool) => ({
           ...tool,
           // Hasil alat dicatat: angka di dalamnya sah disebut ke customer (penjaga harga).
@@ -3312,6 +3353,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
           },
         })),
       toolOutputs,
+      // Kontrak integrasi giliran ini (null bila saklar mati): galat dan keluaran alat deklaratif untuk guardContract.
+      contract,
       departmentAsked,
       departmentNames: guardDepartmentNames,
       // Pertanyaan departemen yang masih terbuka untuk chat ini: "saya teruskan ke tim" bukan janji kosong.
@@ -3815,6 +3858,78 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     return { text, event };
   }
 
+  /**
+   * Kontrak integrasi, aturan 3 dan 4 (docs/KONTRAK-INTEGRASI.md). Dijalankan SETELAH guardUncertainty,
+   * oleh balasan sungguhan dan simulator dengan penilaian yang sama.
+   *   - Angka/status jenis data milik integrasi deklaratif aktif yang tak ada di keluaran alatnya: kalimatnya dibuang.
+   *   - Alat integrasi galat giliran ini, atau tak ada isi aman tersisa: kabar tunggu (teks manifest) + tanya
+   *     departemen (simulator: hanya dicatat); tanpa departemen, staf diberi tahu. Tidak menebak, tidak diam.
+   *   - Galat dicatat ke jejak "AI tidak menebak" (topik integrasi) supaya terlihat supervisor.
+   * Mode shadow hanya mencatat. Saklar mati / tanpa integrasi deklaratif = teks dikembalikan apa adanya.
+   *
+   * @returns {Promise<{ text: string|null, event: object|null }>}
+   */
+  async function guardContract({ ctx, companyId, chatId = null, customerText, history = [], text, dryRun = false }) {
+    const contract = ctx.contract;
+    if (!contract || !contract.declarative.length) return { text, event: null };
+    const verdict = integrationRegistry.assess(contract, { text: text || '', history });
+    if (!verdict.errors.length && !verdict.violations.length) return { text, event: null };
+    const event = {
+      mode: contract.mode,
+      errors: verdict.errors.map((e) => ({ integration: e.integration, name: e.name, tool: e.tool, kode: e.kode })),
+      violations: verdict.violations.map((v) => ({ kind: v.kind, value: v.value, sentence: v.sentence })),
+      action: 'shadow',
+      department: null,
+      dryRun,
+    };
+    let out = text;
+    if (contract.mode === 'on') {
+      out = verdict.kept;
+      if (verdict.errors.length || !out.trim()) {
+        const lang = uncertainty.looksEnglish(customerText) ? 'en' : 'id';
+        const askTool = (ctx.tools || []).find((tool) => (tool?.name || tool?.spec?.name) === 'ask_department');
+        const department = ctx.departmentAsked?.[0] || integrationRegistry.pickDepartment(contract, ctx.departmentNames || []);
+        event.department = department;
+        if (ctx.departmentAsked?.length) {
+          event.action = 'ask_department';
+        } else if (askTool && department) {
+          try {
+            const res = await askTool.run({ department, question: integrationRegistry.departmentQuestion(contract, { customerText, verdict }), fromGuard: true });
+            if (res?.status === 'sent' || res?.status === 'already_asked') event.action = 'ask_department';
+          } catch (error) {
+            app.log.warn({ err: error?.message, companyId }, 'Bertanya ke departemen (integrasi galat) gagal');
+          }
+        }
+        if (event.action !== 'ask_department') {
+          event.action = 'notify_staff';
+          if (!dryRun && chatId) {
+            notifyHandoff(companyId, { from: chatId, body: customerText }, text || '')
+              .catch((error) => app.log.warn({ err: error }, 'Pemberitahuan (integrasi galat) gagal'));
+          }
+        }
+        const holding = integrationRegistry.waitingMessage(contract, lang);
+        out = departmentAsk.mentionsWaiting(out) ? out : [out, holding].filter((x) => x && x.trim()).join('\n\n');
+      } else {
+        event.action = 'strip';
+      }
+    }
+    if (!dryRun) {
+      app.log.warn({ companyId, chatId, mode: event.mode, action: event.action, errors: event.errors.map((e) => `${e.integration}:${e.kode}`), violations: event.violations.length },
+        'Kontrak integrasi: balasan dinilai');
+      if (canCall('recordUncertaintyEvent')) {
+        const reasons = [
+          ...event.errors.map((e) => ({ code: 'integration_error', label: `Integrasi ${e.name} galat (${e.kode})`, topic: 'integrasi' })),
+          ...event.violations.map((v) => ({ code: 'integration_unbacked', label: 'Angka/status tanpa sumber integrasi', topic: 'integrasi', sentence: v.sentence })),
+        ];
+        await database.recordUncertaintyEvent({
+          chatId, topic: 'integrasi', reasons, action: event.action, department: event.department,
+          customerText, modelText: text || '', replyText: out || '',
+        }, companyId).catch((error) => app.log.warn({ err: error }, 'Jejak kontrak integrasi gagal dicatat'));
+      }
+    }
+    return { text: out, event };
+  }
+
   /** Menjalankan tindakan penjaga; gagal berarti turun ke tindakan yang lebih lunak. */
   async function executeUncertaintyPlan({ plan, assessment, ctx, askTool, companyId, chatId, customerText, finalText, history = [] }) {
     const notify = async () => {
@@ -4240,6 +4355,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const guarded = await guardUncertainty({
       ctx, companyId, chatId: message.from, customerText, history: conversationHistory, rawText: searched.rawText, enforced: searched.enforced,
     });
+    // Kontrak integrasi (mati bawaan): event null = teks tidak disentuh.
+    const contracted = await guardContract({ ctx, companyId, chatId: message.from, customerText, history: conversationHistory, text: guarded.text });
+    if (contracted.event) guarded.text = contracted.text;
     if (guarded.text && canCall('recordAiBehaviorEvent') && deflection.detect(guarded.text).deflect) {
       // F0: pengukuran saja, teks balasan tidak diubah.
       database.recordAiBehaviorEvent({
@@ -8934,6 +9052,7 @@ Aturan:
     let aiReply = null;
     let aiModel = null;
     let uncertaintyEvent = null;
+    let integrationEvent = null;
     let searchEvent = null;
     let escalationEvent = null;
     let aiUsage = null;
@@ -8995,7 +9114,10 @@ Aturan:
           ctx, companyId, customerText: customerRead, history, rawText: searchedSim.rawText, enforced: searchedSim.enforced, dryRun: true,
         });
         uncertaintyEvent = guardedSim.event;
-        teks = guardedSim.text ? limitLinks(guardedSim.text).text : null;
+        const contractedSim = await guardContract({ ctx, companyId, customerText: customerRead, history, text: guardedSim.text, dryRun: true });
+        integrationEvent = contractedSim.event;
+        const guardedText = contractedSim.event ? contractedSim.text : guardedSim.text;
+        teks = guardedText ? limitLinks(guardedText).text : null;
         if (teks) {
           teks = (await finalizeForCustomer({
             companyId, chatId: request.body.chatId || null, text: teks, history,
@@ -9051,6 +9173,8 @@ Aturan:
       model: aiModel,
       // Alasan "AI tidak yakin" bila balasan ini diubah penjaga (null bila tidak).
       uncertainty: uncertaintyEvent,
+      // Kontrak integrasi (null bila saklar mati atau tak terpicu): galat integrasi, angka/status tanpa sumber, tindakan.
+      integration: integrationEvent,
       // Hasil "cari dulu" (null bila saklar mati atau tidak terpicu): { found, sources, regenerated }.
       search: searchEvent,
       departmentQuestions: simulatedQuestions,

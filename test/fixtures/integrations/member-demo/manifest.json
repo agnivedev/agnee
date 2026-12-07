@@ -1,0 +1,50 @@
+{
+  "contractVersion": "1.0",
+  "id": "member-demo",
+  "name": "Member Demo",
+  "version": "0.1.0",
+  "category": "membership",
+  "owner": { "name": "Vendor Uji", "email": "dev@vendor-uji.example" },
+  "ui": {
+    "label": { "id": "Member Demo", "en": "Member Demo" },
+    "description": { "id": "Status akun dan rebate member (paket uji kontrak).", "en": "Member account status and rebate (contract test package)." }
+  },
+  "scopes": ["read:member", "read:balance", "read:hours"],
+  "network": { "allowedHosts": ["api.member-demo.example"], "timeoutMs": 5000, "maxResponseBytes": 50000 },
+  "credentials": {
+    "fields": [ { "key": "apiKey", "type": "secret", "label": { "id": "Kunci API", "en": "API key" } } ],
+    "auth": { "type": "header", "header": "X-Api-Key", "field": "apiKey" },
+    "test": { "request": { "method": "GET", "url": "https://api.member-demo.example/v1/ping" }, "expect": { "path": "ok", "type": "boolean" } }
+  },
+  "data": [
+    { "key": "rebate", "type": "money", "currency": "USD", "scope": "read:balance", "freshnessSeconds": 0, "label": { "id": "Rebate", "en": "Rebate" } },
+    { "key": "member_status", "type": "status", "values": ["aktif", "nonaktif", "pending"], "keywords": ["status", "akun", "member"], "scope": "read:member", "freshnessSeconds": 0, "label": { "id": "Status member", "en": "Member status" } },
+    { "key": "office_open", "type": "time", "scope": "read:hours", "freshnessSeconds": 3600, "label": { "id": "Jam buka kantor", "en": "Office opening time" } }
+  ],
+  "tools": [
+    {
+      "name": "member_demo_cek_member",
+      "effect": "read",
+      "description": "Baca status akun dan rebate member untuk nomor chat ini.",
+      "input": { "type": "object", "additionalProperties": false, "properties": {} },
+      "request": { "method": "GET", "url": "https://api.member-demo.example/v1/member", "query": { "phone": "{{context.phone}}" } },
+      "output": {
+        "fields": {
+          "nama": { "from": "name", "type": "text" },
+          "status": { "from": "status", "type": "status", "values": ["aktif", "nonaktif", "pending"], "data": "member_status" },
+          "rebate": { "from": "rebate_usd", "type": "money", "currency": "USD", "data": "rebate" },
+          "kantor_buka": { "from": "office.open", "type": "time", "data": "office_open" }
+        },
+        "require": ["status"]
+      }
+    }
+  ],
+  "guide": { "id": "guide.id.md" },
+  "messages": {
+    "waiting": {
+      "id": "Data akun kakak sedang saya cek ke tim dulu ya, mohon ditunggu sebentar 🙏",
+      "en": "I'm checking your account details with our team, please wait a moment 🙏"
+    }
+  },
+  "fallback": { "department": "Finance" }
+}

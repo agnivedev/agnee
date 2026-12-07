@@ -1,0 +1,326 @@
+# Kontrak integrasi Agnee (v1.0)
+
+Status per 7 Des 2026: dokumen + fondasi kode di cabang `claude/kontrak-integrasi-5ab8bb`, **belum di `main`, belum
+live**. Semua perilaku baru di balik saklar yang mati bawaan (`INTEGRATION_CONTRACT=off`). Tidak ada klien yang berubah
+perilakunya: DealPOS (ESBEJE), Lalamove (sandbox), Mayar, dan WP member Bull Babe berjalan persis seperti sebelumnya.
+
+Arah dari Hanny (7 Des 2026): playbook adalah sumber kebenaran (bagian Umum + Topik per produk/jasa/tujuan dengan centang
+"Sumber data"), dan setiap integrasi pihak ketiga wajib punya aturan baku yang sama. Pihak ketiga seperti DealPOS yang
+mau berintegrasi cukup memasang **satu paket zip**. Dokumen ini menetapkan isi paket itu, aturan coding-nya, dan batas
+keamanan yang ditegakkan runtime Agnee.
+
+Kode: `src/integration-contract.js` (parser + validator), `src/integration-runtime.js` (pemanggil HTTP deklaratif),
+`src/integration-guard.js` (penjaga generik), `src/integration-registry.js` (registri), `guardContract` dan
+`integrationContext` di `src/server.js`. Paket rujukan: `integrations/dealpos/`. Paket uji: `test/fixtures/integrations/member-demo/`.
+
+## 1. Empat aturan wajib (semua integrasi)
+
+1. **Angka dan status hanya dari integrasi.** Harga, stok, ongkir, jam, status order/member, saldo, rebate: diambil dari
+   keluaran alat integrasi, tidak dari teks playbook. Urutan kebenaran: **data integrasi > Topik playbook > Umum**.
+2. **Alat hanya ditawarkan bila integrasi tersambung** untuk company itu (status `connected`, aktif, kredensial lengkap,
+   manifest sah). Kelak juga hanya bila topik playbook mencentangnya (lihat bagian 9).
+3. **Penjaga kode menahan angka/status tanpa sumber.** Kalimat balasan yang menyebut nilai berjenis data milik integrasi
+   (uang dalam mata uang apa pun, persen, jam, status, angka berkata kunci) dibuang bila nilainya tidak ada di keluaran
+   alat giliran ini atau di balasan toko sebelumnya.
+4. **Integrasi mati/galat/timeout: kabar tunggu lalu tanya departemen.** Tidak menebak, tidak diam. Galat dicatat (kode
+   pendek, tanpa rahasia) dan tampil ke supervisor di jejak "AI tidak menebak" (topik `integrasi`).
+
+## 2. Dua jenis integrasi
+
+| Jenis | Siapa | Cara jalan | Contoh |
+|---|---|---|---|
+| `native` | hanya integrasi bawaan repo Agnee | kode di `src/`; manifest hanya mendaftarkan data, nama alat bawaan, dan fixture padanan | DealPOS (`integrations/dealpos/`) |
+| `declarative` | tim Agnive atau vendor (lihat "Menunggu Hanny") | paket zip tanpa kode; runtime Agnee menjalankan panggilan HTTP yang dinyatakan | paket baru, `member-demo` (uji) |
+
+Integrasi `native` tidak diubah registri: alatnya tetap, prompt tetap, penjaganya tetap `price-guard`/`stock-guard`.
+Tes `test/integration-contract-simulate.test.js` membuktikan alat, prompt, jumlah panggilan model, dan balasan DealPOS
+identik dengan saklar mati maupun hidup. Paket zip unggahan dengan `binding.type: "native"` ditolak.
+
+## 3. Isi paket zip
+
+```
+dealpos-1.0.0.zip
+├── manifest.json        wajib   identitas, izin, jaringan, kredensial, data, alat, teks
+├── guide.id.md          wajib   panduan prompt Bahasa Indonesia (maks 6.000 karakter)
+├── guide.en.md          opsional panduan prompt Inggris
+├── icon.png             opsional ikon UI, PNG asli, maks 64 KB
+├── README.md            opsional catatan vendor (tidak dibaca AI)
+└── fixtures/*.json      wajib   contoh respons vendor; tiap alat >= 1 sukses + >= 1 galat, plus uji koneksi sukses
+```
+
+Hanya `.json`, `.md`, `.png`. Berkas lain (`.js`, `.sh`, `.html`, `.svg`, zip bersarang) membuat paket ditolak: **tidak
+ada kode dari paket yang dijalankan**. Satu folder induk di dalam zip boleh (dilepas otomatis).
+
+## 4. `manifest.json`
+
+Contoh lengkap: `integrations/dealpos/manifest.json`. Ringkasan field:
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `contractVersion` | ya | `"1.0"`. Mayor lain ditolak; minor lebih baru = peringatan, field baru diabaikan |
+| `id` | ya | `[a-z][a-z0-9-]{2,39}`, unik, juga awalan nama alat (`-` jadi `_`) |
+| `name`, `version` | ya | nama tampilan; semver `1.0.0` |
+| `category` | ya | `pos`, `delivery`, `payment`, `membership`, `crm`, `marketplace`, `booking`, `other` |
+| `owner` | ya | `{ name, email, url? }` pemilik paket (dihubungi bila galat berulang) |
+| `binding` | tidak | `{ type: "declarative" }` bawaan; `native` hanya paket bawaan repo |
+| `ui` | ya | `label {id,en}`, `description {id,en}`, `icon?` |
+| `scopes` | ya | v1 hanya membaca: `read:price`, `read:stock`, `read:catalog`, `read:shipping`, `read:order_status`, `read:payment_status`, `read:member`, `read:balance`, `read:hours`, `read:location`, `read:other` |
+| `network` | ya | `allowedHosts` (1-5 domain, wildcard hanya `*.` di depan dan tidak seluas `*.co.id`), `timeoutMs` 1.000-15.000, `maxResponseBytes` <= 1 MB |
+| `credentials` | ya | `fields`, `auth`, `test` (bagian 5) |
+| `data` | ya | jenis data yang disediakan (bagian 6) |
+| `tools` | ya | 1-10 alat AI (bagian 7) |
+| `guide` | ya | `{ id: "guide.id.md", en? }` |
+| `messages.waiting` | ya | `{ id, en }` kabar tunggu untuk customer, maks 240 karakter, **tanpa link, angka, atau kontak** |
+| `fallback.department` | tidak | departemen yang ditanya saat galat (mis. `Management`, `Finance`); bila tak ada di company, dipilih Management/Admin lalu yang pertama |
+
+### Contoh manifest DealPOS (ringkas)
+
+```json
+{
+  "contractVersion": "1.0", "id": "dealpos", "name": "DealPOS", "version": "1.0.0", "category": "pos",
+  "binding": { "type": "native", "tools": ["cek_harga", "susun_rincian", "buat_proforma", "buat_invoice"] },
+  "scopes": ["read:price", "read:stock", "read:catalog"],
+  "network": { "allowedHosts": ["*.dealpos.co.id", "*.dealpos.net", "*.dealpos.com", "*.dealpos.app"], "timeoutMs": 15000 },
+  "credentials": {
+    "fields": [
+      { "key": "host", "type": "host", "label": { "id": "Alamat akun DealPOS", "en": "DealPOS account host" } },
+      { "key": "clientId", "type": "string", "label": { "id": "Client ID", "en": "Client ID" } },
+      { "key": "clientSecret", "type": "secret", "label": { "id": "Client secret", "en": "Client secret" } }
+    ],
+    "auth": { "type": "oauth2_client_credentials", "tokenPath": "access_token", "expiresInPath": "expires_in",
+      "tokenRequest": { "method": "POST", "url": "https://{{credentials.host}}/api/v3/Token/OAuth2", "auth": false,
+        "body": { "client_id": "{{credentials.clientId}}", "client_secret": "{{credentials.clientSecret}}" } } },
+    "test": { "request": { "url": "https://{{credentials.host}}/api/v3/Customer/WithTotalCount", "query": { "PageNumber": "1", "PageSize": "1" } },
+      "expect": { "path": "TotalCount", "type": "number" } }
+  },
+  "data": [
+    { "key": "price", "type": "money", "currency": "IDR", "scope": "read:price", "freshnessSeconds": 21600, "label": { "id": "Harga jual", "en": "Selling price" } },
+    { "key": "stock", "type": "number", "keywords": ["stok", "stock", "sisa", "tersedia"], "scope": "read:stock", "freshnessSeconds": 86400, "label": { "id": "Stok tersedia", "en": "Available stock" } }
+  ],
+  "tools": [ { "name": "dealpos_cari_varian", "effect": "read", "...": "lihat berkas" }, { "name": "dealpos_cek_stok", "...": "..." } ],
+  "guide": { "id": "guide.id.md", "en": "guide.en.md" },
+  "messages": { "waiting": { "id": "Baik kak, harga dan stoknya sedang saya pastikan dulu ke tim toko ...", "en": "..." } },
+  "fallback": { "department": "Management" }
+}
+```
+
+Parameter `Keyword` pada `/Variant` dan `VariantID` pada `/Inventory` di alat padanan DealPOS **belum diverifikasi** ke
+DealPOS asli; alat itu tidak dipakai selama binding `native`. Fixture DealPOS memakai bentuk respons `/Variant` dan
+`/Inventory` yang sudah terlihat di produksi (ESBEJE 27 Okt), dan tes memastikan harga hasil pemetaan kontrak sama dengan
+`mapVariant` lama.
+
+## 5. Kredensial
+
+- `fields[]`: `{ key, type: "string" | "secret" | "host", label {id,en}, required? }`. `secret` disimpan terenkripsi
+  (pgcrypto, `CREDENTIALS_ENCRYPTION_KEY`, pola yang sama dengan DealPOS/Lalamove/Mayar), tidak pernah dikirim balik ke
+  browser, tidak pernah masuk prompt atau log. `host` = host akun per tenant (mis. `esbeje.dealpos.co.id`); tetap harus
+  cocok `network.allowedHosts`.
+- `auth.type`:
+  - `none`
+  - `bearer` `{ field }` → `Authorization: Bearer <field>`; `field` wajib `secret`
+  - `header` `{ header, field, prefix? }` → mis. `X-Api-Key`; `field` wajib `secret`
+  - `basic` `{ userField, passwordField }`; `passwordField` wajib `secret`
+  - `oauth2_client_credentials` `{ tokenRequest (POST), tokenPath, expiresInPath }`; token disimpan di memori per
+    company+integrasi sampai kedaluwarsa
+- `test` `{ request, expect: { path, type } }`: dijalankan saat kredensial disimpan ("Uji koneksi"). Kunci salah harus
+  gagal di sini, bukan di chat customer.
+
+## 6. Data yang disediakan (`data[]`)
+
+`{ key, label {id,en}, type, scope, freshnessSeconds, currency?, unit?, values?, keywords?, guard? }`
+
+| `type` | Wajib tambahan | Yang dijaga penjaga generik |
+|---|---|---|
+| `money` | `currency` ISO 4217 (`IDR`, `USD`, `PHP`, ...) | nominal bermata uang itu: `Rp 116.400`, `$12.50`, `12 dolar`, `₱500`, `Rp 1,5 jt` |
+| `percent` | | `10%`, `5 persen` |
+| `time` | | `08.30`, `8:30`, `jam 9` |
+| `status` | `values` (huruf kecil), `keywords` disarankan | kata status di kalimat yang memuat kata kunci (mis. "status akun ... aktif") |
+| `number` | `keywords` | angka di kalimat yang memuat kata kunci (mis. "stok 28") |
+| `text`, `date`, `boolean` | | tidak dijaga |
+
+`freshnessSeconds` menyatakan umur data yang masih boleh dipakai (0 = selalu langsung). Runtime v1 selalu memanggil
+langsung dan mencap `diambil_pada`; cache/sinkron berkala memakai nilai ini (bagian 12). `guard: false` mematikan
+penjaga untuk jenis data itu (perlu alasan di README paket).
+
+## 7. Alat AI (`tools[]`) dan panggilan HTTP deklaratif
+
+```json
+{
+  "name": "member_demo_cek_member",
+  "effect": "read",
+  "description": "Baca status akun dan rebate member untuk nomor chat ini.",
+  "input": { "type": "object", "additionalProperties": false, "properties": {} },
+  "request": { "method": "GET", "url": "https://api.member-demo.example/v1/member", "query": { "phone": "{{context.phone}}" } },
+  "output": {
+    "fields": {
+      "status": { "from": "status", "type": "status", "values": ["aktif", "nonaktif", "pending"], "data": "member_status" },
+      "rebate": { "from": "rebate_usd", "type": "money", "currency": "USD", "data": "rebate" },
+      "kantor_buka": { "from": "office.open", "type": "time", "data": "office_open" }
+    },
+    "require": ["status"]
+  }
+}
+```
+
+- `name`: wajib diawali `<id>_` dan tidak boleh menyerupai alat bawaan (`ask_`, `cek_`, `buat_`, `susun_`, `ajukan_`,
+  `daftar_`, `catat_`, `handoff`, `serah`).
+- `effect`: v1 hanya `"read"`. Alat yang menulis (buat pesanan, pesan kurir) menunggu kontrak v2 dengan persetujuan
+  customer dua langkah seperti `ajukan_connect`.
+- `input`: JSON Schema subset (objek, `additionalProperties: false`, properti `string` (wajib `maxLength` <= 300),
+  `number`, `integer`, `boolean`, `enum`, `required`, tiap properti wajib `description`). Argumen model divalidasi
+  sebelum memanggil vendor.
+- `request`: `method` GET/POST; `url` https tanpa query (query lewat `query`); `headers`; `body` (JSON) atau `form`
+  (POST); `auth: false` untuk lewati autentikasi. Placeholder:
+  - `{{input.x}}` argumen model (di path di-encode otomatis)
+  - `{{credentials.x}}` kredensial company; `secret` **dilarang di URL/query** (URL tercatat di log), hanya header/body
+  - `{{context.phone}}`, `{{context.timezone}}` disediakan Agnee per chat: nomor HP chat itu sendiri (chat `@lid` lewat
+    peta milik company), bukan dari model, supaya AI tidak bisa membaca data orang lain. Kosong = alat galat `no_context`.
+  - Host hanya literal yang ada di `allowedHosts` atau dari field kredensial bertipe `host`.
+- `output`: `list` (path atau daftar path, `""` = akar) untuk daftar, tanpa `list` untuk satu objek; `fields` dengan
+  `from` (path bertitik, mis. `I.Available`, atau daftar path alternatif), `type`, dan `data` (wajib untuk
+  angka/status, menunjuk `data[].key`); `require`; `maxItems` <= 20.
+
+Hasil yang dibaca AI selalu berbentuk:
+
+```json
+{ "status": "ok", "integrasi": "dealpos", "sumber": "DealPOS", "alat": "dealpos_cari_varian", "diambil_pada": "2026-12-07T03:00:00.000Z",
+  "data": [ { "nama": "MU 480 Base Plester 40KG", "harga": "Rp 116.400", "harga_angka": 116400, "harga_mata_uang": "IDR" } ] }
+```
+
+`status` lain: `tidak_ditemukan` (AI menanyakan detail ke customer), `input_tidak_sah`, dan `integration_error` dengan
+`kode`: `timeout`, `network`, `dns`, `host_blocked`, `redirect`, `too_large`, `bad_response`, `rate_limited`, `auth_failed`,
+`no_context`, `http_<status>`. Galat tidak pernah membawa pesan mentah vendor, URL, atau kredensial.
+
+## 8. Fixture (wajib lulus sebelum dipasang)
+
+```json
+{ "tool": "dealpos_cari_varian", "title": "Barang ditemukan",
+  "credentials": { "host": "contoh.dealpos.co.id", "clientId": "client-uji", "clientSecret": "rahasia-uji-123" },
+  "context": { "phone": "628111222333" },
+  "input": { "barang": "MU 480" },
+  "responses": [ { "match": "/Token/OAuth2", "status": 200, "body": { "access_token": "token-uji" } },
+                 { "match": "/Variant", "status": 200, "body": [ { "ID": "v-480", "Name": "MU 480 Base Plester 40KG", "UnitPrice": 116400 } ] } ],
+  "expect": { "status": "ok", "data": [ { "harga_angka": 116400, "harga": "Rp 116.400" } ] } }
+```
+
+- Dijalankan lewat runtime sungguhan dengan jaringan tiruan (`responses` dicocokkan dengan potongan URL; `response`
+  tunggal boleh). `tool: "$connection"` menguji `credentials.test` (`expect: { ok, kode? }`).
+- Tiap alat wajib minimal satu `expect.status: "ok"` dan satu `"integration_error"`; wajib satu uji koneksi sukses.
+- `expect` dicocokkan sebagian (field yang disebut saja). Runner juga memastikan nilai `secret` tidak muncul di hasil
+  (vendor yang memantulkan kunci ikut disensor jadi `[disembunyikan]`).
+- Kredensial di fixture HARUS nilai uji, bukan kunci asli.
+
+## 9. Batas keamanan (ditegakkan kode, bukan janji)
+
+| Ancaman | Penegakan |
+|---|---|
+| Kode jahat di paket | hanya `.json`/`.md`/`.png`; tidak ada `eval`/`require` atas isi paket; ikon dicek tanda tangan PNG |
+| Bom zip | zip <= 2 MB, <= 64 berkas, per berkas <= 1 MB, total <= 4 MB, rasio kompresi <= 100, dicek sebelum dekompresi; ukuran nyata dicek ulang |
+| Path traversal / symlink | nama dengan `..`, `/` di depan, `\`, `:`, karakter kontrol, kedalaman > 3, atau mode symlink ditolak (nama asli arsip, bukan yang dirapikan JSZip) |
+| Prototype pollution | kunci `__proto__`/`constructor`/`prototype` di JSON paket ditolak |
+| SSRF | https saja, host di allow-list, bukan IP/`localhost`/`.local`/`.internal`; DNS di-resolve dan alamat privat (10/8, 127/8, 169.254/16, 172.16/12, 192.168/16, 100.64/10, ::1, fc00::/7, fe80::/10, IPv4-mapped) ditolak sebelum tiap panggilan; redirect tidak diikuti |
+| Respons raksasa / menggantung | `maxResponseBytes` <= 1 MB dibaca bertahap; `timeoutMs` <= 15 dtk |
+| Kebocoran kredensial | `secret` dilarang di URL/query; disensor dari hasil alat; galat hanya kode pendek; log hanya `{ companyId, integration, tool, kode }` |
+| Lintas tenant | pemasangan dibaca per `companyId`; token di-cache per company+pemasangan; `{{context.phone}}` = nomor chat itu saja |
+| Prompt injection dari vendor | panduan dan deskripsi alat masuk prompt, jadi paket wajib ditinjau tim Agnive sebelum dipasang (lihat Menunggu Hanny); pesan kabar tunggu tanpa link/angka/kontak |
+| Tulis ke sistem vendor | v1 hanya `effect: "read"` dan scope `read:*` |
+| Integritas paket | sha256 per berkas + digest paket dihitung saat validasi dan disimpan bersama pemasangan; tanda tangan digital menunggu keputusan |
+
+## 10. Penjaga generik dan jalur galat (runtime)
+
+Urutan di `generateAutoReply` dan `/v1/coach/simulate` (sejalur, penilaian sama):
+`enforceReplyContract` → `searchBeforeGuard` → `guardUncertainty` → **`guardContract`** → `finalizeForCustomer`.
+
+`guardContract` hanya bekerja bila ada integrasi `declarative` aktif untuk company itu:
+- Kalimat dengan nilai tanpa sumber (bagian 6) dibuang (`on`) atau hanya dicatat (`shadow`).
+- Bila alat integrasi galat giliran ini, atau tak ada kalimat aman tersisa: pesan `messages.waiting` (bahasa mengikuti
+  customer) ditambahkan bila balasan belum memuat kabar tunggu, lalu departemen ditanya lewat `ask_department` dengan
+  pertanyaan baku (nama integrasi + kode galat + pertanyaan customer). Tanpa departemen: staf diberi tahu
+  (`notifyHandoff`). Simulator hanya mencatat pertanyaannya (`departmentQuestions`).
+- Jejak: `recordUncertaintyEvent` topik `integrasi`, alasan `integration_error` ("Integrasi X galat (kode)") atau
+  `integration_unbacked`. Respons simulator punya field baru `integration` (`errors`, `violations`, `action`, `department`).
+- Prompt: blok "DATA INTEGRASI" (urutan kebenaran, data mana dari alat mana, perilaku saat galat) + panduan paket.
+
+## 11. Aturan coding untuk developer integrasi
+
+Berlaku untuk integrasi bawaan baru di `src/` maupun paket vendor.
+
+1. Satu integrasi = satu manifest. Integrasi bawaan baru menaruh manifest + fixture di `integrations/<id>/`; tes
+   `integration-contract.test.js` memvalidasinya.
+2. Alat dikembalikan hanya bila koneksi company siap (`isUsable(conn)`) dan, kelak, topik mencentangnya; tidak ada
+   company default.
+3. Hasil alat berbentuk `{ status, ... }` dengan status baku (`ok`, `tidak_ditemukan`, `integration_error` + `kode`).
+   Angka diberi pasangan mesin (`harga_angka`, `*_mata_uang`) supaya penjaga bisa membandingkan.
+4. Jangan pernah melempar galat vendor mentah ke model atau log. Kode pendek saja.
+5. Kredensial lewat kolom terenkripsi pgcrypto; tidak dikirim ke browser; tidak di URL.
+6. Tiap panggilan keluar: timeout, batas ukuran, host allow-list, tanpa redirect. Batas laju vendor dihormati
+   (contoh: antrean DealPOS 48/181 dtk di `src/dealpos-sync.js`).
+7. Data yang punya kesegaran (stok, harga sinkron) menyatakan `freshnessSeconds`; data basi = "tidak diketahui", bukan nol.
+8. Tes wajib: unit (pemetaan, galat), fixture sukses + galat, dan tes alur customer lewat `/v1/coach/simulate` yang
+   sejalur dengan `generateAutoReply` (lihat `test/integration-contract-simulate.test.js`). Tes Postgres butuh
+   `DATABASE_URL` + `CREDENTIALS_ENCRYPTION_KEY`.
+9. Saklar baru mati bawaan; nama model/vendor LLM/harga token tidak tampil ke pelanggan.
+10. Catat di `CHANGELOG.md` dan dokumen ini (tabel bagian 13).
+
+## 12. Saklar dan cara menyalakan
+
+| Env | Nilai | Efek |
+|---|---|---|
+| `INTEGRATION_CONTRACT` | `off` (bawaan) | tidak ada yang berubah |
+| | `shadow` | alat deklaratif ditawarkan, blok prompt ikut, penjaga menilai dan mencatat tanpa mengubah balasan |
+| | `on` | penjaga membuang kalimat tanpa sumber; jalur galat aktif |
+| `INTEGRATION_CONTRACT_COMPANIES` | `id,slug,...` atau `*` | company yang ikut; kosong = tidak ada |
+
+Selama tabel pemasangan belum ada (bagian 14), `on`/`shadow` hanya mencatat DealPOS sebagai integrasi bawaan aktif dan
+tidak mengubah apa pun. Urutan nyala yang disarankan: satu company uji di `shadow` → baca jejak topik `integrasi` →
+`on` → company berikutnya. Menyalakan hanya atas perintah Hanny.
+
+## 13. Integrasi yang ada vs kontrak (audit 7 Des 2026)
+
+| Integrasi | Data | Penjaga kode hari ini | Jalur galat | Rencana |
+|---|---|---|---|---|
+| DealPOS (ESBEJE) | harga, stok, proforma/invoice | price-guard, stock-guard (hanya bila ada barang habis) | tanya departemen (uncertainty-guard) | terdaftar `native` (manifest + 7 fixture); migrasi ke penjaga generik bila playbook tak lagi memuat harga |
+| Lalamove | ongkir | price-guard (kalimat ongkir) | tanya Management (vehicle mode) | manifest `native` berikutnya; kunci production menunggu |
+| Mayar | lead/pembayaran | tidak ke AI | n/a | manifest `native` (read:payment_status) bila AI perlu status bayar |
+| WP member Bull Babe (`cek_member`) | status akun, rebate USD, WD | **tidak ada** | tidak baku | paket `declarative` (bentuknya seperti `member-demo`); menutup celah dolar/status |
+| Jam buka & alamat (Pengaturan > Lokasi) | jam, alamat | **tidak ada** | n/a | data internal; penjaga `time` bisa dipakai lewat manifest `native` "lokasi" |
+| NERVA | data toko/jaringan retail | **tidak ada** | tidak baku | manifest `native`; angka omzet/stok dijaga `number`/`money` |
+| Hub (Agnive Insight) | listing riset | **tidak ada** | tidak baku | manifest `native` (read:other) |
+
+## 14. Sisa pekerjaan
+
+1. **Penyimpanan pemasangan**: migrasi `integration_installs` (`company_id`, `integration_id`, `version`, `package`
+   jsonb (manifest + panduan + digest), `credentials_enc` bytea pgcrypto, `status` `pending|connected|error`, `enabled`,
+   `last_error_code`, `last_error_at`, `installed_by`, `created_at`) + `database.listIntegrationInstalls(companyId)` yang
+   mendekripsi kredensial. Registri sudah memanggil fungsi itu bila ada.
+2. **Layar "Pasang integrasi"** (Pengaturan > Integrasi): unggah zip → hasil validasi + fixture → isi kredensial → Uji
+   koneksi → saklar aktif; galat terakhir per integrasi tampil ke supervisor. Endpoint unggah memakai `parsePackageZip`.
+3. **Centang "Sumber data" per Topik playbook**: kolom `integrations text[]` di produk/topik; registri sudah menyaring
+   lewat `product.integrations`.
+4. **Menutup celah**: bungkus `cek_member` (dolar/rebate/WD), jam buka & alamat, NERVA, Hub dengan manifest dan
+   penjaga generik (bagian 13).
+5. **Penjaga di jalur lain**: saran balasan untuk staf (`POST /v1/chats/:chatId/reply-suggestions`) dan relay departemen belum memanggil
+   `guardContract`.
+6. **Kesegaran**: cache hasil alat per `freshnessSeconds` dan sinkron berkala untuk vendor yang membatasi laju.
+7. **Kontrak v2**: alat yang menulis (pesanan, kurir) dengan konfirmasi dua langkah dan jejak audit.
+
+## 15. Menunggu Hanny
+
+Default yang dipakai sekarang adalah pilihan paling aman; kode tidak perlu diubah bila Hanny setuju.
+
+1. **Siapa boleh memasang paket?** Default: hanya tim Agnive (platform admin `/superhuman`) yang memasang, setelah
+   meninjau panduan dan deskripsi alat (masuk prompt). Vendor mengirim zip ke tim Agnive. Alternatif: vendor unggah
+   sendiri ke company yang mengundangnya, dengan antrean tinjauan.
+2. **Tanda tangan paket**: default hanya sha256 (digest dicatat saat pasang). Tanda tangan Ed25519 per vendor bila
+   vendor boleh mengunggah sendiri.
+3. **Mode awal saat dinyalakan**: default `shadow` dulu per company.
+4. **Alamat pemilik paket DealPOS**: `owner.email` di `integrations/dealpos/manifest.json` diisi `dev@agnive.co`
+   sebagai tempat sementara; ganti dengan alamat tim yang benar-benar dibaca.
+5. **Playbook berisi harga**: aturan 1 berarti harga di playbook kalah dari integrasi. Untuk DealPOS (native) penjaga
+   lama masih menerima harga playbook; memindahkan DealPOS ke penjaga generik akan menolak harga yang hanya ada di
+   playbook ESBEJE. Perlu keputusan kapan.
+
+## 16. Versi kontrak
+
+`contractVersion` mayor.minor. Minor menambah field opsional (paket lama tetap sah); mayor mengubah arti field
+(runtime menolak mayor lain). Runtime ini: **1.0**. Perubahan dicatat di `CHANGELOG.md` dan di bagian ini.

@@ -1,0 +1,4 @@
+{ "tool": "dealpos_cari_varian", "title": "Barang tidak ada",
+  "credentials": { "host": "contoh.dealpos.co.id", "clientId": "client-uji", "clientSecret": "rahasia-uji-123" }, "input": { "barang": "siltip" },
+  "responses": [ { "match": "/Token/OAuth2", "status": 200, "body": { "access_token": "token-uji", "expires_in": 172800 } }, { "match": "/Variant", "status": 200, "body": [] } ],
+  "expect": { "status": "tidak_ditemukan" } }

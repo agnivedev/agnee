@@ -1,0 +1,4 @@
+{ "tool": "$connection", "title": "Kunci benar, DealPOS menjawab jumlah customer",
+  "credentials": { "host": "contoh.dealpos.co.id", "clientId": "client-uji", "clientSecret": "rahasia-uji-123" },
+  "responses": [ { "match": "/Token/OAuth2", "status": 200, "body": { "access_token": "token-uji", "expires_in": 172800 } }, { "match": "/Customer/WithTotalCount", "status": 200, "body": { "TotalCount": 1234 } } ],
+  "expect": { "ok": true } }

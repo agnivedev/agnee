@@ -59,6 +59,8 @@ COPY --chown=node:node public ./public
 COPY --chown=node:node assets ./assets
 COPY --chown=node:node knowledge ./knowledge
 COPY --chown=node:node db ./db
+# Manifest integrasi bawaan (kontrak integrasi, src/integration-registry.js).
+COPY --chown=node:node integrations ./integrations
 COPY --from=web --chown=node:node /build/dist ./dist
 
 RUN install -d -o node -g node /data/whatsapp /data/mcp

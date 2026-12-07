@@ -1,0 +1,130 @@
+{
+  "contractVersion": "1.0",
+  "id": "dealpos",
+  "name": "DealPOS",
+  "version": "1.0.0",
+  "category": "pos",
+  "owner": { "name": "Tim Agnive (integrasi bawaan)", "email": "dev@agnive.co", "url": "https://www.dealpos.com" },
+  "binding": {
+    "type": "native",
+    "tools": ["cek_harga", "susun_rincian", "buat_proforma", "buat_invoice"],
+    "note": "Integrasi lama: harga/stok ditarik berkala ke dealpos_products (src/dealpos-prices.js, src/dealpos-stock.js) dan dijaga price-guard/stock-guard. Alat deklaratif di bawah adalah padanan kontrak untuk migrasi kelak; runtime TIDAK menawarkannya selama binding native."
+  },
+  "ui": {
+    "label": { "id": "DealPOS", "en": "DealPOS" },
+    "description": {
+      "id": "Harga jual dan stok barang dari kasir DealPOS toko Anda.",
+      "en": "Selling prices and stock from your DealPOS point of sale."
+    }
+  },
+  "scopes": ["read:price", "read:stock", "read:catalog"],
+  "network": {
+    "allowedHosts": ["*.dealpos.co.id", "*.dealpos.net", "*.dealpos.com", "*.dealpos.app"],
+    "timeoutMs": 15000,
+    "maxResponseBytes": 1000000
+  },
+  "credentials": {
+    "fields": [
+      { "key": "host", "type": "host", "label": { "id": "Alamat akun DealPOS", "en": "DealPOS account host" }, "hint": { "id": "mis. tokoanda.dealpos.co.id" } },
+      { "key": "clientId", "type": "string", "label": { "id": "Client ID", "en": "Client ID" } },
+      { "key": "clientSecret", "type": "secret", "label": { "id": "Client secret", "en": "Client secret" } }
+    ],
+    "auth": {
+      "type": "oauth2_client_credentials",
+      "tokenRequest": {
+        "method": "POST",
+        "url": "https://{{credentials.host}}/api/v3/Token/OAuth2",
+        "auth": false,
+        "body": { "client_id": "{{credentials.clientId}}", "client_secret": "{{credentials.clientSecret}}" }
+      },
+      "tokenPath": "access_token",
+      "expiresInPath": "expires_in"
+    },
+    "test": {
+      "request": {
+        "method": "GET",
+        "url": "https://{{credentials.host}}/api/v3/Customer/WithTotalCount",
+        "query": { "PageNumber": "1", "PageSize": "1" }
+      },
+      "expect": { "path": "TotalCount", "type": "number" }
+    }
+  },
+  "data": [
+    {
+      "key": "price", "type": "money", "currency": "IDR", "scope": "read:price", "freshnessSeconds": 21600,
+      "label": { "id": "Harga jual", "en": "Selling price" }
+    },
+    {
+      "key": "stock", "type": "number", "unit": "unit", "scope": "read:stock", "freshnessSeconds": 86400,
+      "keywords": ["stok", "stock", "sisa", "tersedia"],
+      "label": { "id": "Stok tersedia", "en": "Available stock" }
+    }
+  ],
+  "tools": [
+    {
+      "name": "dealpos_cari_varian",
+      "effect": "read",
+      "description": "Cari harga jual barang di DealPOS berdasarkan nama atau kode. Wajib dipakai sebelum menyebut harga barang.",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["barang"],
+        "properties": {
+          "barang": { "type": "string", "maxLength": 120, "description": "Nama atau kode barang, mis. \"MU 480\"." }
+        }
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://{{credentials.host}}/api/v3/Variant",
+        "query": { "PageNumber": "1", "PageSize": "50", "Keyword": "{{input.barang}}" }
+      },
+      "output": {
+        "list": ["Data", "Items", ""],
+        "maxItems": 10,
+        "require": ["nama", "harga"],
+        "fields": {
+          "nama": { "from": ["Name", "VariantName", "ProductName"], "type": "text" },
+          "kode": { "from": "Code", "type": "text" },
+          "varian_id": { "from": ["ID", "Id", "VariantID"], "type": "text" },
+          "harga": { "from": ["SellingPrice", "SellPrice", "UnitPrice", "Price", "SalesPrice"], "type": "money", "currency": "IDR", "data": "price" },
+          "satuan": { "from": ["Unit", "UOM", "UnitName"], "type": "text" }
+        }
+      }
+    },
+    {
+      "name": "dealpos_cek_stok",
+      "effect": "read",
+      "description": "Cek stok tersedia satu varian DealPOS (pakai varian_id dari dealpos_cari_varian).",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["varian_id"],
+        "properties": {
+          "varian_id": { "type": "string", "maxLength": 64, "description": "ID varian dari hasil dealpos_cari_varian." }
+        }
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://{{credentials.host}}/api/v3/Inventory",
+        "query": { "PageNumber": "1", "PageSize": "20", "VariantID": "{{input.varian_id}}" }
+      },
+      "output": {
+        "list": ["Data", "DataArray", "Items", ""],
+        "maxItems": 5,
+        "require": ["stok"],
+        "fields": {
+          "varian_id": { "from": ["VariantID", "VariantId", "ID"], "type": "text" },
+          "stok": { "from": ["I.Available", "Inventory", "I.OnHand"], "type": "number", "data": "stock" }
+        }
+      }
+    }
+  ],
+  "guide": { "id": "guide.id.md", "en": "guide.en.md" },
+  "messages": {
+    "waiting": {
+      "id": "Baik kak, harga dan stoknya sedang saya pastikan dulu ke tim toko supaya akurat. Mohon ditunggu sebentar ya 🙏",
+      "en": "Thanks for waiting, I'm confirming the price and stock with our store team so it's accurate. I'll update you shortly 🙏"
+    }
+  },
+  "fallback": { "department": "Management" }
+}

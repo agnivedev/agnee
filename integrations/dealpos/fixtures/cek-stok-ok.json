@@ -1,0 +1,4 @@
+{ "tool": "dealpos_cek_stok", "title": "Stok terbaca dari I.Available",
+  "credentials": { "host": "contoh.dealpos.co.id", "clientId": "client-uji", "clientSecret": "rahasia-uji-123" }, "input": { "varian_id": "v-480" },
+  "responses": [ { "match": "/Token/OAuth2", "status": 200, "body": { "access_token": "token-uji", "expires_in": 172800 } }, { "match": "/Inventory", "status": 200, "body": { "Data": [ { "VariantID": "v-480", "Inventory": 40, "I": { "OnHand": 40, "Allocated": 12, "Available": 28 } } ] } } ],
+  "expect": { "status": "ok", "data": [ { "varian_id": "v-480", "stok": 28 } ] } }

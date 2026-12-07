@@ -24,6 +24,7 @@ import { SavedTemplates } from './SavedTemplates';
 import { ProductBar, ImportPanel, productQuery, type Product } from './PlaybookProducts';
 import { Markdown, diffLines } from './DocMarkdown';
 import { TrainAssistant } from './TrainAssistant';
+import { findPriceMentions } from './price-detect';
 import { ProposalsSection, usePendingProposals } from '../knowledge-proposals/ProposalsSection';
 
 /**
@@ -73,6 +74,23 @@ type Doc = {
   version: number;
   updatedAt: string | null;
 };
+
+/**
+ * Peringatan non-blokir di bagian Umum: harga di sini tidak dipakai AI (aturan Hanny 7 Des 2026,
+ * docs/KONTRAK-INTEGRASI.md aturan 1). Harga harus ada di Topik produk/service atau dari integrasi.
+ */
+function GeneralPriceWarning({ text }: { text: string }) {
+  const { t } = useI18n();
+  const mentions = useMemo(() => findPriceMentions(text), [text]);
+  if (!mentions.length) return null;
+  const list = [...new Set(mentions.map((m) => m.text.trim()))].slice(0, 5).join(', ');
+  return (
+    <div role="status" className="m-0 rounded-xl border border-amber-400/60 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+      <p className="m-0 font-semibold">{t('knowledge.generalPriceWarning')}</p>
+      <p className="m-0 mt-0.5 text-amber-900/80">{t('knowledge.generalPriceFound', { list })}</p>
+    </div>
+  );
+}
 
 /**
  * Edit langsung. Teks mentah Markdown di kiri, pratinjau lewat tab "Pratinjau".
@@ -143,6 +161,7 @@ function DocEditor({ kind, productId, initial, onSaved, onCancel }: {
         />
       )}
 
+      {productId === null ? <GeneralPriceWarning text={text} /> : null}
       <p className="m-0 text-[11px] text-muted">{t('knowledge.editHint')}</p>
       {status ? <p className="m-0 text-[12px] text-danger">{status}</p> : null}
     </div>
@@ -668,7 +687,10 @@ function PlaybookDocs({ refreshKey }: { refreshKey: number }) {
                       onSaved={() => { setEditing(false); setRevision((value) => value + 1); }}
                     />
                   ) : doc.contentMd.trim() ? (
-                    <Markdown source={doc.contentMd} />
+                    <div className="grid gap-3">
+                      {productId === null ? <GeneralPriceWarning text={doc.contentMd} /> : null}
+                      <Markdown source={doc.contentMd} />
+                    </div>
                   ) : (
                     <div className="grid gap-3 py-6 text-center">
                       <p className="m-0 text-sm text-muted">{t('knowledge.emptyBody')}</p>

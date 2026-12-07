@@ -103,6 +103,8 @@ const DEPOSIT_REPORT_RE = /\b(?:sudah|udah|udh|sdh|dah)\s*(?:deposit|depo|dp)\b|
 const nervaTools = require('./nerva-tools.js');
 const nervaProactive = require('./nerva-proactive.js');
 const uncertainty = require('./uncertainty-guard.js');
+const priceSource = require('./price-source.js');
+const { PRICE_SOURCE_GUIDE, strictPriceSource } = priceSource;
 const integrationRegistry = require('./integration-registry.js');
 const integrationContractLib = require('./integration-contract.js');
 const integrationRuntime = require('./integration-runtime.js');
@@ -2940,9 +2942,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         companyId, chatId, text, productId, summary: latestSummary?.summary || '',
       }).catch(() => null)
       : null;
-    const basePlaybookContext = typeof database.getPlaybookContext === 'function' && dbLive
-      ? await database.getPlaybookContext(companyId, { productId: product?.id || null }).catch(() => '')
-      : '';
+    // Teks Umum dan Topik dibaca terpisah: hanya Topik yang sah jadi sumber harga saat kontrak ketat.
+    const playbookParts = dbLive
+      ? await readPlaybookParts(companyId, { productId: product?.id || null })
+      : { text: '', topicText: '' };
+    const basePlaybookContext = playbookParts.text;
     // `extraPlaybook` hanya dipakai simulasi usulan knowledge ("sesudah"): isinya
     // ditempel sementara di akhir playbook dan tidak pernah disimpan.
     const playbookContext = extraPlaybook
@@ -3282,7 +3286,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       })
       : null;
     // Bagian teks tulisan manusia (playbook, KS, panduan mode) ditandai supaya penjaga harga bisa
-    // mengabaikannya saat kontrak menyala dan saklar "harga boleh dari playbook" mati.
+    // mengabaikannya saat kontrak menyala. Teks Topik ditambahkan kembali sebagai sumber harga di bawah.
     const authoredParts = new Set();
     const authored = (text) => { if (text) authoredParts.add(text); return text; };
     const factParts = [
@@ -3315,6 +3319,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       authored(modeBlock),
       ops ? agentModes.senderLine(sender) : '',
       contract?.guide || '',
+      // Aturan harga baru hanya ikut saat kontrak menyala, supaya company yang harganya masih di
+      // bagian Umum (kontrak mati) tidak berubah perilakunya sebelum datanya dipindah.
+      contract?.mode === 'on' ? PRICE_SOURCE_GUIDE : '',
       departmentGuide,
       handoffCard.constraintsBlock(constraintText),
     ];
@@ -3325,12 +3332,17 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // daripada yang terkubur di tengah.
     const rulesText = agentModes.conversationRulesOverride(mode) || conversationRules(companyConfig?.aiIdentity);
     const contextSections = [factSections, rulesText].filter(Boolean).join('\n\n');
-    // Kontrak integrasi aturan 1 (keputusan Hanny 7 Des): saat kontrak `on` untuk company ini dan saklar
-    // "harga boleh dari playbook" mati (bawaan), harga hanya sah dari data integrasi/terstruktur
-    // (DealPOS, katalog, promo, hasil alat). Playbook, KS, panduan mode, dan knowledge pack bukan sumber harga.
-    const strictPrices = contract?.mode === 'on' && companyConfig?.allowPlaybookPrices !== true;
+    // Kontrak integrasi aturan 1 (Hanny, 7 Des 2026: "harga tidak boleh dari playbook general"): saat kontrak
+    // `on` untuk company ini, harga hanya sah dari data integrasi/terstruktur (DealPOS, katalog, promo, hasil
+    // alat) atau dari Topik playbook yang aktif. Bagian Umum, Fakta, brief, dokumen, KS, panduan mode, dan
+    // knowledge pack bukan sumber harga. Berlaku sama untuk semua company; tidak ada saklar per company.
+    const strictPrices = contract?.mode === 'on';
     const priceSourcePrompt = strictPrices
-      ? [factParts.filter((part) => part && !authoredParts.has(part)).join('\n\n'), rulesText].filter(Boolean).join('\n\n')
+      ? strictPriceSource({
+        parts: factParts.filter((part) => part && !authoredParts.has(part)),
+        topicText: playbookParts.topicText,
+        rulesText,
+      })
       : null;
 
     const basePrompt = ops ? kb.getInternalOpsPrompt() : kb.getSystemPrompt();
@@ -3582,6 +3594,18 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
    * hasil pemeriksaan bukti transfer, yang memuat nominal untuk dibahas.
    * Balasan toko sendiri di riwayat tetap sumber (sudah lolos penjaga).
    */
+  /** Playbook company dibaca sebagai { text, topicText }; database lama/tiruan tes (string saja) tetap jalan. */
+  async function readPlaybookParts(companyId, options) {
+    const parts = typeof database.getPlaybookContextParts === 'function'
+      ? await database.getPlaybookContextParts(companyId, options).catch(() => null)
+      : null;
+    if (parts && typeof parts === 'object') return priceSource.normalizePlaybookParts(parts);
+    if (typeof database.getPlaybookContext === 'function') {
+      return priceSource.normalizePlaybookParts(await database.getPlaybookContext(companyId, options).catch(() => ''));
+    }
+    return priceSource.normalizePlaybookParts(null);
+  }
+
   function priceSourceOf(ctx, { userMessage = '', history = [], companyId = null, chatId = null } = {}) {
     const said = (history || [])
       .filter((turn) => !['user', 'customer'].includes(turn?.role))
@@ -3593,7 +3617,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const proof = uncertainty.PROOF_MARKER.test(userMessage) ? userMessage : '';
     // Fakta ongkir terpisah: angka di kalimat ongkir harus dari hasil cek_ongkir,
     // baris ongkir di prompt (promo), atau balasan toko sebelumnya, bukan sembarang angka di prompt.
-    // Kontrak ketat (strictPrices): playbook tidak dihitung sebagai sumber harga.
+    // Kontrak ketat (strictPrices): hanya Topik playbook yang aktif dan data integrasi yang dihitung sebagai sumber harga.
     const prompt = ctx.priceSourcePrompt ?? ctx.systemPrompt;
     const shippingFacts = [
       ...String(prompt || '').split('\n').filter((line) => /ongkir|ongkos/i.test(line)),

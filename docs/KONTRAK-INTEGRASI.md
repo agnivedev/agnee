@@ -270,14 +270,14 @@ Keputusan Hanny 7 Des: **langsung berlaku**. Company yang diikutkan bawaannya `o
 | Env | Nilai | Efek |
 |---|---|---|
 | `INTEGRATION_CONTRACT_COMPANIES` | kosong (bawaan) | kontrak mati untuk semua company, tidak ada yang berubah |
-| | `id,slug,...` atau `*` | company yang ikut, langsung `on`: penjaga membuang kalimat tanpa sumber, jalur galat aktif, harga playbook ditolak bila saklar `allow_playbook_prices` mati (bagian 12b) |
+| | `id,slug,...` atau `*` | company yang ikut, langsung `on`: penjaga membuang kalimat tanpa sumber, jalur galat aktif, harga dari bagian Umum playbook ditolak; harga hanya dari Topik atau data integrasi (bagian 12b) |
 | | `slug:shadow` | mode uji manual untuk satu company: alat ditawarkan, blok prompt ikut, penjaga menilai dan mencatat tanpa mengubah balasan |
 | `INTEGRATION_CONTRACT` | kosong (bawaan) | mode mengikuti daftar di atas |
 | | `off` | saklar darurat: kontrak mati untuk semua company walau daftar terisi |
 | | `shadow` / `on` | mode untuk semua company di daftar; entri `slug:mode` tetap menang |
 
 Saklar ini terpisah dari saklar per pemasangan (bagian 12a): AI memakai integrasi deklaratif hanya bila keduanya
-menyala. Urutan nyala: (1) cek saklar harga playbook company itu (bagian 12b; untuk ESBEJE wajib NYALA dulu),
+menyala. Urutan nyala: (1) pastikan harga company itu ada di Topik playbook atau integrasi, bukan di bagian Umum (bagian 12b),
 (2) tambahkan slug company ke `INTEGRATION_CONTRACT_COMPANIES`, (3) baca jejak topik `integrasi` di hari pertama.
 `slug:shadow` dipakai hanya bila perlu menyelidiki tanpa mengubah balasan. Menyalakan hanya atas perintah Hanny.
 
@@ -317,22 +317,39 @@ dihubungi, form kredensial dari `credentials.fields` (field `secret` hanya ditan
 alasan galat dalam bahasa biasa, saklar nyala, lencana "Dipakai AI" (siap pakai dan saklar kontrak menyala), galat
 terakhir, dan Cabut. Platform admin hanya memasang ke company yang sedang ia buka (ganti company lewat pemilih company).
 
-## 12b. Saklar per company "Harga boleh dari playbook" (`companies.allow_playbook_prices`)
+## 12b. Aturan sumber harga: hanya Topik playbook atau integrasi
 
-Migrasi `122_allow_playbook_prices.sql`, dibaca lewat `getCompanyConfig().allowPlaybookPrices`.
+Aturan Hanny 7 Des 2026, kata per kata: "harga tidak boleh dari playbook general / harga harus dari buat playbook new
+topic product atau service begitu >> bisa refere ke dealpos dll". Berlaku sama untuk semua company; tidak ada saklar
+per company.
 
-| Kontrak company | Saklar | Sumber harga yang sah bagi penjaga harga (`price-guard`) |
-|---|---|---|
-| mati | apa pun | seperti dulu: seluruh prompt (playbook, Fakta, katalog, daftar harga DealPOS), hasil alat, ingatan chat |
-| `on` | **MATI (bawaan semua company)** | hanya data integrasi/terstruktur: daftar harga DealPOS, katalog, promo, lokasi, hasil alat (`cek_harga`, `cek_ongkir`, paket integrasi), ingatan chat, balasan toko sebelumnya. Teks playbook, KS, panduan mode agent, dan knowledge pack TIDAK dihitung, jadi harga yang hanya ada di sana dibuang dari balasan |
-| `on` | NYALA | perilaku lama price-guard (harga di playbook sah) |
-| `shadow` | apa pun | seperti dulu (shadow tidak mengubah balasan) |
+| Kontrak company | Sumber harga yang sah bagi penjaga harga (`price-guard`) |
+|---|---|
+| mati | seperti dulu: seluruh prompt (playbook Umum dan Topik, Fakta, katalog, daftar harga DealPOS), hasil alat, ingatan chat |
+| `on` | (a) data integrasi/terstruktur: daftar harga DealPOS, katalog, promo, lokasi, hasil alat (`cek_harga`, `cek_ongkir`, paket integrasi), ingatan chat, balasan toko sebelumnya; (b) bagian `## PLAYBOOK TOPIK` yang aktif untuk percakapan itu. Bagian Umum playbook, Fakta, brief, dokumen unggahan, KS, panduan mode agent, dan knowledge pack TIDAK dihitung, jadi harga yang hanya ada di sana dibuang dari balasan |
+| `shadow` | seperti dulu (shadow tidak mengubah balasan) |
 
-ESBEJE: migrasi 122 menyalakan saklar untuk slug `esbeje` (folder `playbooks/esbeje`) sampai playbook Agnes dibersihkan
-dari harga, lalu dimatikan atas perintah Hanny (`UPDATE companies SET allow_playbook_prices = false WHERE slug = 'esbeje'`).
-**Sebelum menyalakan kontrak untuk ESBEJE, pastikan saklar ini = NYALA** (`SELECT slug, allow_playbook_prices FROM
-companies WHERE slug = 'esbeje'`); bila slug produksi berbeda, migrasi tidak mengubah apa pun dan harga playbook Agnes
-akan ditolak. Belum ada layar untuk saklar ini; diubah lewat SQL atas perintah Hanny. Tes: `test/integration-playbook-prices.test.js`.
+Kode: `getPlaybookContextParts` (`src/database.js`) mengembalikan `{ text, topicText }`; `text` sama persis dengan
+`getPlaybookContext`, `topicText` hanya bagian Topik. `src/price-source.js` menyusun `priceSourcePrompt` dari data
+terstruktur + `topicText` + aturan percakapan. Simulator `/v1/coach/simulate` dan `generateAutoReply` memakai
+`buildReplyContext` yang sama. Saat kontrak `on`, prompt mendapat satu blok `## SUMBER HARGA` (`PRICE_SOURCE_GUIDE`):
+angka harga hanya dari Topik produk/service atau data integrasi; tanpa sumber, AI tidak menyebut angka (penjaga harga dan
+penjaga "tidak menebak" yang sudah ada menegakkannya di kode). Saat kontrak mati blok itu tidak ikut, supaya company yang
+harganya masih di bagian Umum tidak berubah perilakunya sebelum datanya dipindah.
+
+Layar Latih AI > Playbook, bagian Umum: bila dokumen memuat angka harga (`Rp 150.000`, `150rb`, `1,5 juta`), muncul
+peringatan non-blokir "Harga di bagian Umum tidak dipakai AI. Pindahkan ke Topik produk/service." (saat membaca dan saat
+menyunting). Detektornya `web/src/features/knowledge/price-detect.ts`, polanya sama dengan `price-guard.extractAmounts`.
+
+**Saklar `allow_playbook_prices` dibuang.** Migrasi 122 menambah saklar per company (dan menyalakannya untuk ESBEJE);
+kode tidak lagi membacanya. Migrasi `123_neutralize_allow_playbook_prices.sql` mengisi `false` untuk semua company dan
+menandai kolomnya USANG; kolom belum di-drop karena kontainer lain (`agnee-mcp-1`) dan rollback ke versi lama masih
+membacanya lewat `getCompanyConfig`. DROP COLUMN menyusul di migrasi terpisah.
+
+Sebelum menyalakan kontrak untuk sebuah company, cek harga di bagian Umum-nya. Per 7 Des: ESBEJE 0 harga di playbook
+(semua dari DealPOS), Beweix harga di 4 Topik (patuh), TM 18 harga di Umum, Bull Babe 12 harga di Umum. Memindahkan
+harga TM dan Bull Babe ke Topik adalah perubahan data produksi, hanya atas perintah Hanny.
+Tes: `test/integration-playbook-prices.test.js`, `test/price-source-rule.test.js`, `test/price-detect.test.js`.
 
 ## 13. Integrasi yang ada vs kontrak (audit 7 Des 2026)
 
@@ -376,9 +393,9 @@ akan ditolak. Belum ada layar untuk saklar ini; diubah lewat SQL atas perintah H
 2. **Mode saat dinyalakan**: langsung berlaku. Company yang diikutkan di `INTEGRATION_CONTRACT_COMPANIES` bawaannya
    `on`; `slug:shadow` hanya opsi manual untuk debug (bagian 12).
 3. **Pemilik paket DealPOS**: `owner.email` = `support@agnive.co`.
-4. **Harga di playbook**: saklar per company `allow_playbook_prices`, bawaan MATI (ketat: harga hanya dari integrasi
-   saat kontrak `on`). ESBEJE NYALA sampai playbook Agnes bersih dari harga, lalu dimatikan atas perintah Hanny.
-   Menyalakan kontrak untuk ESBEJE harus didahului memastikan saklar ini NYALA (bagian 12b).
+4. **Harga di playbook**: diganti keputusan berikutnya pada 7 Des: harga tidak boleh dari bagian Umum, hanya dari
+   Topik produk/service atau integrasi, sama untuk semua company. Saklar `allow_playbook_prices` dibuang (migrasi 123,
+   bagian 12b).
 5. **Tanda tangan digital per vendor**: dibangun bersamaan dengan fitur vendor-pasang-sendiri, bukan sekarang. v1
    cukup digest sha256; `manifest.signature` sudah disediakan, opsional, hanya dicek bentuknya (bagian 4).
 

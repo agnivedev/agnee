@@ -13,6 +13,7 @@ const assert = require('node:assert/strict');
 const dns = require('node:dns');
 const path = require('node:path');
 const { harness, CHAT } = require('./support/behavior-harness');
+const { PRICE_SOURCE_GUIDE } = require('../src/price-source');
 const contract = require('../src/integration-contract.js');
 
 const DEMO_DIR = path.join(__dirname, 'fixtures', 'integrations', 'member-demo');
@@ -201,7 +202,10 @@ test('DealPOS lama: alat, prompt, dan balasan identik dengan saklar mati maupun 
   const on = await run('on');
   assert.ok(off.tools.includes('cek_harga'), 'alat DealPOS lama ada');
   assert.deepEqual(on.tools, off.tools);
-  assert.equal(on.prompt, off.prompt);
+  // Satu-satunya beda prompt: blok "## SUMBER HARGA" (aturan harga 7 Des) ikut saat kontrak on.
+  assert.ok(on.prompt.includes(PRICE_SOURCE_GUIDE), 'blok sumber harga ikut saat kontrak on');
+  assert.ok(!off.prompt.includes(PRICE_SOURCE_GUIDE), 'kontrak mati: prompt tanpa blok sumber harga');
+  assert.equal(on.prompt.replace(`\n\n${PRICE_SOURCE_GUIDE}`, ''), off.prompt);
   assert.equal(on.calls, off.calls, 'jumlah panggilan model (eskalasi) sama');
   assert.equal(on.reply, off.reply);
   assert.deepEqual(on.uncertainty, off.uncertainty);

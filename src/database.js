@@ -1559,7 +1559,6 @@ class Database {
              ai_count_reset_at AS "aiCountResetAt", max_users AS "maxUsers",
              max_playbooks AS "maxPlaybooks", max_whatsapp AS "maxWhatsapp", name, slug, timezone,
              rotation_enabled AS "rotationEnabled", outbound_requires_inbound AS "outboundRequiresInbound", ai_identity AS "aiIdentity",
-             allow_playbook_prices AS "allowPlaybookPrices",
              reply_delay_enabled AS "replyDelayEnabled",
              reply_delay_min_seconds AS "replyDelayMinSeconds",
              reply_delay_max_seconds AS "replyDelayMaxSeconds",
@@ -3323,8 +3322,23 @@ class Database {
    *   allProducts - semua playbook produk sekaligus (untuk juri Coach, yang
    *                 menilai balasan tanpa tahu produk mana yang dibahas).
    */
-  async getPlaybookContext(companyId, { productId = null, allProducts = false } = {}) {
-    if (!this.enabled) return '';
+  async getPlaybookContext(companyId, options = {}) {
+    return (await this.getPlaybookContextParts(companyId, options)).text;
+  }
+
+  /**
+   * Sama dengan getPlaybookContext, ditambah teks Topik terpisah.
+   *
+   * Aturan harga (Hanny, 7 Des 2026): harga hanya sah dari Topik playbook
+   * (produk/service) atau data integrasi, tidak dari bagian Umum, Fakta, brief,
+   * atau dokumen. `topicText` adalah bagian "## PLAYBOOK TOPIK" persis seperti
+   * di `text`, supaya penjaga harga bisa memakainya sebagai sumber tanpa ikut
+   * membaca bagian Umum.
+   *
+   * @returns {Promise<{ text: string, topicText: string }>}
+   */
+  async getPlaybookContextParts(companyId, { productId = null, allProducts = false } = {}) {
+    if (!this.enabled) return { text: '', topicText: '' };
     const [playbook, facts, assets, docs, products] = await Promise.all([
       this.getPlaybook(companyId),
       this.listPlaybookFacts(companyId, { onlyAnswered: true }),
@@ -3343,6 +3357,7 @@ class Database {
       this.listPlaybookProducts(companyId, { onlyActive: true }),
     ]);
     const parts = [];
+    const topicParts = [];
 
     // Playbooks the supervisor wrote (via the admin chatbox) outrank the file
     // knowledge pack: they are this company's own rules. Emitted in a fixed
@@ -3382,7 +3397,9 @@ class Database {
       const lead = allProducts
         ? ''
         : 'Percakapan ini membahas produk ini. Ikuti playbook di bawah untuk isi, alur, dan batasannya.\n\n';
-      parts.push(`## PLAYBOOK TOPIK: ${product.name}\n${lead}${rendered}`);
+      const topic = `## PLAYBOOK TOPIK: ${product.name}\n${lead}${rendered}`;
+      parts.push(topic);
+      topicParts.push(topic);
     }
 
     // Katalog: saat produk belum diketahui, AI perlu tahu apa saja yang dijual
@@ -3425,7 +3442,7 @@ class Database {
     for (const row of assets.rows) {
       parts.push(`--- Dokumen: ${row.filename} ---\n${row.extractedText}`);
     }
-    return parts.join('\n\n');
+    return { text: parts.join('\n\n'), topicText: topicParts.join('\n\n') };
   }
 
   // ── Playbook facts: the interviewed source of truth ───────────────────────

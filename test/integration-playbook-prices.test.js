@@ -1,11 +1,13 @@
 'use strict';
 
 /**
- * Saklar per company "Harga boleh dari playbook" (`allowPlaybookPrices`, migrasi 122; keputusan Hanny 7 Des).
- * - Kontrak `on` + saklar MATI (bawaan): harga yang hanya ada di playbook ditolak penjaga harga.
- * - Kontrak `on` + saklar NYALA (ESBEJE sampai playbook Agnes bersih): perilaku lama, harga playbook sah.
- * - Kontrak mati: saklar tidak berefek (perilaku lama).
- * - Harga dari data terstruktur (katalog) tetap sah saat ketat.
+ * Aturan harga (Hanny, 7 Des 2026): "harga tidak boleh dari playbook general / harga harus dari buat
+ * playbook new topic product atau service begitu >> bisa refere ke dealpos dll".
+ * Saklar per company `allow_playbook_prices` (migrasi 122) dibuang (migrasi 123): aturannya sama untuk
+ * semua company.
+ * - Kontrak `on`: harga yang hanya ada di bagian Umum ditolak penjaga harga; harga di Topik aktif sah;
+ *   harga dari data integrasi (katalog, DealPOS) sah.
+ * - Kontrak mati: perilaku lama, harga di bagian Umum tetap sah (TM, Bull Babe belum dipindah).
  * Semua lewat /v1/coach/simulate, jalur yang sama dengan generateAutoReply.
  */
 
@@ -13,8 +15,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { harness } = require('./support/behavior-harness');
 const registry = require('../src/integration-registry');
+const { PRICE_SOURCE_GUIDE } = require('../src/price-source');
 
-const PLAYBOOK = 'Toko bahan bangunan ESBEJE. MU 480 Rp 313.000 per sak.';
+const GENERAL = '## PLAYBOOK YANG DITULIS PEMILIK BISNIS INI\n### Pertanyaan & jawaban\nToko bahan bangunan. MU 480 Rp 313.000 per sak.';
+const GENERAL_NO_PRICE = '## PLAYBOOK YANG DITULIS PEMILIK BISNIS INI\n### Pertanyaan & jawaban\nToko bahan bangunan.';
+const TOPIC = '## PLAYBOOK TOPIK: Semen\n### Pertanyaan & jawaban\nMU 480 Rp 313.000 per sak.';
 const SAYS = 'Harga MU 480 Rp 313.000 per sak kak.';
 
 function withContractEnv(t, companies) {
@@ -27,14 +32,23 @@ function withContractEnv(t, companies) {
   });
 }
 
-async function simulateWith(t, { allowPlaybookPrices, catalogItems = null }) {
+/**
+ * @param {object} opts
+ *   general   - teks bagian Umum
+ *   topic     - teks "## PLAYBOOK TOPIK" aktif ('' = tidak ada topik)
+ *   companyConfig - tambahan isi getCompanyConfig (misalnya sisa kolom lama allowPlaybookPrices)
+ *   catalogItems  - katalog terstruktur (manual/DealPOS)
+ */
+async function simulateWith(t, { general = GENERAL, topic = '', companyConfig = {}, catalogItems = null } = {}) {
+  const text = [general, topic].filter(Boolean).join('\n\n');
   const h = await harness(t, {
-    playbook: PLAYBOOK,
+    playbook: text,
     script: async () => SAYS,
     extra: {
       async getCompanyConfig() {
-        return { planStatus: 'active', status: 'active', knowledgeClient: 'bzone', aiMessageLimit: 0, aiMessageCount: 0, timezone: 'Asia/Jakarta', allowPlaybookPrices };
+        return { planStatus: 'active', status: 'active', knowledgeClient: 'bzone', aiMessageLimit: 0, aiMessageCount: 0, timezone: 'Asia/Jakarta', ...companyConfig };
       },
+      async getPlaybookContextParts() { return { text, topicText: topic }; },
       ...(catalogItems ? {
         async listCatalogForAi() { return { enabled: true, items: catalogItems, tags: [], syncedAt: null }; },
       } : {}),
@@ -42,7 +56,7 @@ async function simulateWith(t, { allowPlaybookPrices, catalogItems = null }) {
   });
   const res = await h.simulate('harga MU 480 berapa?');
   assert.equal(res.statusCode, 200);
-  return res.json().reply;
+  return { reply: res.json().reply, systemPrompt: h.state.prompts.at(-1)?.systemPrompt || '' };
 }
 
 test('mode kontrak: company yang diikutkan langsung on; :shadow manual; INTEGRATION_CONTRACT=off saklar darurat', () => {
@@ -58,35 +72,57 @@ test('mode kontrak: company yang diikutkan langsung on; :shadow manual; INTEGRAT
   assert.equal(registry.modeFor(allShadow, { companyId: 'q', slug: 'esbeje' }), 'on');
 });
 
-test('kontrak on + saklar harga playbook MATI (bawaan): harga yang hanya ada di playbook ditolak', async (t) => {
+test('kontrak on: harga yang hanya ada di bagian Umum ditolak', async (t) => {
   withContractEnv(t, 'co-1');
-  const reply = await simulateWith(t, { allowPlaybookPrices: false });
+  const { reply } = await simulateWith(t);
   assert.doesNotMatch(reply, /313\.000/);
 });
 
-test('saklar tidak diisi (undefined) dianggap MATI', async (t) => {
+test('kontrak on: sisa kolom lama allowPlaybookPrices=true tidak lagi membuka harga bagian Umum', async (t) => {
   withContractEnv(t, 'co-1');
-  const reply = await simulateWith(t, { allowPlaybookPrices: undefined });
+  const { reply } = await simulateWith(t, { companyConfig: { allowPlaybookPrices: true } });
   assert.doesNotMatch(reply, /313\.000/);
 });
 
-test('kontrak on + saklar harga playbook NYALA (ESBEJE): perilaku lama, harga playbook sah', async (t) => {
+test('kontrak on: harga di Topik aktif sah', async (t) => {
   withContractEnv(t, 'co-1');
-  const reply = await simulateWith(t, { allowPlaybookPrices: true });
+  const { reply } = await simulateWith(t, { general: GENERAL_NO_PRICE, topic: TOPIC });
   assert.match(reply, /313\.000/);
 });
 
-test('kontrak mati: saklar tidak berefek, harga playbook tetap sah seperti dulu', async (t) => {
-  withContractEnv(t, null);
-  const reply = await simulateWith(t, { allowPlaybookPrices: false });
+test('kontrak on: harga dari data integrasi DealPOS (katalog) sah walau bagian Umum juga memuatnya', async (t) => {
+  withContractEnv(t, 'co-1');
+  const { reply } = await simulateWith(t, {
+    catalogItems: [{ id: 'i1', kind: 'product', name: 'MU 480', code: 'MU480', category: 'Semen', unit: 'sak', price: 313000, source: 'dealpos', tags: [] }],
+  });
   assert.match(reply, /313\.000/);
 });
 
-test('kontrak on + saklar mati: harga dari data terstruktur (katalog) tetap sah', async (t) => {
+test('kontrak on: harga dari katalog manual sah', async (t) => {
   withContractEnv(t, 'co-1');
-  const reply = await simulateWith(t, {
-    allowPlaybookPrices: false,
+  const { reply } = await simulateWith(t, {
     catalogItems: [{ id: 'i1', kind: 'product', name: 'MU 480', code: 'MU480', category: 'Semen', unit: 'sak', price: 313000, source: 'manual', tags: [] }],
   });
   assert.match(reply, /313\.000/);
+});
+
+test('kontrak on: baris panduan sumber harga ada di prompt', async (t) => {
+  withContractEnv(t, 'co-1');
+  const { systemPrompt } = await simulateWith(t, { general: GENERAL_NO_PRICE, topic: TOPIC });
+  assert.ok(systemPrompt.includes(PRICE_SOURCE_GUIDE));
+});
+
+test('kontrak mati: perilaku lama, harga bagian Umum tetap sah dan prompt tanpa baris baru', async (t) => {
+  withContractEnv(t, null);
+  const { reply, systemPrompt } = await simulateWith(t);
+  assert.match(reply, /313\.000/);
+  assert.ok(!systemPrompt.includes(PRICE_SOURCE_GUIDE));
+});
+
+test('database tanpa getPlaybookContextParts (string saja): kontrak on tetap ketat, tidak ada Topik', async (t) => {
+  withContractEnv(t, 'co-1');
+  const h = await harness(t, { playbook: GENERAL, script: async () => SAYS });
+  const res = await h.simulate('harga MU 480 berapa?');
+  assert.equal(res.statusCode, 200);
+  assert.doesNotMatch(res.json().reply, /313\.000/);
 });

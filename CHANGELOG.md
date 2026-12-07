@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- **Harga hanya dari Topik playbook atau integrasi, sama untuk semua company (aturan Hanny 7 Des).** Saat kontrak
+  integrasi `on`, penjaga harga hanya menerima angka dari data integrasi/terstruktur (DealPOS, katalog, promo, hasil
+  alat) dan dari bagian `## PLAYBOOK TOPIK` yang aktif; bagian Umum, Fakta, brief, dokumen, KS, dan panduan mode bukan
+  sumber harga. `getPlaybookContextParts` (`src/database.js`) memisahkan teks Umum dan Topik; `src/price-source.js`
+  menyusun sumber harga ketat dan blok prompt `## SUMBER HARGA` (hanya ikut saat kontrak `on`). Saklar per company
+  `allow_playbook_prices` dibuang dari kode; migrasi 123 menetralkan kolomnya untuk semua company (belum di-drop,
+  menunggu semua kontainer memakai kode baru). Latih AI > Playbook bagian Umum menampilkan peringatan non-blokir bila
+  dokumen memuat angka harga (`web/src/features/knowledge/price-detect.ts`). Saat kontrak mati/shadow perilaku balasan
+  tidak berubah. Tes `test/integration-playbook-prices.test.js` (alur `/v1/coach/simulate`),
+  `test/price-source-rule.test.js` (Postgres + migrasi 123), `test/price-detect.test.js`. Belum di-push/deploy.
+
 - **Kontrak integrasi: keputusan Hanny 7 Des diterapkan.** (1) Pemasangan mencatat `installer_kind` (`agnive`|`vendor`)
   dan `signature_key_id`; v1 hanya tim Agnive yang memasang, alur vendor-pasang-sendiri per company didokumentasikan
   sebagai fase berikut tanpa mengubah format paket. (2) Company yang diikutkan di `INTEGRATION_CONTRACT_COMPANIES`

@@ -3793,33 +3793,61 @@ class Database {
   async listFollowUpPlans(companyId) {
     if (!this.enabled) return [];
     const result = await this.pool.query(`
-      SELECT product_id AS "productId", days, updated_at AS "updatedAt"
+      SELECT stage, product_id AS "productId", days, updated_at AS "updatedAt"
       FROM follow_up_plans WHERE company_id = $1
-      ORDER BY product_id NULLS FIRST
+      ORDER BY stage NULLS FIRST, product_id NULLS FIRST
     `, [companyId]);
     return result.rows;
+  }
+
+  /**
+   * Sinyal fitur untuk follow-up-stage.availableStages: kartu tahap mana yang
+   * relevan untuk company ini. Hanya membaca; tiap EXISTS berhenti di baris
+   * pertama.
+   */
+  async getFollowUpStageSignals(companyId, { lookbackDays = 30 } = {}) {
+    if (!this.enabled) return null;
+    const result = await this.pool.query(`
+      SELECT
+        EXISTS (SELECT 1 FROM catalog_items WHERE company_id = $1 AND active AND price > 0) AS "pricedCatalog",
+        EXISTS (SELECT 1 FROM dealpos_connections WHERE company_id = $1 AND enabled) AS "dealposConnected",
+        EXISTS (SELECT 1 FROM outbound_replies WHERE company_id = $1
+                  AND created_at > NOW() - ($2 || ' days')::interval
+                  AND body ~* 'GRAND[[:space:]]+TOTAL') AS "recentSummary",
+        EXISTS (SELECT 1 FROM ai_sales_documents WHERE company_id = $1 AND kind = 'proforma'
+                  AND created_at > NOW() - ($2 || ' days')::interval) AS "recentProforma",
+        EXISTS (SELECT 1 FROM payment_accounts WHERE company_id = $1 AND status = 'active') AS "paymentAccount",
+        c.bank_account AS "bankAccount", c.payment_link AS "paymentLink",
+        d.enabled AS "dealposEnabled", d.ai_orders_enabled AS "aiOrdersEnabled",
+        d.order_outlet AS "orderOutlet", d.order_tag AS "orderTag", d.order_tax_type AS "orderTaxType"
+      FROM companies c
+      LEFT JOIN dealpos_connections d ON d.company_id = c.id
+      WHERE c.id = $1
+    `, [companyId, String(lookbackDays)]);
+    return result.rows[0] || null;
   }
 
   /**
    * Jadwal kosong menghapus barisnya: chat produk itu kembali ke jadwal umum,
    * atau ke plafon harian lama kalau jadwal umum pun tidak ada.
    */
-  async saveFollowUpPlan({ productId = null, days }, updatedBy, companyId) {
+  async saveFollowUpPlan({ productId = null, stage = null, days }, updatedBy, companyId) {
     if (!this.enabled) return null;
     if (!days.length) {
       await this.pool.query(
-        'DELETE FROM follow_up_plans WHERE company_id = $1 AND product_id IS NOT DISTINCT FROM $2::uuid',
-        [companyId, productId],
+        `DELETE FROM follow_up_plans WHERE company_id = $1 AND product_id IS NOT DISTINCT FROM $2::uuid
+           AND stage IS NOT DISTINCT FROM $3::text`,
+        [companyId, productId, stage],
       );
-      return { productId, days: [], updatedAt: null };
+      return { stage, productId, days: [], updatedAt: null };
     }
     const result = await this.pool.query(`
-      INSERT INTO follow_up_plans (company_id, product_id, days, updated_by)
-      VALUES ($1, $2, $3::jsonb, $4)
-      ON CONFLICT (company_id, product_id) DO UPDATE
+      INSERT INTO follow_up_plans (company_id, stage, product_id, days, updated_by)
+      VALUES ($1, $2, $3, $4::jsonb, $5)
+      ON CONFLICT (company_id, stage, product_id) DO UPDATE
         SET days = EXCLUDED.days, updated_by = EXCLUDED.updated_by, updated_at = NOW()
-      RETURNING product_id AS "productId", days, updated_at AS "updatedAt"
-    `, [companyId, productId, JSON.stringify(days), updatedBy || null]);
+      RETURNING stage, product_id AS "productId", days, updated_at AS "updatedAt"
+    `, [companyId, stage, productId, JSON.stringify(days), updatedBy || null]);
     return result.rows[0];
   }
 
@@ -3971,20 +3999,22 @@ class Database {
              f.day_caps AS "dayCaps", f.min_gap_minutes AS "minGapMinutes",
              f.send_from_hour AS "sendFromHour", f.send_to_hour AS "sendToHour",
              f.stage_toggles AS "stages",
-             fplan.days AS "schedule", fpp.name AS "productName",
+             COALESCE(fplan.plans, '[]'::jsonb) AS "schedulePlans", fpp.id AS "productId", fpp.name AS "productName",
              c.slug AS "companySlug", c.timezone AS "timezone"
       FROM follow_up_state s
       JOIN follow_up_settings f ON f.company_id = s.company_id AND f.enabled
       JOIN companies c ON c.id = s.company_id
       LEFT JOIN chat_products fcp ON fcp.company_id = s.company_id AND fcp.chat_id = s.chat_id
       LEFT JOIN playbook_products fpp ON fpp.id = fcp.product_id AND fpp.active
+      -- Semua jadwal yang mungkin berlaku untuk chat ini (produknya atau
+      -- umum, per tahap atau baris lama tanpa tahap). Yang dipakai dipilih
+      -- setelah tahap chat diketahui: follow-up-plan.js pickSchedule.
       LEFT JOIN LATERAL (
-        SELECT p.days FROM follow_up_plans p
+        SELECT jsonb_agg(jsonb_build_object('stage', p.stage, 'productId', p.product_id, 'days', p.days)) AS plans
+        FROM follow_up_plans p
         WHERE p.company_id = s.company_id
           AND (p.product_id = fpp.id OR p.product_id IS NULL)
           AND jsonb_array_length(p.days) > 0
-        ORDER BY p.product_id NULLS LAST
-        LIMIT 1
       ) fplan ON TRUE
       WHERE s.stopped_at IS NULL
         AND COALESCE(c.plan_status, 'beta') <> 'suspended' AND c.status = 'active'
@@ -4015,20 +4045,22 @@ class Database {
              f.enabled, f.day_caps AS "dayCaps", f.min_gap_minutes AS "minGapMinutes",
              f.send_from_hour AS "sendFromHour", f.send_to_hour AS "sendToHour",
              f.restart_after_days AS "restartAfterDays", f.stage_toggles AS "stages",
-             fplan.days AS "schedule", fpp.name AS "productName",
+             COALESCE(fplan.plans, '[]'::jsonb) AS "schedulePlans", fpp.id AS "productId", fpp.name AS "productName",
              c.timezone AS "timezone"
       FROM follow_up_state s
       LEFT JOIN follow_up_settings f ON f.company_id = s.company_id
       JOIN companies c ON c.id = s.company_id
       LEFT JOIN chat_products fcp ON fcp.company_id = s.company_id AND fcp.chat_id = s.chat_id
       LEFT JOIN playbook_products fpp ON fpp.id = fcp.product_id AND fpp.active
+      -- Semua jadwal yang mungkin berlaku untuk chat ini (produknya atau
+      -- umum, per tahap atau baris lama tanpa tahap). Yang dipakai dipilih
+      -- setelah tahap chat diketahui: follow-up-plan.js pickSchedule.
       LEFT JOIN LATERAL (
-        SELECT p.days FROM follow_up_plans p
+        SELECT jsonb_agg(jsonb_build_object('stage', p.stage, 'productId', p.product_id, 'days', p.days)) AS plans
+        FROM follow_up_plans p
         WHERE p.company_id = s.company_id
           AND (p.product_id = fpp.id OR p.product_id IS NULL)
           AND jsonb_array_length(p.days) > 0
-        ORDER BY p.product_id NULLS LAST
-        LIMIT 1
       ) fplan ON TRUE
       WHERE s.company_id = $1 AND s.chat_id = $2
     `, [companyId, chatId]);

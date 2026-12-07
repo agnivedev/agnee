@@ -11,6 +11,24 @@
   **Lead-verify** (`/webhook/lead-verify`) kini memakai pagar yang sama dengan event member: nomor STOP dan nomor yang
   belum pernah chat (`outbound_requires_inbound`) tidak dikirimi konfirmasi; lead tetap terverifikasi, konfirmasi yang
   ditahan dicoba lagi di kiriman verifikasi berikutnya. Respons punya hitungan baru `skipped`.
+- **P3 Follow-up general: kartu tahap otomatis sesuai fitur company, brief tahap umum, jadwal per tahap (migrasi 120).**
+  `GET /v1/follow-up/settings` kini mengirim `availableStages` dan `stageDefaults`. Tahap `inquiry` (sekarang bernama
+  "Customer berhenti membalas") selalu ada; `summary` bila katalog aktif berharga, DealPOS tersambung, atau ada rincian
+  GRAND TOTAL 30 hari; `proforma` bila pesanan AI DealPOS siap (`dealposOrders.isUsable`) atau ada proforma 30 hari;
+  `payment` bila ada rekening aktif, `bank_account`, atau `payment_link`. Saklar tahap tersimpan dan `resolveStage`
+  tidak berubah: tahap tersembunyi tetap berjalan dengan jadwal bawaannya. Brief AI tahap umum tidak lagi khas toko
+  bangunan (tanpa "jumlah", "lokasi kirim", "stok, ukuran, waktu kirim"): sebut hal terakhir yang dibahas lalu satu
+  pertanyaan lanjutan sesuai playbook **[BREAKING ringan: isi follow-up tahap umum berubah untuk company yang
+  follow-up-nya nyala (Tradersmastermind); jadwal, jumlah, dan syarat berhenti tidak berubah]**. Pengaturan > AI >
+  Tindak lanjut, tab Jadwal: satu kartu = satu tahap (hanya tahap yang tersedia), saklar tahap di kartu, daftar pesan
+  vertikal (maks 3, satu per hari, jam 08.00–20.00, H+1 = besok), "+ Tambah pesan", pilihan "Berlaku untuk" (Umum atau
+  produk), satu tombol simpan lewat bar global (tombol "Simpan jadwal" editor lama dihapus beserta editor per
+  produk/hari). Data: kolom `follow_up_plans.stage` + indeks unik `(company_id, stage, product_id)`; jadwal untuk satu
+  chat dipilih (tahap, produk) → (tahap, umum) → baris lama tanpa tahap → jadwal bawaan tahap
+  (`follow-up-plan.pickSchedule`). `PUT /v1/follow-up/plans` menerima `stage` dan menolak lebih dari 3 pesan atau dua
+  pesan sehari (400). Company tanpa jadwal tersimpan (semua company per 7 Des 2026, `follow_up_plans` kosong di
+  produksi) tetap lewat jalur keputusan lama, dibuktikan tes per jam selama 4 hari. Status: `docs/P3-FOLLOWUP-GENERAL-2026-12-07.md`.
+
 - **P4 Tasks dua arah AI–manusia (migrasi 119, SEMUA saklar mati bawaan per company).** Tabel `tasks` (task bebas, pemegang
   user/departemen/AI, chat opsional, tenggat, hasil, status eksekusi AI). AI → manusia: alat `buat_tugas` (departemen,
   tenggat dari SLA jam kerja, lonceng ke anggota, tak kembar, maks 3 terbuka per chat; saklar `ai_task_create`).

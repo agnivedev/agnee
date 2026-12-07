@@ -391,14 +391,26 @@ class FollowUpScheduler {
    * @returns {{verdict: object, plan: object|null}}
    */
   async evaluate(row, now = new Date()) {
+    // Company yang menyimpan jadwal di Pengaturan > Follow-up: jadwalnya
+    // bergantung pada tahap chat, jadi tahap dibaca DULU (follow-up-plan.js
+    // pickSchedule). Company tanpa jadwal tersimpan (termasuk semua company
+    // live per 7 Des 2026) tetap lewat jalur lama di bawah, persis sama.
+    if (Array.isArray(row.schedulePlans) && row.schedulePlans.length && !row.schedule) {
+      const plan = await this.loadPlan(row, now);
+      const effective = withSchedule({
+        ...row,
+        schedule: schedulePlan.pickSchedule(row.schedulePlans, { stage: plan?.stage || null, productId: row.productId || null }),
+      });
+      return { verdict: decide({ ...effective, plan }, now), plan, row: effective };
+    }
     row = withSchedule(row);
     const pre = decide(row, now);
     // "Habis" karena lewat hari terakhir plafon masih perlu melihat tahapnya:
     // pengingat yang ditunda customer boleh jatuh sesudahnya.
-    if (!pre.send && pre.stop !== 'exhausted') return { verdict: pre, plan: null };
+    if (!pre.send && pre.stop !== 'exhausted') return { verdict: pre, plan: null, row };
     const plan = await this.loadPlan(row, now);
-    if (!plan) return { verdict: pre, plan: null };
-    return { verdict: decide({ ...row, plan }, now), plan };
+    if (!plan) return { verdict: pre, plan: null, row };
+    return { verdict: decide({ ...row, plan }, now), plan, row };
   }
 
   /** Chat yang ditahan tidak perlu diperiksa ulang tiap tick sampai waktunya. */
@@ -417,8 +429,11 @@ class FollowUpScheduler {
    *           {ok: false, reason: string, stopped?: boolean}}
    */
   async draft(row, now = new Date()) {
-    row = withSchedule(row);
-    const { verdict, plan } = await this.evaluate(row, now);
+    const evaluated = await this.evaluate(row, now);
+    const { verdict, plan } = evaluated;
+    // Baris dengan jadwal yang benar-benar dipakai (bisa berbeda per tahap):
+    // plafon absolut di bawah dihitung dari jadwal yang sama.
+    row = evaluated.row || withSchedule(row);
 
     if (verdict.stop) {
       await this.database.stopFollowUpSequence(row.chatId, row.companyId, verdict.stop);

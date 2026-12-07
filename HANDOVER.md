@@ -7,7 +7,7 @@ Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti cata
 **Peringatan checkout:** folder ini (`~/Code/agnive/agnee`) ada di cabang lama `fix/wa-tuli-watchdog`, 212 commit di belakang `origin/main`, dan berisi WIP sesi lain di `src/`, `web/`, `package*.json`. Baca kode terbaru dengan `git show origin/main:<path>`; kerja kode di worktree baru dari `origin/main`.
 
 ## Status sekarang (6–7 Des 2026, sesi "Agnee · Supervisor")
-Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, push/deploy hanya atas "commit push" Hanny. Prod terakhir = `origin/main` `b278a97` (run 47671445419 success, migrasi 118 terpasang, app/mcp/postgres healthy; dicek ulang 7 Des siang: SHA prod sama, disk 89% sisa 2,3 GB, `nproc` 1).
+Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, push/deploy hanya atas "commit push" Hanny. Prod terakhir = `origin/main` `b09f8de` (P4, 7 Des); sebelumnya `b278a97` (run 47671445419 success, migrasi 118 terpasang, app/mcp/postgres healthy; dicek ulang 7 Des siang: SHA prod sama, disk 89% sisa 2,3 GB, `nproc` 1).
 
 **LIVE dan terverifikasi (deploy 6 Des):**
 - `7887aa8` Audit stuck & lambat: 13 temuan (index chat migrasi 117, `statement_timeout` 60 dtk, pemulih nomor `error` `src/wa-error-recovery.js`, dialog Connect jujur) + gerbang memori Chromium (`src/memory-gate.js`, volume `/host-cgroup`; `WA_CHROMIUM_LEAN=0` mematikan). Dokumen: `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md`.
@@ -15,7 +15,7 @@ Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, 
 - P1 departemen (11 commit, `6496e1e`): 8 temuan audit grup ESBEJE 18 Nov ditutup (detail susulan, relay, catatan staf, kabar tunggu ganda, janji kosong, pengingat berhenti saat staf menangani, alamat Kp./Ds./Kec.). Status: `docs/P1-DEPARTEMEN-2026-12-04.md`. Tanpa saklar. BELUM diuji model/WA asli.
 - P2 core fix F0-F1 (`b278a97`, migrasi 118): cari dulu sebelum tanya tim, kabar tunggu (5 mnt jam kerja / "besok jam X" di luar jam kerja), kabar saat staf diam, penjaga janji, deflection; layar di kartu "AI tidak menebak". SEMUA saklar MATI bawaan, jadi belum mengubah klien mana pun. Status dan cara menyalakan: `docs/P2-CORE-FIX-F0-F1.md`. Rollout disarankan: putar ulang offline dulu, urutan Beweix, TM, agnive-hanny, Rosa, ESBEJE.
 
-**Di-push ke `main` 7 Des siang atas "commit push" Hanny (bersama sinkron dokumen ini; hasil run: `gh run list -L 3`, jangan anggap live sebelum `success`):**
+**LIVE 7 Des 2026 08.20 WIB: `b09f8de` (run 47727456689 success, test + deploy; migrasi 119 `tasks` terpasang, tabel kosong; app/mcp healthy, Rose `ready`):**
 - P4 Tasks dua arah: commit `558f9d8` (17 file, migrasi 119 `tasks`), tes dijalankan ulang oleh supervisor dengan Postgres lokal sebelum push. Alat `buat_tugas` (AI ke departemen), task manusia ke AI lewat penyapu `sweepTasks`, layar Tasks 5 tab. Saklar `aiTaskCreate`/`aiTaskRun` mati bawaan. Status + 4 keputusan menunggu Hanny: `docs/P4-TASKS-2026-12-06.md` (di cabang itu).
 
 **Plan mode chatbot** (`docs/PLAN-MODE-CHATBOT-2026-12-04.md`, versi terbaru ada di `origin/main`; salinan untracked di checkout ini usang): urutan P1 selesai, P2 selesai, P4 selesai di cabang. Belum dimulai: P3 (follow-up general, desain 29 Nov), P5 (persona + kontak karyawan/vendor), lalu P6 lapisan prompt, P7 mode pack Sales+CS (butuh P5+P6), P8 mode per chat, P9-P11. Cabang lokal `claude/mode-chatbot-f1` (`2da41d9`) hanya pembawa dokumen rencana, belum push; isinya sudah diambil P2/P4, boleh dibuang.
@@ -48,7 +48,7 @@ Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, 
 | Cabang / worktree | Isi | Status |
 |---|---|---|
 | `main` | semua fitur live; terakhir P2 `b278a97` (6 Des 2026) | cek `git log -1 origin/main` dan SHA prod |
-| `claude/p4-tasks-b73d96` (worktree `p4-tasks-b73d96`) | P4 Tasks dua arah `558f9d8`, migrasi 119 | di-push ke main 7 Des; worktree boleh dibersihkan setelah run success |
+| `claude/p4-tasks-b73d96` (worktree `p4-tasks-b73d96`) | P4 Tasks dua arah `558f9d8`, migrasi 119 | LIVE `b09f8de`; worktree boleh dibersihkan |
 | worktree `fix-stuck-lambat-3ba240`, `silly-mclaren-e29cad` (slash), `p1-departemen-a68f40`, `p2-core-fix-233fa0` | isinya sudah di `main` | boleh dibersihkan (`git worktree remove`) setelah sesinya diarsipkan |
 | checkout ini `fix/wa-tuli-watchdog` | WIP sesi lain di `src/`, `web/`, `package*.json` | jangan commit dari sini; pemilik WIP memutuskan |
 | tag `archive/feat-simpan-global`, `archive/feat-landing-warna-kuota` | tombol "Simpan perubahan" global (Settings) + WIP inbox lama, basis 238 commit di belakang main | TIDAK di-merge (konflik besar); ambil ulang fitur bila masih mau |
@@ -64,11 +64,11 @@ Sesi di sidebar app (Mac lama): **"Agnee · Utama" (sesi induk semua pekerjaan A
 **Sesi samping "Bull Babe: aktifkan WhatsApp" (dari induk "Error", grup "Agnee · Supervisor", 26 Nov), DITUTUP 7 Des 2026:** tujuan tercapai, Rose/Filipina +63 955 822 4733 (slot `676caf20`) `ready` sejak 6 Des 16.17 UTC dan aktif (dicek langsung 7 Des; prod `b278a97`). Dua fix sesi itu LIVE: `a037cb8` (tombol "Refresh code" di dialog koneksi error) dan `2e18c54` (`authTimeoutMs` 120 dtk; diagnosisnya keliru, akar sebenarnya halaman `/login/`, fix `f51e9ff`, nilai itu tak berguna tapi tak berbahaya). Catatan: `docs/handover/HANDOVER-SISTEM-20261126-BULLBABE-WA-PAIRING.md`. Sub-sesi: tidak ada yang berjalan. Slot XL `f46f6dd1` masih `disconnected` sejak 4 Des (butir XL di bawah tetap berlaku).
 
 ## Menunggu pemilik
-- [x] "commit push" P4 + sinkron dokumen (Hanny 7 Des siang); cek hasil run dan migrasi 119 di prod.
-- [ ] Empat keputusan P4 (`docs/P4-TASKS-2026-12-06.md`): siapa boleh buat task untuk AI (sekarang supervisor saja), batas eksekusi AI/hari (bawaan 10), tindakan keluar (hanya chat yang sudah pernah menulis), tenggat bawaan.
+- [x] "commit push" P4 + sinkron dokumen (Hanny 7 Des): LIVE `b09f8de`, run 47727456689 success, migrasi 119 ada.
+- [x] Empat keputusan P4 diputuskan Hanny 7 Des: semua sesuai bawaan yang sudah live (task untuk AI hanya supervisor; 10 eksekusi AI/hari/company; AI hanya kirim ke chat yang sudah menulis duluan; tenggat task tanpa jam ikut SLA per prioritas). Kode tidak berubah; teks "menunggu Hanny" di `docs/P4-TASKS-2026-12-06.md` diperbarui di push berikutnya.
 - [ ] Isian kebijakan toko ESBEJE untuk P1 (alamat, jam, kebijakan retur/garansi).
 - [ ] Keputusan: naikkan host LXC (min. 2 vCPU / 4 GB) atau `mem_limit` app; nomor `is_active=false` dibiarkan jalan atau dimatikan total.
-- [ ] Mulai P3 / P5 di sesi baru bila Hanny mau (bisa paralel).
+- [x] P3 dimulai 7 Des di sub-sesi "Agnee · P3 follow-up general" (keputusan: kartu otomatis sesuai fitur). P5 belum.
 - [ ] Nyalakan saklar P2/P4 per company hanya setelah putar ulang offline dan atas perintah Hanny.
 - [ ] Satu chat asli ke Rose/Rosa untuk membuktikan `chat_started` sampai ke WP (`member_chat_funnel.chat_started_sent_at` terisi, user meta `bb_wa_funnel` di WP).
 - [ ] Tim Citilux scan QR WhatsApp utama (`waiting_for_qr` sejak 26 Nov); sampai itu laporan supervisor dan balasan inbox Citilux tidak terkirim.

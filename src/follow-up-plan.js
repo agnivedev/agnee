@@ -67,6 +67,61 @@ function trimDays(days) {
   return out;
 }
 
+/**
+ * Jadwal satu tahap (satu kartu di Pengaturan > Follow-up): paling banyak 3
+ * pesan, satu per hari, jam kirim 08.00-20.00. Lebih rapat dari jadwal lama
+ * per produk karena tahap ini dipakai semua company, dan 3 pesan tak berbalas
+ * sudah batas yang masih terasa sopan.
+ */
+const MAX_STAGE_MESSAGES = 3;
+const STAGE_FIRST_HOUR = 8;
+const STAGE_LAST_HOUR = 20;
+const PLAN_STAGES = ['inquiry', 'summary', 'proforma', 'payment'];
+
+/**
+ * Bentuk pasti jadwal tahap, atau `{error}` kalau melanggar batas (lebih dari
+ * 3 pesan, atau dua pesan di hari yang sama). Jam di luar 08-20 digeser ke
+ * batas terdekat, bukan ditolak.
+ */
+function normalizeStageDays(raw) {
+  const days = trimDays(normalizeDays(raw));
+  const total = days.reduce((sum, day) => sum + day.slots.length, 0);
+  if (total > MAX_STAGE_MESSAGES) return { error: `Paling banyak ${MAX_STAGE_MESSAGES} pesan per tahap.` };
+  if (days.some((day) => day.slots.length > 1)) return { error: 'Satu tahap paling banyak satu pesan per hari.' };
+  return {
+    days: days.map((day) => ({
+      slots: day.slots.map((slot) => {
+        const hour = Math.min(STAGE_LAST_HOUR, Math.max(STAGE_FIRST_HOUR, slot.hour));
+        return { ...slot, hour, minute: hour === STAGE_LAST_HOUR ? 0 : slot.minute };
+      }),
+    })),
+  };
+}
+
+/**
+ * Jadwal yang berlaku untuk satu chat, dari semua baris jadwal company yang
+ * relevan (produk chat itu atau umum). Urutan:
+ *   (tahap, produk) -> (tahap, umum) -> baris lama tanpa tahap (produk, lalu
+ *   umum) -> null = jadwal bawaan tahap (offsetsHours + plafon harian).
+ *
+ * @param {{stage: string|null, productId: string|null, days: object[]}[]} plans
+ * @returns {object[]|null} days
+ */
+function pickSchedule(plans, { stage = null, productId = null } = {}) {
+  const usable = (Array.isArray(plans) ? plans : []).filter((p) => Array.isArray(p?.days) && p.days.length);
+  const find = (s, pid) => usable.find((p) => (p.stage ?? null) === s && (p.productId ?? null) === pid);
+  const order = [
+    ...(stage ? [[stage, productId], [stage, null]] : []),
+    [null, productId],
+    [null, null],
+  ];
+  for (const [s, pid] of order) {
+    const hit = find(s, pid);
+    if (hit) return hit.days;
+  }
+  return null;
+}
+
 function dayCapsOf(days) {
   return days.map((day) => day.slots.length);
 }
@@ -200,6 +255,7 @@ function parseAiFill(text, { dayCount, perDay }) {
 }
 
 module.exports = {
-  MAX_DAYS, MAX_SLOTS, GOALS, normalizeDays, trimDays, dayCapsOf, calendarDaysSince,
+  MAX_DAYS, MAX_SLOTS, GOALS, MAX_STAGE_MESSAGES, STAGE_FIRST_HOUR, STAGE_LAST_HOUR, PLAN_STAGES,
+  normalizeStageDays, pickSchedule, normalizeDays, trimDays, dayCapsOf, calendarDaysSince,
   locateSlot, fillTemplate, slotInstruction, AI_FILL_SYSTEM_PROMPT, buildAiFillPrompt, parseAiFill,
 };

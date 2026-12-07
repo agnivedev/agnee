@@ -4,15 +4,10 @@ import { useI18n } from '@/lib/i18n';
 import { useConfirm } from '@/components/ui/confirm';
 import { FieldGrid, SettingCard, TextField } from './parts';
 import { useDirtySection, useFormState } from './dirty';
-import { FollowUpPlanEditor } from './FollowUpPlanEditor';
+import { FOLLOW_UP_STAGES as STAGES, FollowUpStageCards, type FollowUpStage as Stage, type StageToggles } from './FollowUpStageCards';
 import { cn } from '@/lib/utils';
 
 type SubTab = 'schedule' | 'rules';
-
-/** Sama dengan TOGGLEABLE_STAGES di src/follow-up-stage.js. */
-const STAGES = ['inquiry', 'summary', 'proforma', 'payment'] as const;
-type Stage = (typeof STAGES)[number];
-type StageToggles = Record<Stage, boolean>;
 
 /** Kunci yang tidak dikirim server dianggap menyala, seperti normalizeStageToggles. */
 function normalizeStages(raw?: Partial<StageToggles>): StageToggles {
@@ -28,6 +23,9 @@ type Settings = {
   sendToHour?: number;
   restartAfterDays?: number;
   stats?: { sent?: number; replied?: number; active?: number };
+  /** Tahap yang fiturnya aktif di company ini (follow-up-stage.availableStages). */
+  availableStages?: Stage[];
+  stageDefaults?: Partial<Record<Stage, { offsetsHours: number[] }>>;
 };
 
 /** "1,1,1" -> [1,1,1]. Rejects anything the server would refuse anyway. */
@@ -50,7 +48,11 @@ export function FollowUpSection() {
   /** Nilai yang tersimpan di server, supaya transisi mati-ke-menyala terdeteksi. */
   const wasEnabled = Boolean(form.baseline?.enabled);
   const [stats, setStats] = useState<Settings['stats']>();
+  const [available, setAvailable] = useState<Stage[] | null>(null);
+  const [stageDefaults, setStageDefaults] = useState<Settings['stageDefaults']>({});
   const [subTab, setSubTab] = useState<SubTab>('schedule');
+  const hasOrderStages = Boolean(available?.some((s) => s !== 'inquiry'));
+  const hasPayment = Boolean(available?.includes('payment'));
 
   useEffect(() => {
     void api<Settings>('/v1/follow-up/settings')
@@ -65,6 +67,9 @@ export function FollowUpSection() {
           stages: normalizeStages(data.stages),
         });
         setStats(data.stats);
+        // Server lama tanpa availableStages: tampilkan semua, seperti sebelumnya.
+        setAvailable(data.availableStages?.length ? data.availableStages.filter((s) => STAGES.includes(s)) : [...STAGES]);
+        setStageDefaults(data.stageDefaults || {});
       })
       .catch(() => {
         /* not a critical part of the page — leave the section quiet if it fails */
@@ -114,7 +119,10 @@ export function FollowUpSection() {
       badge={enabled ? t('fu.on') : t('fu.off')}
       badgeTone={enabled ? 'on' : 'off'}
     >
-      <p className="mt-0 mb-4 text-xs text-muted">{t('fu.intro')}</p>
+      <p className="mt-0 mb-4 text-xs text-muted">
+        {t('fu.intro')}
+        {hasOrderStages ? ` ${t('fu.introStages')}` : ''}
+      </p>
 
       {/* Label menyebut apa yang terjadi kalau dicentang, bukan status saat ini.
           Kotak centang berlabel "Nonaktif" tidak terbaca: mencentangnya bisa
@@ -150,31 +158,18 @@ export function FollowUpSection() {
         ))}
       </div>
 
-      {subTab === 'schedule' ? <FollowUpPlanEditor /> : null}
+      {subTab === 'schedule' && available ? (
+        <FollowUpStageCards
+          available={available}
+          defaults={stageDefaults || {}}
+          toggles={stages}
+          onToggle={(stage, on) => form.set({ stages: { ...stages, [stage]: on } })}
+          hasPayment={hasPayment}
+        />
+      ) : null}
 
       <div hidden={subTab !== 'rules'}>
-      <fieldset className="m-0 mb-4 border-0 p-0">
-        <legend className="mb-1 p-0 text-[13px] font-semibold">{t('fu.stagesTitle')}</legend>
-        <p className="mt-0 mb-2 text-[11px] text-muted">{t('fu.stagesHint')}</p>
-        <div className="grid gap-2 md:grid-cols-2">
-          {STAGES.map((key) => (
-            <label key={key} className="flex items-start gap-2.5 text-[13px]">
-              <input
-                type="checkbox"
-                checked={stages[key]}
-                onChange={(event) => form.set({ stages: { ...stages, [key]: event.target.checked } })}
-                className="mt-0.5 size-4 shrink-0 accent-green"
-              />
-              <span>
-                <span className="font-medium">{t(`fu.stage.${key}`)}</span>
-                <span className="block text-[11px] text-muted">{t(`fu.stage.${key}Hint`)}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <p className="mt-2 mb-0 text-[11px] text-muted">{t('fu.stagesAlways')}</p>
-      </fieldset>
-
+      <p className="mt-0 mb-3 text-[11px] text-muted">{t('fu.rulesIntro')}</p>
       <FieldGrid>
         <TextField
           label={t('fu.dayCaps')}

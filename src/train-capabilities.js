@@ -24,7 +24,7 @@ const ON_OFF = { true: 'Nyala', false: 'Mati' };
 
 /** [kolom katalog, kunci tahap di follow-up-stage.js, label]. */
 const FOLLOW_UP_STAGE_FIELDS = [
-  ['stageInquiry', 'inquiry', 'Tindak lanjut: tanya barang/harga lalu diam'],
+  ['stageInquiry', 'inquiry', 'Tindak lanjut: customer berhenti membalas'],
   ['stageSummary', 'summary', 'Tindak lanjut: rincian + grand total belum dijawab'],
   ['stageProforma', 'proforma', 'Tindak lanjut: proforma belum disetujui'],
   ['stageAwaitTransfer', 'payment', 'Tindak lanjut: menunggu pembayaran'],

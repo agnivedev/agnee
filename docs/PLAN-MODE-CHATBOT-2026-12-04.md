@@ -277,7 +277,9 @@ Tiap fase = satu sesi dan satu worktree dari `origin/main` terbaru, deploy sendi
 
 **Status P2 (6 Des 2026): LIVE `b278a97` (run 47671445419, migrasi 118), semua saklar mati bawaan; lihat `docs/P2-CORE-FIX-F0-F1.md`.**
 
-**Status P4 (6 Des 2026): selesai di cabang `claude/p4-tasks-b73d96` (migrasi 119), di-push ke main 7 Des siang bersama sinkron dokumen; lihat `docs/P4-TASKS-2026-12-06.md` (4 keputusan menunggu Hanny, default konservatif terpasang).**
+**Status P3 (7 Des 2026): selesai di cabang `claude/p3-followup-general-14b0cc` (migrasi 120), di-push ke main 7 Des atas "commit push" Hanny; kartu tahap otomatis sesuai fitur company, brief tahap umum, jadwal per tahap, satu tombol simpan. Lihat `docs/P3-FOLLOWUP-GENERAL-2026-12-07.md`.**
+
+**Status P4 (6 Des 2026): selesai di cabang `claude/p4-tasks-b73d96` (migrasi 119), LIVE 7 Des `b09f8de`; lihat `docs/P4-TASKS-2026-12-06.md` (4 keputusan Hanny 7 Des = bawaan).**
 
 Urutan yang disarankan: **P1 → P2 → P4**, dengan P3 dan P5 paralel di sesi lain, lalu P6 → P7 → P8, dan P9–P11 menyusul.
 

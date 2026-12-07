@@ -339,3 +339,43 @@ test('rute stored-messages: riwayat DB company sendiri, agent boleh membaca', as
   const anon = await app.inject({ method: 'GET', url: `/v1/chats/${encodeURIComponent('17953063989287@lid')}/stored-messages` });
   assert.equal(anon.statusCode, 401);
 });
+
+// ── Sejalur dengan balasan otomatis ────────────────────────────────────────
+
+test('rute: customer cuma "oke" dijawab instruksi balasan pendek yang sama dengan balasan otomatis, bukan pertanyaan balik', async (t) => {
+  const { seen, suggest, agentCookie } = await setup(t, {
+    conversation: [
+      { from: 'customer', body: 'Bisa call besok?' },
+      { from: 'staf', body: 'Bisa kak, jadwal call besok jam 10 pagi ya.' },
+      { from: 'customer', body: 'oke' },
+    ],
+    reply: 'Siap kak, terima kasih ya. Sampai ketemu besok.',
+  });
+  const res = await suggest(agentCookie);
+  assert.equal(res.statusCode, 200, res.body);
+  const main = seen.find((s) => s.options.purpose === 'reply_suggest' && s.options.systemPrompt !== rs.VARIANT_SYSTEM);
+  // Penggolongnya sama dengan balasan otomatis: di sini "oke" tanpa rujukan pertanyaan = ambigu.
+  assert.match(main.message, /JANGAN menanyakan apa maksudnya/, 'memakai instruksi balasan pendek yang sama dengan balasan otomatis');
+  assert.match(main.message, /Customer membalas "oke"/);
+  assert.equal(res.json().suggestions[0].text.includes('terima kasih'), true);
+});
+
+test('rute: riwayat yang dikirim ke model dibatasi 10 pesan seperti balasan otomatis, sisanya jadi ingatan DB', async (t) => {
+  const long = [];
+  for (let i = 1; i <= 16; i += 1) long.push({ from: i % 2 ? 'customer' : 'staf', body: `pesan nomor ${i} tentang rebate Bull Babe` });
+  long.push({ from: 'customer', body: 'Jadi syaratnya apa saja untuk mulai?' });
+  const { seen, suggest, agentCookie } = await setup(t, { conversation: long });
+  const res = await suggest(agentCookie);
+  assert.equal(res.statusCode, 200, res.body);
+  const main = seen.find((s) => s.options.purpose === 'reply_suggest' && s.options.systemPrompt !== rs.VARIANT_SYSTEM);
+  assert.equal(main.options.history.length, 10);
+  assert.match(main.options.systemPrompt, /pesan nomor 1 /, 'pesan awal tetap terbaca lewat ingatan percakapan dari DB');
+});
+
+test('balasan otomatis dan saran "/" memakai satu sumber instruksi balasan pendek', () => {
+  const fs = require('node:fs');
+  const src = fs.readFileSync(require.resolve('../src/server.js'), 'utf8');
+  assert.equal((src.match(/shortReplyPrompt\(/g) || []).length >= 4, true);
+  assert.equal(src.includes('Itu tanda mengerti atas apa yang baru kamu sampaikan'), true);
+  assert.equal(src.split('Itu tanda mengerti atas apa yang baru kamu sampaikan').length, 2, 'teks instruksi hanya ada di satu tempat');
+});

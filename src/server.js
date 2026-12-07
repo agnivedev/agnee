@@ -4150,6 +4150,20 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     return null;
   }
 
+  /**
+   * Instruksi untuk balasan pendek customer ("oke", "ya" tanpa rujukan). Dipakai
+   * balasan otomatis dan saran "/" supaya keduanya sejalur.
+   */
+  function shortReplyPrompt(kind, body, history) {
+    if (kind === 'ambiguous') {
+      return { ronde: 0, prompt: `Customer membalas "${body}". Percakapan sebelumnya tidak memuat pilihan bernomor atau pertanyaan yang dirujuk balasan itu, jadi kamu belum tahu persis maksudnya.\n\nJANGAN menanyakan apa maksudnya, jangan menulis "maksudnya yang mana", jangan memintanya menjelaskan diri. Ditanyai begitu membuat customer merasa disalahkan.\n\nTulis paling banyak DUA kalimat pendek dengan persona kamu: akui dulu balasannya dengan ramah, lalu tawarkan satu langkah lanjutan yang konkret sesuai playbook supaya customer tinggal memilih. Jangan menyebut harga, jangan mengirim link, jangan menebak dia sudah setuju membeli. Keluarkan HANYA kalimatnya.` };
+    }
+    const ronde = countRecentAckRounds(history);
+    return { ronde, prompt: ronde === 0
+      ? `Customer membalas "${body}". Itu tanda mengerti atas apa yang baru kamu sampaikan, bukan pertanyaan dan bukan permintaan baru.\n\nTulis SATU kalimat pendek dengan persona kamu yang menutup dengan ramah. Jangan bertanya apa pun, jangan menawarkan produk, jangan menyebut harga, jangan mengirim link, jangan mengulang yang sudah disampaikan. Keluarkan HANYA kalimatnya.`
+      : `Customer membalas "${body}" lagi, dan kamu SUDAH berterima kasih di giliran sebelumnya.\n\nJangan berterima kasih lagi, jangan mengulang kalimat yang sudah kamu kirim, jangan bertanya apa pun, jangan menanyakan maksudnya, jangan menawarkan produk, jangan menyebut harga, jangan mengirim link.\n\nTulis paling banyak DUA kalimat pendek dengan persona kamu yang menambahkan satu keterangan BARU dan berguna tentang apa yang sudah disepakati — misalnya apa yang terjadi berikutnya atau apa yang bisa disiapkan. Ambil keterangannya dari playbook, jangan mengarang. Keluarkan HANYA kalimatnya.` };
+  }
+
   async function composeAutoReply(message, companyId, meta = {}, seen = {}) {
     if (!config.llmEnabled) return null;
     if (message.from.endsWith('@g.us')) return null;
@@ -4329,11 +4343,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // kasih, ronde berikutnya sesuatu yang benar-benar baru. Berterima kasih
       // dua kali dengan susunan berbeda terbaca seperti mesin kehabisan
       // kalimat, dan mengulang kalimat yang sama persis lebih buruk lagi.
-      const ronde = countRecentAckRounds(conversationHistory);
-      const perintah = ronde === 0
-        ? `Customer membalas "${message.body}". Itu tanda mengerti atas apa yang baru kamu sampaikan, bukan pertanyaan dan bukan permintaan baru.\n\nTulis SATU kalimat pendek dengan persona kamu yang menutup dengan ramah. Jangan bertanya apa pun, jangan menawarkan produk, jangan menyebut harga, jangan mengirim link, jangan mengulang yang sudah disampaikan. Keluarkan HANYA kalimatnya.`
-        : `Customer membalas "${message.body}" lagi, dan kamu SUDAH berterima kasih di giliran sebelumnya.\n\nJangan berterima kasih lagi, jangan mengulang kalimat yang sudah kamu kirim, jangan bertanya apa pun, jangan menanyakan maksudnya, jangan menawarkan produk, jangan menyebut harga, jangan mengirim link.\n\nTulis paling banyak DUA kalimat pendek dengan persona kamu yang menambahkan satu keterangan BARU dan berguna tentang apa yang sudah disepakati — misalnya apa yang terjadi berikutnya atau apa yang bisa disiapkan. Ambil keterangannya dari playbook, jangan mengarang. Keluarkan HANYA kalimatnya.`;
-
+      const { prompt: perintah, ronde } = shortReplyPrompt('acknowledged', message.body, conversationHistory);
       const lanjutan = await llmService.generateReply(perintah,
         { systemPrompt: ctx.systemPrompt, history: conversationHistory, historyLimit: chatRecall.HISTORY_LIMIT, companyId, purpose: 'auto_reply', modelChain: companyAi.modelChain },
       ).catch(() => null);
@@ -4360,7 +4370,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // tidak dipatuhi konsisten.
     if (jenisBalasanPendek === 'ambiguous') {
       const clarification = await llmService.generateReply(
-        `Customer membalas "${message.body}". Percakapan sebelumnya tidak memuat pilihan bernomor atau pertanyaan yang dirujuk balasan itu, jadi kamu belum tahu persis maksudnya.\n\nJANGAN menanyakan apa maksudnya, jangan menulis "maksudnya yang mana", jangan memintanya menjelaskan diri. Ditanyai begitu membuat customer merasa disalahkan.\n\nTulis paling banyak DUA kalimat pendek dengan persona kamu: akui dulu balasannya dengan ramah, lalu tawarkan satu langkah lanjutan yang konkret sesuai playbook supaya customer tinggal memilih. Jangan menyebut harga, jangan mengirim link, jangan menebak dia sudah setuju membeli. Keluarkan HANYA kalimatnya.`,
+        shortReplyPrompt('ambiguous', message.body, conversationHistory).prompt,
         { systemPrompt: ctx.systemPrompt, history: conversationHistory, historyLimit: chatRecall.HISTORY_LIMIT, companyId, purpose: 'auto_reply', modelChain: companyAi.modelChain },
       ).catch(() => null);
       const asked = stripLinks(clarification?.text || '');
@@ -10055,12 +10065,28 @@ Aturan:
       companyId, text: contextText, chatId, agentMode,
       funnelInbound: 'dry', funnelTranscript: replySuggestions.toTranscript(anchor.before),
     });
-    const history = chatRecall.historyFromTurns(anchor.before);
+    // Jendela riwayat sama dengan balasan otomatis: 14 untuk KS/NERVA, 10 selain itu; sisanya jadi ingatan DB.
+    const history = chatRecall.historyFromTurns(anchor.before, ctx.ks || ctx.nerva ? 14 : 10);
     const memory = chatRecall.buildMemoryBlock(anchor.before, { skipLast: history.length });
     ctx.systemPrompt = [staffContext.withStaffContext(ctx.systemPrompt, history), memory, replySuggestions.afterNote(anchor.after)]
       .filter(Boolean).join('\n\n');
     const tools = (ctx.tools || []).filter((tool) => !SIDE_EFFECT_TOOL.test(tool?.name || ''));
 
+    // Balasan pendek customer ("oke", "ya" tanpa rujukan) ditangani seperti balasan
+    // otomatis: ucapan penutup atau satu langkah lanjutan, bukan pertanyaan balik.
+    const shortKind = anchor.followUpOnly || anchor.after.length || ctx.memberFunnelActive
+      ? 'none' : classifyShortReply(customerText, history);
+    let primary = '';
+    if (shortKind === 'acknowledged' || shortKind === 'ambiguous') {
+      const { prompt, ronde } = shortReplyPrompt(shortKind, customerText, history);
+      const short = await llmService.generateReply(prompt, {
+        systemPrompt: ctx.systemPrompt, history, historyLimit: chatRecall.HISTORY_LIMIT, companyId, purpose: 'reply_suggest', modelChain: companyAi.modelChain,
+      }).catch(() => null);
+      const text = stripLinks(staffContext.stripStaffLabel(short?.text || ''));
+      if (shortKind === 'acknowledged') primary = ronde === 0 ? ensureClosingIsRecognizable(text, PENUTUP_BAWAAN) : (text || LANJUTAN_BAWAAN);
+      else primary = text;
+    }
+    if (!primary) {
     const { result, enforced: enforcedByEscalation } = await generateWithEscalation({
       customerText, ctx, companyId, history,
       escalationChain: config.aiEscalationChain,
@@ -10099,8 +10125,9 @@ Aturan:
     const guarded = await guardUncertainty({
       ctx, companyId, customerText, history, rawText: searchedSuggest.rawText, enforced: searchedSuggest.enforced, dryRun: true,
     });
-    const primary = guarded.text ? limitLinks(guarded.text).text : '';
+    primary = guarded.text ? limitLinks(guarded.text).text : '';
     if (!primary) return reply.code(502).send({ error: 'Saran AI dibuang karena melanggar aturan balasan. Coba lagi.', reasonKey: 'suggest.failed' });
+    }
 
     const variantSource = anchor.followUpOnly ? `(customer belum membalas; pesan tim terakhir: ${turns[turns.length - 1].body})` : anchor.customerText;
     const rewritten = await llmService.generateReply(replySuggestions.variantPrompt(primary, variantSource), {

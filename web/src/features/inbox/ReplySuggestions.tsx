@@ -22,23 +22,31 @@ type State =
 
 type Response = { suggestions: Suggestion[]; customerMessage?: string; silent?: boolean; followUp?: boolean };
 
-export function useReplySuggestions(chatId: string) {
+/**
+ * `stamp` = penanda aktivitas terakhir chat (waktu pesan terakhir). Saran yang
+ * tersimpan hanya dipakai bila penandanya sama; kalau customer sudah membalas,
+ * saran lama dibuang dan AI dipanggil ulang.
+ */
+export function useReplySuggestions(chatId: string, stamp: string | number = 0) {
   const { t } = useI18n();
   const [state, setState] = useState<State>({ phase: 'idle' });
   const [active, setActive] = useState(0);
   // Hasil disimpan per chat sampai ada pesan terkirim atau staf minta ulang,
   // supaya "/" yang dihapus lalu diketik lagi tidak memanggil AI dua kali.
-  const cache = useRef<Map<string, Extract<State, { phase: 'ready' }>>>(new Map());
+  const cache = useRef<Map<string, Extract<State, { phase: 'ready' }> & { stamp: string | number }>>(new Map());
   const request = useRef(0);
+  const stampRef = useRef(stamp);
+  stampRef.current = stamp;
 
   const load = useCallback(async (force = false) => {
     const cached = cache.current.get(chatId);
-    if (cached && !force) {
+    if (cached && !force && cached.stamp === stampRef.current) {
       setState(cached);
       setActive(0);
       return;
     }
     const id = ++request.current;
+    const requestStamp = stampRef.current;
     setState({ phase: 'loading' });
     setActive(0);
     try {
@@ -55,7 +63,7 @@ export function useReplySuggestions(chatId: string) {
         customerMessage: res.customerMessage || '',
         followUp: Boolean(res.followUp),
       };
-      cache.current.set(chatId, ready);
+      cache.current.set(chatId, { ...ready, stamp: requestStamp });
       setState(ready);
     } catch (error) {
       if (id !== request.current) return;

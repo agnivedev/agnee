@@ -58,7 +58,7 @@ export function Composer({
   const [routingToken, setRoutingToken] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const suggest = useReplySuggestions(chat.id);
+  const suggest = useReplySuggestions(chat.id, chat.timestamp);
   // Kept across retries so a resend of the same text is the same request to the
   // server, not a second message.
   const requestId = useRef<string | null>(null);

@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Changed
+- Saran balasan "/" kini sejalur dengan balasan otomatis: balasan pendek customer ("oke", "ya") memakai instruksi yang sama (`shortReplyPrompt`, satu sumber untuk keduanya), dan jendela riwayat ke model 10 pesan (14 untuk KS/NERVA) dengan sisanya lewat ingatan DB, sama seperti AI biasa. Alat berefek samping tetap tidak diberikan.
+
+### Fixed
+- Saran "/" lama tidak lagi muncul sesudah customer membalas: cache saran per chat kini ikut penanda aktivitas terakhir chat dan dibuang bila berubah.
+
 - **Alasan internal dari alat tidak lagi sampai ke customer (semua company).** Uji Hanny 7 Des: Rosa menulis
   "Karena nomor ini dipakai lebih dari satu member, aku nggak bisa lihat data akunnya dari sini", menyalin hasil
   alat `cek_member`, lalu menyuruh buka Support padahal customer sudah mengirim email brokernya. Dua lapis baru

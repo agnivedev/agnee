@@ -31,7 +31,7 @@ const eventBody = (over = {}, source = 'bullbabe-member') => ({
  * Fake DB gaya lead-webhook-company.test.js, ditambah company 'bb' untuk rute
  * lama (env LEAD_WEBHOOK_SECRET + LEAD_WEBHOOK_COMPANY seperti lead-webhook.test.js).
  */
-async function app(t, { legacySecret = LEGACY_SECRET, optOuts = [], demoMode = true, logs = null, waConns = null } = {}) {
+async function app(t, { legacySecret = LEGACY_SECRET, optOuts = [], demoMode = true, logs = null, waConns = null, funnelRow = null } = {}) {
   const hooks = {
     'c-acme': { companyId: 'c-acme', companyName: 'Acme Trading', slug: 'acme', leadSecret: 'secret-lead-acme', verifySecret: 'secret-verify-acme', pullSecret: 'secret-pull-acme', enabled: true, welcomeId: '', welcomeEn: '', confirmId: '', confirmEn: '' },
     'c-beta': { companyId: 'c-beta', companyName: 'Beta', slug: 'beta', leadSecret: 'secret-lead-beta', verifySecret: null, enabled: true, welcomeId: '', welcomeEn: '', confirmId: '', confirmEn: '' },
@@ -50,6 +50,10 @@ async function app(t, { legacySecret = LEGACY_SECRET, optOuts = [], demoMode = t
     async recordAuditLog() { return { id: 1 }; },
     async listBroadcastOptOuts() { return typeof optOuts === 'function' ? optOuts() : optOuts; },
   };
+  if (funnelRow) {
+    // Baris funnel WA (member_chat_funnel) saja; query lain kosong.
+    database.pool = { async query(sql) { return { rows: /FROM member_chat_funnel/.test(sql) ? [funnelRow] : [] }; } };
+  }
   if (waConns) {
     // Bentuk produksi: chat belum menempel ke nomor mana pun, nomor company ada tapi belum siap.
     database.getWhatsappChatNumber = async () => null;
@@ -80,13 +84,12 @@ const mf = require('../src/member-funnel.js');
 test('sambutan: tiap langkah satu langkah berikutnya, sapaan Kak, tanpa kata terlarang', () => {
   const must = {
     otp: [/Verification code/, /spam/, /Resend code/],
-    password: [/Atur password/, /Login/],
     broker: [/pilih broker/i, /sudah punya akun broker/, /link daftarnya/],
     connect: [/Connect account/, /email login broker/, /nomor akun/, /Password broker tidak perlu/],
     processing: [/sedang kami cek/, /Connected/],
     connected: [/Selamat/, /Connected/, /tinggal trading seperti biasa/],
   };
-  for (const step of mf.STEPS.slice(0, 6)) {
+  for (const step of mf.STEPS.slice(0, 6).filter((st) => st !== 'password')) {
     const text = mf.welcomeText({ step, name: 'Budi Santoso' });
     assert.match(text, /^Halo Kak Budi, aku Rosa dari Bull Babe Capital\./, step);
     assert.match(text, /90% komisi IB/, step);
@@ -96,6 +99,27 @@ test('sambutan: tiap langkah satu langkah berikutnya, sapaan Kak, tanpa kata ter
   assert.doesNotMatch(mf.welcomeText({ step: 'otp', intro: false }), /90%/);
   assert.match(mf.welcomeText({ step: 'otp', language: 'en' }), /^Hi, I'm Rosa/);
   assert.equal(mf.welcomeText({ step: 'aneh' }), '');
+});
+
+test('sambutan password: pendaftar form dapat template T1 (link /go/ + wizard), hanya akun dari chat yang Atur password', () => {
+  // Sejak bullbabe PR #113 (6 Des 2026) password dibuat sendiri sebelum OTP; email akun jadi tanpa link atur password.
+  const form = mf.welcomeText({ step: 'password', name: 'Budi Santoso', broker: 'Valetax', url: 'https://bullbabecapital.com/go/valetax/' });
+  assert.match(form, /^Halo Kak Budi, akun Bull Babe kamu sudah jadi\. Tinggal 2 langkah:/);
+  assert.match(form, /1\. Daftar akun Valetax lewat link ini \(pakai email yang sama\): https:\/\/bullbabecapital\.com\/go\/valetax\//);
+  assert.match(form, /2\. Buka app dan ikuti wizard Hubungkan broker: app\.bullbabecapital\.com\/#connect/);
+  assert.match(form, /youtu\.be\/EHt2E3863M4/);
+  assert.doesNotMatch(form, /Atur password|gagal|ditolak/i);
+  // Broker tak dikenal / tanpa link: tetap 2 langkah, link ke daftar broker di situs.
+  const noLink = mf.welcomeText({ step: 'password', name: 'Budi' });
+  assert.match(noLink, /Daftar akun broker pilihan kamu lewat link ini \(pakai email yang sama\): https:\/\/bullbabecapital\.com\/#broker/);
+  const en = mf.welcomeText({ step: 'password', name: 'Budi', language: 'en', broker: 'Exness', url: 'https://bullbabecapital.com/go/exness/' });
+  assert.match(en, /^Hi Budi, your Bull Babe account is ready\. Two steps left:/);
+  assert.match(en, /Connect broker wizard: app\.bullbabecapital\.com\/#connect/);
+  // Akun dari chat (member-create, password acak): tetap Atur password.
+  const chat = mf.welcomeText({ step: 'password', name: 'Budi Santoso', chatCreated: true });
+  assert.match(chat, /^Halo Kak Budi, aku Rosa dari Bull Babe Capital\./);
+  assert.match(chat, /Atur password/);
+  assert.match(chat, /Login/);
 });
 
 test('sambutan: langkah memetakan ke tahap funnel yang benar', () => {
@@ -222,8 +246,11 @@ test('lead dengan step password: sambutan Rosa dari Agnee (welcomeText diabaikan
   assert.deepEqual(l.json(), { ok: true, welcomed: true });
   const sent = await sentTo(CHAT);
   assert.equal(sent.length, 2);
-  assert.match(sent[1].body, /Atur password/);
-  assert.doesNotMatch(sent[1].body, /TEKS LAMA|90% komisi IB/);
+  // Pendaftar form: template T1 2 langkah dengan link /go/ broker dari lead, bukan "Atur password".
+  assert.match(sent[1].body, /akun Bull Babe kamu sudah jadi/);
+  assert.match(sent[1].body, /https:\/\/bullbabecapital\.com\/go\/valetax\//);
+  assert.match(sent[1].body, /app\.bullbabecapital\.com\/#connect/);
+  assert.doesNotMatch(sent[1].body, /TEKS LAMA|90% komisi IB|Atur password/);
   const dup = await legacy(server, stepBody('password', { id: 'st-password-9' }));
   assert.equal(dup.json().reason, 'already_welcomed');
   assert.equal((await sentTo(CHAT)).length, 2);
@@ -257,4 +284,25 @@ test('step baru: first_trade -> first_rebate -> share_invite urut dan tidak mund
   assert.match(sent[1].body, /Rebate pertama/);
   assert.match(sent[2].body, /tetap Connected/);
   assert.match(sent[3].body, /menu Friends/);
+});
+
+test('event step password: akun dari chat (member-create) tetap Atur password; akun dari form dapat T1 dengan broker dari funnel', async (t) => {
+  const chat = await app(t, { funnelRow: { memberStatus: 'created', broker: 'exness' } });
+  assert.equal((await legacy(chat.server, stepBody('password'))).json().sent, true);
+  const [fromChat] = await chat.sentTo(CHAT);
+  assert.match(fromChat.body, /Atur password/);
+  assert.doesNotMatch(fromChat.body, /#connect/);
+
+  const form = await app(t, { funnelRow: { memberStatus: 'exists', broker: 'exness' } });
+  assert.equal((await legacy(form.server, stepBody('password'))).json().sent, true);
+  const [fromForm] = await form.sentTo(CHAT);
+  assert.match(fromForm.body, /Daftar akun Exness lewat link ini \(pakai email yang sama\): https:\/\/bullbabecapital\.com\/go\/exness\//);
+  assert.match(fromForm.body, /wizard Hubungkan broker: app\.bullbabecapital\.com\/#connect/);
+  assert.doesNotMatch(fromForm.body, /Atur password/);
+});
+
+test('event step password: broker di event menang atas funnel', async (t) => {
+  const { server, sentTo } = await app(t);
+  assert.equal((await legacy(server, stepBody('password', { broker: 'Valetax' }))).json().sent, true);
+  assert.match((await sentTo(CHAT))[0].body, /Daftar akun Valetax lewat link ini \(pakai email yang sama\): https:\/\/bullbabecapital\.com\/go\/valetax\//);
 });

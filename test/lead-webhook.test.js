@@ -78,20 +78,29 @@ test('lead bertanda tangan benar: tercatat di pipeline dan disambut satu kali', 
   assert.match(saved[0].title, /Rina Wijaya · Exness/);
   const sent = await sentTo('628123456789@c.us');
   assert.equal(sent.length, 1);
-  assert.match(sent[0].body, /^Halo Rina, terima kasih sudah daftar/);
+  assert.match(sent[0].body, /^Halo Rina, makasih sudah daftar/);
   assert.match(sent[0].body, /Kamu pilih Exness/);
-  assert.match(sent[0].body, /Setelah selesai daftar/);
+  // Sejak T1 2 langkah: daftar lewat /go/, lalu wizard di app. Nomor akun tidak diminta lewat chat.
+  assert.match(sent[0].body, /daftar akun broker lewat link ini \(pakai email yang sama\): https:\/\/bullbabecapital\.com\/go\/exness\//);
+  assert.match(sent[0].body, /wizard Hubungkan broker: app\.bullbabecapital\.com\/#connect/);
+  assert.match(sent[0].body, /youtu\.be\/EHt2E3863M4/);
+  assert.doesNotMatch(sent[0].body, /MT4|MT5|nomor account|balas chat ini dengan/i);
   assert.match(sent[0].body, /Jangan pernah kirim password/);
 });
 
 test('sudah punya account: pesannya soal pindah IB; bahasa Inggris mengikuti language', async (t) => {
   const { server, sentTo } = await app(t);
   await server.inject({ method: 'POST', url: '/webhook/lead', ...signed(payload({ submissionId: '20', accountStatus: 'have', accountNumber: '12345678' })) });
-  assert.match((await sentTo('628123456789@c.us'))[0].body, /dipindah ke IB kami/);
+  const have = (await sentTo('628123456789@c.us'))[0].body;
+  assert.match(have, /sudah punya akun, tinggal hubungkan di app lewat wizard Hubungkan broker: app\.bullbabecapital\.com\/#connect/);
+  assert.match(have, /IB lain, nanti kami bantu pindahnya/);
+  assert.doesNotMatch(have, /MT4|MT5/);
   await server.inject({ method: 'POST', url: '/webhook/lead', ...signed(payload({ submissionId: '21', whatsapp: '08999888777', language: 'en', broker: 'Belum tahu' })) });
   const en = (await sentTo('628999888777@c.us'))[0].body;
   assert.match(en, /^Hi Rina, thanks for registering/);
   assert.doesNotMatch(en, /You picked/);
+  assert.match(en, /open your broker account using the same email, then connect it in the app with the Connect broker wizard: app\.bullbabecapital\.com\/#connect/);
+  assert.doesNotMatch(en, /MT4|MT5|account number/);
 });
 
 test('welcomeText dari WordPress dipakai apa adanya menggantikan teks umum', async (t) => {

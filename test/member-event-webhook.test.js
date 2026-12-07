@@ -396,3 +396,17 @@ test('respons tidak pernah memuat data pribadi', async (t) => {
     assert.ok(Object.keys(res.json()).every((key) => ['ok', 'sent', 'reason', 'error'].includes(key)), res.payload);
   }
 });
+
+test('teks bawaan registered: tanpa bahasa era robot registrasi, arah ke daftar broker lalu wizard', async (t) => {
+  // Robot registrasi mati sejak 3 Des 2026; member daftar sendiri di broker lalu hubungkan di app.
+  const { server, sentTo } = await app(t);
+  await legacy(server, eventBody({ id: 'reg-id', type: 'registered', text: '' }));
+  const id = (await sentTo(CHAT))[0].body;
+  assert.match(id, /^Halo Budi, akun Bull Babe kamu sudah jadi\./);
+  assert.match(id, /wizard Hubungkan broker/);
+  assert.doesNotMatch(id, /sudah kami terima|kami kabari|gagal/i);
+  await legacy(server, eventBody({ id: 'reg-en', type: 'registered', text: '', language: 'en', whatsapp: '08999888777' }));
+  const en = (await sentTo('628999888777@c.us'))[0].body;
+  assert.match(en, /^Hi Budi, your Bull Babe account is ready\./);
+  assert.match(en, /Connect broker wizard/);
+});

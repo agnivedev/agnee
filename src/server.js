@@ -5640,22 +5640,29 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     return String(template).replace(/\{(name|first_name|broker|company)\}/g, (_, key) => values[key]).replace(/ {2,}/g, ' ').trim();
   }
 
-  /** Teks bawaan rute lama (Bull Babe). Tidak menjanjikan angka rebate: itu dikonfirmasi tim. */
+  /**
+   * Teks bawaan rute lama (Bull Babe). Tidak menjanjikan angka rebate: itu dikonfirmasi tim.
+   * Sejak T1 2 langkah (agnee PR #9): akun dihubungkan member sendiri di wizard app, bukan nomor akun dikirim ke chat.
+   */
   function legacyWelcomeText(lead) {
     const first = lead.name.split(/\s+/)[0];
     const hasBroker = lead.broker && !/^(belum tahu|not sure)$/i.test(lead.broker);
+    const key = hasBroker ? memberWaFunnel.brokerKey(lead.broker) : null;
+    const go = key ? memberWaFunnel.goLink(key) : null;
+    const app = memberWaFunnel.APP_CONNECT.replace(/^https:\/\//, '');
+    const video = memberWaFunnel.CONNECT_VIDEO.replace(/^https:\/\//, '');
     if (lead.language === 'en') {
       const pick = hasBroker ? `You picked ${lead.broker}. ` : '';
       const next = lead.accountStatus === 'have'
-        ? 'You already have an account, so it needs to be moved under our IB. Reply with your MT4/MT5 account number and we will walk you through it.'
-        : 'Once you finish signing up, reply here with your MT4/MT5 account number so we can link it to your rebate.';
-      return `Hi ${first}, thanks for registering with Bull Babe Capital. ${pick}${next} Never send your password.`;
+        ? `Since you already have an account, connect it in the app with the Connect broker wizard: ${app}\nIf it is still under another IB, we will help you move it.`
+        : `Next, open your broker account${go ? ` with this link (same email): ${go}` : ' using the same email'}, then connect it in the app with the Connect broker wizard: ${app}`;
+      return `Hi ${first}, thanks for registering with Bull Babe Capital. ${pick}${next}\nStuck? Watch the video: ${video}\nNever send your password to anyone.`;
     }
     const pick = hasBroker ? `Kamu pilih ${lead.broker}. ` : '';
     const next = lead.accountStatus === 'have'
-      ? 'Karena kamu sudah punya account, account itu perlu dipindah ke IB kami. Balas chat ini dengan nomor account MT4/MT5 kamu, nanti kami bantu langkahnya.'
-      : 'Setelah selesai daftar, balas chat ini dengan nomor account MT4/MT5 kamu supaya kami bisa hubungkan ke rebate.';
-    return `Halo ${first}, terima kasih sudah daftar di Bull Babe Capital. ${pick}${next} Jangan pernah kirim password.`;
+      ? `Karena kamu sudah punya akun, tinggal hubungkan di app lewat wizard Hubungkan broker: ${app}\nKalau akunnya masih di bawah IB lain, nanti kami bantu pindahnya.`
+      : `Langkah berikutnya: daftar akun broker${go ? ` lewat link ini (pakai email yang sama): ${go}` : ' pakai email yang sama'}, lalu hubungkan di app lewat wizard Hubungkan broker: ${app}`;
+    return `Halo ${first}, makasih sudah daftar di Bull Babe Capital. ${pick}${next}\nKalau bingung, ada videonya: ${video}\nJangan pernah kirim password ke siapa pun ya.`;
   }
 
   function legacyConfirmText(lead) {
@@ -5943,7 +5950,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         const claim = await claimWelcomeStep(ctx, companyId, chatId, lead.step);
         if (!claim.claimed) return finish({ ok: true, welcomed: false, reason: 'already_welcomed' });
         stepClaimed = true;
-        text = memberFunnel.welcomeText({ step: lead.step, name: lead.name, language: lead.language, intro: claim.first });
+        const extra = lead.step === 'password' ? await passwordWelcomeOptions(companyId, chatId, { brokerText: lead.broker }) : {};
+        text = memberFunnel.welcomeText({ step: lead.step, name: lead.name, language: lead.language, intro: claim.first, ...extra });
       }
       await sendLeadMessage(companyId, chatId, text);
     } catch (error) {
@@ -5993,7 +6001,21 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
 
     const candidates = (await database.findWebsiteLeadsForVerification(companyId, { emails, accounts, submissionIds }))
       .filter((lead) => brokersMatch(lead.broker, broker));
-    const result = { ok: true, received: rows.length, matched: candidates.length, confirmed: 0, alreadyConfirmed: 0, failed: 0 };
+    const result = { ok: true, received: rows.length, matched: candidates.length, confirmed: 0, alreadyConfirmed: 0, failed: 0, skipped: 0 };
+
+    // Pagar yang sama dengan deliverMemberEvent (aturan Hanny 3 Des 2026): nomor STOP tidak dikirimi, dan Rosa tidak
+    // WA duluan ke nomor yang belum pernah chat. Lead tetap terverifikasi; konfirmasi yang ditahan tidak ditandai
+    // terkirim, jadi dicoba lagi di kiriman verifikasi berikutnya (mis. sesudah member chat duluan).
+    let optOuts = [];
+    let optOutsReadable = true;
+    if (candidates.length && typeof database.listBroadcastOptOuts === 'function' && database.enabled && database.connected) {
+      try {
+        optOuts = await database.listBroadcastOptOuts(companyId);
+      } catch (error) {
+        optOutsReadable = false;
+        app.log.warn({ reason: String(error?.message || '').replace(/\d{6,}/g, '***').slice(0, 160) }, 'Lead verify: opt-out list unavailable');
+      }
+    }
 
     for (const lead of candidates) {
       const claimed = lead.status === 'new' ? await database.claimWebsiteLeadVerification(lead.id, request.body.source, companyId) : null;
@@ -6001,6 +6023,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       if (typeof database.setPipelineStage === 'function') {
         await database.setPipelineStage(lead.chatId, 'closing', 'lead-verify', companyId)
           .catch((error) => app.log.warn({ err: error }, 'Lead verify: could not move pipeline stage'));
+      }
+      // Daftar berhenti tak terbaca: jangan kirim ke orang yang mungkin sudah minta berhenti.
+      if (!optOutsReadable || isOptedOut(optOuts, lead.chatId) || await proactiveSendBlocked(companyId, lead.chatId)) {
+        result.skipped += 1;
+        continue;
       }
       const now = Date.now();
       const recent = hourlyCount(leadConfirmTimes, ctx.scope, now);
@@ -6041,9 +6068,10 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
 
   // Teks bawaan sengaja umum: tanpa angka, tanpa tautan, rinciannya ada di halaman member.
   const MEMBER_EVENT_TEXT = {
+    // Robot registrasi mati sejak 3 Des 2026: member daftar sendiri di broker lalu hubungkan di wizard app.
     registered: {
-      id: 'pendaftaran kamu sudah kami terima. Langkah selanjutnya kami kabari lewat chat ini.',
-      en: 'we have received your registration. We will share the next steps in this chat.',
+      id: 'akun Bull Babe kamu sudah jadi. Langkah berikutnya: daftar akun broker pakai email yang sama, lalu hubungkan di app lewat wizard Hubungkan broker. Kalau bingung, balas chat ini aja.',
+      en: 'your Bull Babe account is ready. Next, open your broker account with the same email, then connect it in the app with the Connect broker wizard. Stuck? Just reply here.',
     },
     account_linked: {
       id: 'kabar baik: account trading kamu sudah terhubung. Rinciannya bisa kamu lihat di halaman member.',
@@ -6106,6 +6134,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       whatsapp: e.whatsapp.trim(),
       name: (str(e.name, 100) || '').trim(),
       language: e.language === 'en' ? 'en' : 'id',
+      // Nama broker (opsional): dipakai sambutan langkah password untuk link daftar /go/.
+      broker: (str(typeof e.broker === 'string' ? e.broker : '', 40) || '').trim(),
       text,
     };
   }
@@ -6184,6 +6214,24 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
 
   const memberWelcomeClaims = new Set(); // cadangan bila database tak punya tabel (mode demo): `${scope}|${chatId}|${step}`
 
+  /**
+   * Opsi sambutan langkah password: akun dibuat dari chat (password acak, masih perlu "Atur password") atau dari form
+   * (password sudah dibuat sendiri, jadi template T1: link /go/ broker lalu wizard Hubungkan broker). Gagal baca = form.
+   */
+  async function passwordWelcomeOptions(companyId, chatId, { brokerText = '', wp = null } = {}) {
+    let row = null;
+    if (database.pool && database.enabled && database.connected) {
+      row = await memberWaFunnelStore.createStore(database.pool).get(companyId, chatId).catch(() => null);
+    }
+    const key = wp?.broker || memberWaFunnel.brokerKey(brokerText) || row?.broker || null;
+    const bk = key ? memberWaFunnel.BROKERS[key] : null;
+    return {
+      chatCreated: row?.memberStatus === 'created',
+      broker: bk?.name || '',
+      url: wp?.broker_url || memberWaFunnel.goLink(key) || '',
+    };
+  }
+
   /** Pesan klaim sambutan satu langkah: { claimed, first }. Melempar bila database gagal. */
   async function claimWelcomeStep(ctx, companyId, chatId, step) {
     if (database.enabled && database.connected && typeof database.claimMemberWelcome === 'function') {
@@ -6221,7 +6269,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       return { status: 503, body: { error: 'Database unavailable' } };
     }
     if (!claim.claimed) return skipped('already_welcomed');
-    const text = memberFunnel.welcomeText({ step: event.step, name: event.name, language: event.language, intro: claim.first });
+    const extra = event.step === 'password' ? await passwordWelcomeOptions(companyId, chatId, { brokerText: event.broker, wp: event.wp }) : {};
+    const text = memberFunnel.welcomeText({ step: event.step, name: event.name, language: event.language, intro: claim.first, ...extra });
     const outcome = await deliverMemberEvent(ctx, { ...event, type: `welcome_${event.step}`, text }, chatId);
     if (outcome.status !== 200 || !outcome.body?.sent) {
       // Tidak terkirim: lepas klaim supaya pengiriman berikutnya (id event baru) masih bisa menyambut langkah ini.

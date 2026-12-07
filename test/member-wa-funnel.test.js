@@ -104,6 +104,12 @@ test('sesudah semua jawaban: member baru -> email (daftar_member); @lid -> no_ph
   assert.equal(nomor.key, 'nomor_akun');
   assert.equal(nomor.action, 'ajukan_connect');
   assert.match(nomor.guidance.join(' '), /pindah IB/);
+  // Sejak T1 2 langkah: connect lewat wizard app (+ video); nomor akun lewat chat hanya cadangan bila member minta dibantu.
+  assert.match(daftar.guidance.join(' '), /Jangan meminta nomor akun trading dikirim ke chat/);
+  assert.doesNotMatch(daftar.guidance.join(' '), /kirim nomor akun trading-nya ke sini/);
+  assert.match(nomor.guidance.join(' '), /wizard Hubungkan broker di https:\/\/app\.bullbabecapital\.com\/#connect/);
+  assert.match(nomor.guidance.join(' '), /youtu\.be\/EHt2E3863M4/);
+  assert.match(nomor.guidance.join(' '), /Hanya bila member sendiri minta dibantu lewat chat/);
   assert.equal(f.nextStep({ ...base, answers: full, memberKnown: true, memberStage: 'processing' }).key, 'processing');
   assert.equal(f.nextStep({ ...base, answers: full, memberKnown: true, connectSubmitted: true }).key, 'processing');
 });
@@ -336,4 +342,10 @@ test('sendEventDetail: tahap dari respons WP dibaca; sendEvent tetap boolean', a
   assert.equal(await f.sendEvent(cfg, { type: 'chat_started', phone: '628123', chatId: '628123@c.us' }, { fetchImpl }), true);
   const bad = await f.sendEventDetail(cfg, { type: 'chat_started', phone: '628123' }, { fetchImpl: async () => { throw new Error('x'); } });
   assert.deepEqual(bad, { ok: false, wp: null });
+});
+
+test('GUIDE: urutan sebelum connect berakhir di wizard Hubungkan broker, nomor akun tidak diminta lewat chat', () => {
+  assert.match(f.GUIDE, /wizard Hubungkan broker app\.bullbabecapital\.com\/#connect/);
+  assert.match(f.GUIDE, /Nomor akun trading TIDAK diminta lewat chat/);
+  assert.doesNotMatch(f.GUIDE, /→ email login broker \+ nomor akun \(ajukan_connect\)/);
 });

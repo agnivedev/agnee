@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- **Rosa Bull Babe: pesan WA disejajarkan dengan funnel sekarang (T1 2 langkah, robot registrasi mati sejak 3 Des 2026).**
+  Follow-up `no_broker_signup` #2 dan seluruh tahap `no_account_number` tidak lagi meminta nomor akun dikirim ke chat;
+  arahnya wizard Hubungkan broker `app.bullbabecapital.com/#connect` + video (`member-follow-up.js`, penanda baru `{app}`
+  `{video}`, maks satu link per pesan). Arahan AI `daftar_broker`/`nomor_akun` dan `GUIDE` di `member-wa-funnel.js` sama:
+  `ajukan_connect` hanya cadangan bila member minta dibantu lewat chat. Sambutan langkah `password` untuk pendaftar form
+  (password dibuat sendiri sejak bullbabe PR #113) = template T1 dengan link `/go/<broker>/`; "Atur password" hanya untuk
+  akun dari chat (`member_chat_funnel.member_status = created`). Event member menerima `broker` opsional untuk link itu.
+  `legacyWelcomeText` tidak lagi meminta nomor MT4/MT5 lewat chat. Teks bawaan event `registered` tanpa bahasa era robot.
+  **Lead-verify** (`/webhook/lead-verify`) kini memakai pagar yang sama dengan event member: nomor STOP dan nomor yang
+  belum pernah chat (`outbound_requires_inbound`) tidak dikirimi konfirmasi; lead tetap terverifikasi, konfirmasi yang
+  ditahan dicoba lagi di kiriman verifikasi berikutnya. Respons punya hitungan baru `skipped`.
 - **P4 Tasks dua arah AI–manusia (migrasi 119, SEMUA saklar mati bawaan per company).** Tabel `tasks` (task bebas, pemegang
   user/departemen/AI, chat opsional, tenggat, hasil, status eksekusi AI). AI → manusia: alat `buat_tugas` (departemen,
   tenggat dari SLA jam kerja, lonceng ke anggota, tak kembar, maks 3 terbuka per chat; saklar `ai_task_create`).

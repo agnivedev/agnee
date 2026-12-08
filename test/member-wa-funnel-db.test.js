@@ -58,13 +58,13 @@ test('tindak lanjut: kandidat dengan tahap member + sambutan; klaim maks 3 dan t
   assert.deepEqual(row.welcomes, ['first_trade']);
   assert.equal(fu.resolveStage(row), null, 'sudah trading: tidak ditagih deposit');
 
-  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_deposit', 0), true);
-  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_deposit', 0), false, 'tick serentak kedua kalah');
-  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_deposit', 1), true);
-  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_deposit', 2), true);
-  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_deposit', 3), false, 'maks 3');
+  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_trade', 0), true);
+  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_trade', 0), false, 'tick serentak kedua kalah');
+  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_trade', 1), true);
+  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_trade', 2), true);
+  assert.equal(await store.claimFollowUp(companyId, chatId, 'connected_no_trade', 3), false, 'maks 3');
   const [again] = await store.listFollowUpCandidates(companyId);
-  assert.equal(again.followUps.connected_no_deposit.count, 3);
+  assert.equal(again.followUps.connected_no_trade.count, 3);
 }));
 
 test('sambutan step baru di Postgres: urut tidak mundur, idle_14 berdiri sendiri dan sekali', { skip }, (t) => withCompany(t, async (db, companyId) => {

@@ -349,3 +349,11 @@ test('GUIDE: urutan sebelum connect berakhir di wizard Hubungkan broker, nomor a
   assert.match(f.GUIDE, /Nomor akun trading TIDAK diminta lewat chat/);
   assert.doesNotMatch(f.GUIDE, /→ email login broker \+ nomor akun \(ajukan_connect\)/);
 });
+
+test('tahap 4: WP tahap trading (trade pertama kebaca) -> tidak ditanya deposit/posisi lagi', () => {
+  const s = { lang: 'id', broker: 'exness', memberStage: 'connected', answers: {} };
+  assert.equal(f.nextStep(s).key, 'sudah_deposit');
+  assert.equal(f.nextStep({ ...s, wp: { stage: 'trading' } }).key, 'tunggu_trade');
+  assert.equal(f.nextStep({ ...s, answers: { wp: { stage: 'trading' } } }).key, 'tunggu_trade');
+  assert.deepEqual(f.wpStageInfo({ stage: 'trading', broker: 'Exness' }), { stage: 'trading', broker: 'exness' });
+});

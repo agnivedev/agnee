@@ -6385,8 +6385,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const silent = !step && (e.silent === true || e.type === 'stage');
     const stage = memberFunnel.stageForEvent(e.type, e.stage) || (step ? memberFunnel.STAGE_BY_STEP[step] : null);
     if (silent && !stage) return null;
-    // Tahap WP yang lebih rinci dari tabel member_funnel (broker_signup + broker + broker_url) untuk funnel WA.
-    const wp = e.stage === 'broker_signup' ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url }) : null;
+    // Tahap WP yang lebih rinci dari tabel member_funnel (broker_signup + broker + broker_url, trading) untuk funnel WA.
+    const wp = e.stage === 'broker_signup' || e.stage === 'trading' ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url }) : null;
     return {
       id: e.id,
       type: e.type,

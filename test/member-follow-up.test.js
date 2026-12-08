@@ -24,13 +24,15 @@ test('tahap macet per kondisi (plan 4.2)', () => {
   assert.equal(fu.resolveStage(row()), 'no_email');
   assert.equal(fu.resolveStage(row({ memberStatus: 'email_taken' })), null);
   assert.equal(fu.resolveStage(row({ chatId: '123456789@lid' })), null, '@lid tidak bisa dibuatkan akun dari chat');
-  assert.equal(fu.resolveStage(row({ chatId: '123456789@lid', memberStage: 'connected' })), 'connected_no_deposit');
+  assert.equal(fu.resolveStage(row({ chatId: '123456789@lid', memberStage: 'connected' })), 'connected_no_trade');
   assert.equal(fu.resolveStage(row({ memberStatus: 'created' })), 'no_broker_signup');
   assert.equal(fu.resolveStage(row({ memberStatus: 'created', answers: { punya_akun: 'sudah' } })), 'no_account_number');
   assert.equal(fu.resolveStage(row({ memberStatus: 'created', connectSubmitted: true })), null);
   assert.equal(fu.resolveStage(row({ memberStage: 'processing' })), null);
-  assert.equal(fu.resolveStage(row({ memberStage: 'connected' })), 'connected_no_deposit');
-  assert.equal(fu.resolveStage(row({ memberStage: 'connected', answers: { sudah_deposit: 'sudah' } })), 'deposit_no_trade');
+  assert.equal(fu.resolveStage(row({ memberStage: 'connected' })), 'connected_no_trade');
+  assert.equal(fu.resolveStage(row({ memberStage: 'connected', answers: { sudah_deposit: 'sudah' } })), 'connected_no_trade');
+  assert.equal(fu.resolveStage(row({ memberStage: 'connected', answers: { sudah_posisi: 'sudah' } })), null);
+  assert.equal(fu.resolveStage(row({ memberStage: 'connected', answers: { wp: { stage: 'trading' } } })), null, 'WP membaca trade pertama: berhenti');
   assert.equal(fu.resolveStage(row({ memberStage: 'connected', welcomes: ['first_trade'] })), null);
   assert.equal(fu.resolveStage(row({ memberStage: 'rebate' })), 'rebate_no_share');
   assert.equal(fu.resolveStage(row({ memberStage: 'connected', welcomes: ['first_rebate'] })), 'rebate_no_share');
@@ -132,7 +134,7 @@ test('runner: mati tanpa company, dan tidak jalan di luar jendela', async () => 
 });
 
 test('tiap sentuhan tindak lanjut: paling banyak satu link dan berakhir dengan satu aksi konkret', () => {
-  const ACTION = /(nama lengkap|full name|\/go\/|#connect|youtu\.be|SUDAH DEPOSIT|DEPOSIT DONE|SUDAH TRADING|TRADING DONE|menu Friends|Friends menu)/i;
+  const ACTION = /(nama lengkap|full name|\/go\/|#connect|youtu\.be|SUDAH DEPOSIT|DEPOSIT DONE|SUDAH TRADING|TRADING DONE|menu Friends|Friends menu|app\.bullbabecapital\.com)/i;
   // Link dihitung termasuk yang ditulis tanpa https (wizard app, video), seperti template T1.
   const LINK = /https?:\/\/|(?:^|\s)(?:app\.bullbabecapital\.com|youtu\.be)\//g;
   for (const [stage, texts] of Object.entries(fu.TEXT)) {
@@ -170,4 +172,33 @@ test('connect lewat wizard app, bukan nomor akun ke chat: no_broker_signup #2 da
   }
   assert.match(fu.messageFor(row({ lang: 'id' }), 'no_account_number', 2), /youtu\.be\/EHt2E3863M4/);
   assert.match(fu.messageFor(row({ lang: 'id' }), 'no_account_number', 3), /balas chat ini/);
+});
+
+test('tahap 4 dorong trading: hari ke-1, ke-3, ke-7 sesudah Connected, lalu berhenti', () => {
+  const connectedAt = at(WIB10, -24 * H);
+  const base = row({ memberStage: 'connected', memberStageAt: connectedAt, lastInboundAt: at(WIB10, -100 * H), broker: 'exness' });
+  // Hari ke-1 (+ jitter maks 45 menit).
+  assert.equal(fu.decide(base, at(connectedAt, 23 * H)).reason, 'not_due');
+  const d1 = fu.decide(base, at(connectedAt, 25 * H));
+  assert.equal(d1.send, true);
+  assert.equal(d1.stageKey, 'connected_no_trade');
+  // Sentuhan ke-2 dua hari sesudah sentuhan pertama (hari ke-3), ke-3 empat hari sesudahnya (hari ke-7).
+  const s1 = at(connectedAt, 24 * H);
+  const after1 = { ...base, followUps: { connected_no_trade: { count: 1, at: s1 } } };
+  assert.equal(fu.decide(after1, at(s1, 47 * H)).reason, 'not_due');
+  assert.equal(fu.decide(after1, at(s1, 49 * H)).send, true);
+  const s2 = at(connectedAt, 72 * H);
+  const after2 = { ...base, followUps: { connected_no_trade: { count: 2, at: s2 } } };
+  assert.equal(fu.decide(after2, at(s2, 95 * H)).reason, 'not_due');
+  assert.equal(fu.decide(after2, at(s2, 97 * H)).send, true);
+  assert.equal(fu.decide({ ...base, followUps: { connected_no_trade: { count: 3, at: at(connectedAt, 168 * H) } } }, at(connectedAt, 400 * H)).reason, 'exhausted');
+  // Ada trade: tidak ada pengingat lagi.
+  assert.equal(fu.decide({ ...after1, welcomes: ['first_trade'] }, at(s1, 49 * H)).reason, 'no_stage');
+  assert.equal(fu.decide({ ...after1, answers: { wp: { stage: 'trading' } } }, at(s1, 49 * H)).reason, 'no_stage');
+  // Isi: broker + app, tanpa nominal deposit atau janji.
+  const t = fu.messageFor(base, 'connected_no_trade', 1);
+  assert.match(t, /sudah coba trading di akun Exness\?/);
+  assert.match(t, /app\.bullbabecapital\.com/);
+  assert.doesNotMatch(t, /#connect|deposit|profit|untung|pasti/i);
+  assert.match(fu.messageFor({ ...base, lang: 'en' }, 'connected_no_trade', 1), /tried trading on your Exness account/);
 });

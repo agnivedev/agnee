@@ -6497,8 +6497,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const silent = !step && (e.silent === true || e.type === 'stage');
     const stage = memberFunnel.stageForEvent(e.type, e.stage) || (step ? memberFunnel.STAGE_BY_STEP[step] : null);
     if (silent && !stage) return null;
-    // Tahap WP yang lebih rinci dari tabel member_funnel (broker_signup + broker + broker_url) untuk funnel WA.
-    const wp = memberWaFunnel.ACCOUNT_PATH_STAGES.includes(e.stage) ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url, guide_image_url: e.guide_image_url, guide_image_urls: e.guide_image_urls, guide_link_url: e.guide_link_url, guide_open_image_urls: e.guide_open_image_urls }) : null;
+    // Tahap WP yang lebih rinci dari tabel member_funnel (broker_signup + broker + broker_url, trading) untuk funnel WA.
+    const wp = (memberWaFunnel.ACCOUNT_PATH_STAGES.includes(e.stage) || e.stage === 'trading') ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url, guide_image_url: e.guide_image_url, guide_image_urls: e.guide_image_urls, guide_link_url: e.guide_link_url, guide_open_image_urls: e.guide_open_image_urls }) : null;
     return {
       id: e.id,
       type: e.type,

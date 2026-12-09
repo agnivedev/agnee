@@ -31,8 +31,8 @@ tetap lewat rantai OpenRouter. Biaya dicatat `classai/<model>` (kredit dikonvers
 tetap bunyi (`onProviderFallback`). Env server: `CLASSAI_API_KEY` + `CLASSAI_FALLBACK_MODEL=claude-haiku-5.5` sudah
 diisi Hanny 9 Des lewat skrip tuntun (cadangan `.env` lama di `/root/agnee-env-backup/`). Uji langsung dari server
 9 Des: panggil alat -> hasil alat -> jawaban lewat Classai lulus. Alternatif `ANTHROPIC_API_KEY` bila Classai kosong.
-Merge PR #12 atas "ya, merge" Hanny 9 Des (cek run deploy sebelum menganggap live). Belum: model cadangan mengikuti
-pilihan tingkatan model company (pertanyaan Hanny 9 Des, lihat OUTSTANDING).
+PR #12 LIVE 9 Des (run 48265466428 success). PR #13: model cadangan mengikuti tingkatan model company (Low/Medium/
+High/Top, kolom `classai` di `src/model-tiers.js`) dan model supervisor eskalasi (`escalatedFrom`), di-merge 9 Des.
 
 ## Kanal Telegram (9 Des 2026, sesi "telegram-channel", di-push ke `main` atas "commit push" Hanny)
 Bot Telegram per company di dalam Agnee (pemicu: ebook TAHAN LAMA, Fera @binirasaaniani; Meta Ads -> Mayar -> Telegram

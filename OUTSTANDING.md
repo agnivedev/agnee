@@ -3,9 +3,10 @@ Diperbarui: 7 Des 2026 siang oleh sesi "Agnee · Utama (Supervisor outstanding)"
 
 ## Cadangan Classai saat saldo OpenRouter habis (9 Des 2026, PR agnivedev/agnee#12)
 Detail di HANDOVER bagian "Cadangan Classai". Key Classai sudah di `/opt/agnee/.env` (model `claude-haiku-5.5`).
-- [ ] Pastikan run deploy merge PR #12 `success`, lalu cek log app tidak ada galat saat start.
-- [ ] **Model cadangan mengikuti pilihan company** (pertanyaan Hanny 9 Des): tingkatan High (`claude-haiku-4.5`) dan
-  Top (`claude-sonnet-5`) tersedia dengan id sama di Classai; Low/Medium/custom pakai `CLASSAI_FALLBACK_MODEL`.
+- [x] PR #12 LIVE 9 Des (run 48265466428 success; key Classai terbaca di `agnee-app-1`, app/mcp healthy).
+- [x] **Model cadangan mengikuti tingkatan company + supervisor** (PR #13, di-merge 9 Des atas "Ya, merge #13"; cek run):
+  Low -> deepseek-v4-flash, Medium A/C -> qwen3.7-plus, Medium B/D -> gpt-6-luna, High/Top model sama; eskalasi
+  claude-haiku-5.5, naik ke `CLASSAI_ESCALATION_MODEL` (sonnet-5.5) bila sama dengan model yang baru menjawab.
 - [ ] Bukti dengan saldo OpenRouter benar-benar habis: log `pindah ke cadangan classai/...` dan pemakaian
   `classai/...` di /superhuman. Isi saldo Classai sebelum saldo OpenRouter habis.
 - [ ] Classai menyensor NIK/nomor kartu secara bawaan; nomor rekening dan HP tidak (header `x-classai-pii`).

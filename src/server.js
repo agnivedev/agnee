@@ -631,7 +631,11 @@ async function buildApp(overrides = {}) {
   const llmService = overrides.llmService || new LlmService({
     onChainFailure: ({ message }) => { costAlertMonitorRef?.reportCreditFailure(message)?.catch?.(() => {}); },
     // Balasan diselamatkan cadangan Claude, tapi saldo OpenRouter tetap habis: alert saldo tetap jalan.
-    onProviderFallback: ({ message }) => { costAlertMonitorRef?.reportCreditFailure(message)?.catch?.(() => {}); },
+    onProviderFallback: ({ message }) => {
+      costAlertMonitorRef?.reportCreditFailure(message)?.catch?.(() => {});
+      // Cadangan sedang dipakai: saldonya bisa habis cepat, jadi dibaca juga (paling sering tiap 5 menit).
+      costAlertMonitorRef?.checkFallbackBalance({ inUse: true })?.catch?.(() => {});
+    },
     apiKey: config.openrouterApiKey,
     model: config.openrouterModel,
     maxTokens: config.llmMaxTokens,
@@ -17813,6 +17817,17 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       return { totalCredits: json?.data?.total_credits, totalUsage: json?.data?.total_usage };
     } : null,
     lowBalanceUsd: Number(process.env.OPENROUTER_LOW_BALANCE_USD) > 0 ? Number(process.env.OPENROUTER_LOW_BALANCE_USD) : undefined,
+    // Saldo cadangan Classai (dipakai saat saldo OpenRouter habis): GET /v1/account -> balance.credits.
+    fetchFallbackBalance: llmService.anthropic?.provider === 'classai' && llmService.anthropic?.apiKey && !overrides.llmService ? async () => {
+      const res = await fetch(`${llmService.anthropic.baseURL}/v1/account`, {
+        headers: { Authorization: `Bearer ${llmService.anthropic.apiKey}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) throw new Error(`Classai account HTTP ${res.status}`);
+      const json = await res.json();
+      return { credits: json?.balance?.credits };
+    } : null,
+    lowFallbackCredits: Number(process.env.CLASSAI_LOW_BALANCE_CREDITS) > 0 ? Number(process.env.CLASSAI_LOW_BALANCE_CREDITS) : undefined,
   });
   costAlertMonitorRef = costAlertMonitor;
   app.decorate('costAlertMonitor', costAlertMonitor);

@@ -271,6 +271,46 @@ function buildBalanceMessage({ remaining, thresholdUsd, failure = null, rate = D
   };
 }
 
+// ── Saldo cadangan (Classai Router) ──────────────────────────────────────────
+// Cadangan saat saldo OpenRouter habis (src/anthropic-fallback.js). Saldonya
+// dipantau terpisah: cadangan yang ikut kosong berarti AI tetap diam.
+
+/** 1 miliar kredit Classai = Rp150.000. */
+const CLASSAI_IDR_PER_CREDIT = 150_000 / 1e9;
+/** Ambang bawaan 100 juta kredit (Rp15.000, ± 700–1.000 balasan AI). */
+const DEFAULT_LOW_FALLBACK_CREDITS = 100_000_000;
+/** Saat cadangan sedang dipakai, saldo dibaca paling sering sekali per 5 menit. */
+const FALLBACK_READ_MIN_MS = 5 * 60 * 1000;
+
+function formatCredits(credits) {
+  const n = Number(credits) || 0;
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2).replace('.', ',')} miliar kredit`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace('.', ',')} jt kredit`;
+  return `${Math.round(n).toLocaleString('id-ID')} kredit`;
+}
+
+function buildFallbackBalanceMessage({ credits, thresholdCredits, unreadable = null, inUse = false, topUpUrl = 'https://router.classai.id/dashboard/billing' }) {
+  const empty = credits != null && credits <= 0;
+  const head = unreadable
+    ? 'Saldo cadangan AI (Classai) tidak terbaca'
+    : empty ? 'Saldo cadangan AI (Classai) HABIS' : 'Saldo cadangan AI (Classai) menipis';
+  const amount = credits == null ? 'tidak terbaca' : `${formatCredits(credits)} (~${formatRupiah(Math.max(credits, 0) * CLASSAI_IDR_PER_CREDIT)})`;
+  const body = [
+    `Sisa saldo: ${amount}. Ambang peringatan: ${formatCredits(thresholdCredits)}.`,
+    ...(unreadable ? [`Galat terakhir: ${String(unreadable).slice(0, 200)}`] : []),
+    inUse
+      ? 'Cadangan SEDANG DIPAKAI karena saldo OpenRouter habis: bila saldo ini habis, AI semua company diam.'
+      : 'Cadangan dipakai saat saldo OpenRouter habis; bila keduanya kosong, AI semua company diam.',
+    '',
+    `Isi saldo: ${topUpUrl}`,
+  ];
+  return {
+    subject: `[Agnee] ${head}`,
+    text: [`${head}.`, ...body].join('\n'),
+    whatsapp: [`*Agnee: ${head.toLowerCase()}*`, ...body].join('\n'),
+  };
+}
+
 class CostAlertMonitor {
   /**
    * @param {object} options
@@ -280,7 +320,7 @@ class CostAlertMonitor {
    * @param options.thresholds { personal, company } dalam Rupiah
    * @param options.consoleUrl alamat konsol platform untuk tautan di email
    */
-  constructor({ database, channels = [], logger = console, rate, thresholds, consoleUrl, intervalMs = 60 * 60 * 1000, fetchBalance = null, lowBalanceUsd = DEFAULT_LOW_BALANCE_USD, now = () => Date.now() }) {
+  constructor({ database, channels = [], logger = console, rate, thresholds, consoleUrl, intervalMs = 60 * 60 * 1000, fetchBalance = null, lowBalanceUsd = DEFAULT_LOW_BALANCE_USD, fetchFallbackBalance = null, lowFallbackCredits = DEFAULT_LOW_FALLBACK_CREDITS, now = () => Date.now() }) {
     this.database = database;
     this.channels = channels;
     this.logger = logger;
@@ -296,6 +336,61 @@ class CostAlertMonitor {
     this.clock = now;
     this.balanceAlertedAt = null;
     this.balanceChecking = null;
+    this.fetchFallbackBalance = fetchFallbackBalance;
+    this.lowFallbackCredits = lowFallbackCredits;
+    this.fallbackAlertedAt = null;
+    this.fallbackChecking = null;
+    this.fallbackReadAt = null;
+    this.fallbackReadFailures = 0;
+  }
+
+  /**
+   * Baca saldo cadangan (Classai); kabari bila di bawah ambang. `inUse` = dipanggil
+   * karena cadangan baru saja menjawab (saldo OpenRouter habis): dibaca paling
+   * sering sekali per 5 menit. Tidak pernah melempar.
+   */
+  async checkFallbackBalance({ inUse = false } = {}) {
+    if (!this.fetchFallbackBalance) return { skipped: 'no_fetcher' };
+    if (this.fallbackChecking) return this.fallbackChecking;
+    if (inUse && this.fallbackReadAt != null && this.clock() - this.fallbackReadAt < FALLBACK_READ_MIN_MS) return { skipped: 'recent' };
+    this.fallbackChecking = (async () => {
+      try {
+        this.fallbackReadAt = this.clock();
+        let readError = null;
+        const raw = await this.fetchFallbackBalance().catch((error) => { readError = error; return null; });
+        const credits = Number.isFinite(Number(raw?.credits)) && raw?.credits != null ? Number(raw.credits) : null;
+        let unreadable = null;
+        if (credits == null) {
+          this.fallbackReadFailures += 1;
+          if (this.fallbackReadFailures === 1) this.logger.warn?.({ err: readError }, 'Saldo Classai tidak terbaca');
+          if (this.fallbackReadFailures >= BALANCE_READ_FAILURE_ALERT) {
+            unreadable = `Saldo Classai tidak terbaca ${this.fallbackReadFailures} kali berturut-turut${readError?.message ? ` (${String(readError.message).slice(0, 120)})` : ''}`;
+          }
+        } else {
+          this.fallbackReadFailures = 0;
+        }
+        const low = (credits != null && credits < this.lowFallbackCredits) || Boolean(unreadable);
+        if (!low) {
+          if (credits != null) this.fallbackAlertedAt = null;
+          return { low: false, credits };
+        }
+        if (this.fallbackAlertedAt != null && this.clock() - this.fallbackAlertedAt < BALANCE_REMINDER_MS) return { low: true, credits, sent: false, reason: 'cooldown' };
+        this.logger.warn?.({ credits, inUse }, 'Saldo Classai (cadangan AI) rendah/habis');
+        const active = this.channels.filter((channel) => channel.configured);
+        if (!active.length) return { low: true, credits, sent: false, reason: 'not_configured' };
+        const message = buildFallbackBalanceMessage({ credits, thresholdCredits: this.lowFallbackCredits, unreadable, inUse });
+        const outcomes = await Promise.allSettled(active.map((channel) => channel.send(message)));
+        const delivered = outcomes.filter((o) => o.status === 'fulfilled').length;
+        if (delivered) this.fallbackAlertedAt = this.clock();
+        return { low: true, credits, sent: delivered > 0 };
+      } catch (error) {
+        this.logger.warn?.({ err: error }, 'Pemeriksaan saldo Classai gagal');
+        return { error: true };
+      } finally {
+        this.fallbackChecking = null;
+      }
+    })();
+    return this.fallbackChecking;
   }
 
   /**
@@ -382,6 +477,7 @@ class CostAlertMonitor {
       // tenant. Dulu di luar try: satu lemparan di sini membiarkan `running`
       // true selamanya dan pemantau biaya mati diam-diam (audit 4 Des 2026).
       await this.checkBalance().catch((error) => this.logger.warn?.({ err: error }, 'Cek saldo OpenRouter gagal'));
+      await this.checkFallbackBalance().catch((error) => this.logger.warn?.({ err: error }, 'Cek saldo Classai gagal'));
       const rows = await this.database.listCostAlertCandidates();
       const { alerts, rearm } = evaluate(rows, { rate: this.rate, thresholds: this.thresholds, now });
 
@@ -432,6 +528,7 @@ class CostAlertMonitor {
 }
 
 module.exports = {
-  CostAlertMonitor, positiveNumber, isCreditError, remainingUsd, buildBalanceMessage, DEFAULT_LOW_BALANCE_USD, BALANCE_REMINDER_MS, createMailer, createWhatsappChannel, evaluate, buildAlertMessage, thresholdFor, toRupiah, formatRupiah,
+  CostAlertMonitor, positiveNumber, isCreditError, remainingUsd, buildBalanceMessage, DEFAULT_LOW_BALANCE_USD, BALANCE_REMINDER_MS,
+  buildFallbackBalanceMessage, DEFAULT_LOW_FALLBACK_CREDITS, FALLBACK_READ_MIN_MS, formatCredits, createMailer, createWhatsappChannel, evaluate, buildAlertMessage, thresholdFor, toRupiah, formatRupiah,
   REMINDER_DAYS, DEFAULT_USD_IDR_RATE, DEFAULT_THRESHOLDS_IDR,
 };

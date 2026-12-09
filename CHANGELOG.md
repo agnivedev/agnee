@@ -1,6 +1,9 @@
 ## [Unreleased]
 
 ### Added
+- **Alert saldo Classai (cadangan AI).** Pemantau biaya kini juga membaca saldo Classai (`GET /v1/account`) tiap jam
+  dan setiap kali cadangan dipakai (paling sering tiap 5 menit). Di bawah `CLASSAI_LOW_BALANCE_CREDITS` (bawaan 100 jt
+  kredit = Rp15.000) atau tak terbaca 3 kali beruntun, kirim alert lewat kanal alert biaya (WA/email), diulang tiap 6 jam.
 - **Cadangan Classai mengikuti tingkatan model company, belum deploy.** Saat saldo OpenRouter habis, model cadangan
   dipadankan dengan model utama pilihan company: Low -> `deepseek-v4-flash`, Medium A/C -> `qwen3.7-plus`, Medium B/D
   -> `gpt-6-luna`, High -> `claude-haiku-4.5` dan Top -> `claude-sonnet-5` (model yang sama). Eskalasi ("supervisor"

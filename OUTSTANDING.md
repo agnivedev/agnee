@@ -9,6 +9,7 @@ Detail di HANDOVER bagian "Cadangan Classai". Key Classai sudah di `/opt/agnee/.
   claude-haiku-5.5, naik ke `CLASSAI_ESCALATION_MODEL` (sonnet-5.5) bila sama dengan model yang baru menjawab.
 - [ ] Bukti dengan saldo OpenRouter benar-benar habis: log `pindah ke cadangan classai/...` dan pemakaian
   `classai/...` di /superhuman. Isi saldo Classai sebelum saldo OpenRouter habis.
+- [ ] **Alert saldo Classai** (PR pantau-saldo-classai, belum merge): pemantau biaya baca `GET /v1/account` tiap jam + saat cadangan dipakai; ambang `CLASSAI_LOW_BALANCE_CREDITS` (bawaan 100 jt kredit). Saldo 9 Des ±9 jt kredit (±Rp1.350), Hanny perlu isi.
 - [ ] Classai menyensor NIK/nomor kartu secara bawaan; nomor rekening dan HP tidak (header `x-classai-pii`).
 
 ## Kanal Telegram (9 Des 2026, worktree `feat/telegram-channel`, belum commit/deploy)

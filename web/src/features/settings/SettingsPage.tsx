@@ -18,6 +18,7 @@ import { AiSettingsSection } from './AiSettingsSection';
 import { AuditSection } from './AuditSection';
 import { ExportSection } from './ExportSection';
 import { MayarSection } from './MayarSection';
+import { TelegramSection } from './TelegramSection';
 import { DealposSection } from './DealposSection';
 import { LalamoveSection } from './LalamoveSection';
 import { LocationsSection } from './LocationsSection';
@@ -46,6 +47,7 @@ const SECTION_TAB: Record<string, TabId> = {
   paymentSection: 'paket',
   waNumbersSection: 'whatsapp',
   waCloudSection: 'whatsapp',
+  telegramSection: 'whatsapp',
   aiSection: 'ai',
   followUpSection: 'ai',
   replyDelaySection: 'ai',
@@ -284,6 +286,7 @@ function SettingsPageInner() {
               <WhatsappNumbersSection />
               <AgentModeSection />
               <CloudApiSection />
+              <TelegramSection />
             </>
           ) : null}
           {activeTab === 'ai' && isSupervisor ? (

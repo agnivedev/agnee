@@ -1,6 +1,20 @@
 # Outstanding · Agnee
 Diperbarui: 7 Des 2026 siang oleh sesi "Agnee · Utama (Supervisor outstanding)" (audit semua dokumen md; bagian Plan mode chatbot P1–P4 per 7 Des; bagian lain per 3 Des atau lebih lama). Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang). Audit produksi semua company: `docs/AUDIT-PRODUKSI-2026-12-03.md`.
 
+## Kanal Telegram (9 Des 2026, worktree `feat/telegram-channel`, belum commit/deploy)
+Kode + migrasi 126 + tes selesai di worktree; detail di `docs/TELEGRAM.md`.
+- [ ] **Dari Hanny:** token bot dari BotFather (jadikan bot admin di channel VIP dengan izin undang pengguna, dan di
+  channel posting dengan izin posting), id channel VIP (`-100…`), jalur LLM untuk company itu (OPENROUTER sudah ada;
+  pastikan saldo/kredit), daftarkan URL webhook Mayar (`GET /v1/telegram` -> `mayarWebhookUrl`) di dashboard Mayar,
+  isi antrean konten asli (tips + link Instagram/TikTok, ebook + link Mayar, affiliate + link Shopee/Tokopedia),
+  keputusan company mana (akun Fera) dan playbook persona.
+- [ ] **Uji dengan data asli:** `setWebhook`, izin admin bot, `createChatInviteLink`, satu pembelian uji Mayar (format
+  payload belum diverifikasi; parser longgar), balasan DM/grup dengan model asli.
+- [x] Layar web Telegram di Pengaturan > Kanal (tab "Nomor WhatsApp" diganti nama jadi "Kanal"), 9 Des.
+- [ ] Chat Telegram tampil di Inbox dan bisa dibalas dari Inbox. Sekarang staf membalas langsung dari Telegram.
+- [ ] Verifikasi ulang status pembayaran ke API Mayar (sekarang hanya kunci rahasia di URL webhook).
+- [ ] Commit + push hanya atas "commit push" Hanny (cek disk server dan run deploy dulu).
+
 ## Plan mode chatbot P1–P11 (7 Des 2026)
 Sudah live: audit stuck/lambat, fix slash, P1 departemen, P2 core fix (saklar mati). P4 LIVE 7 Des `b09f8de` (saklar mati).
 - [ ] **P4 Tasks dua arah** (`558f9d8`, migrasi 119, saklar `aiTaskCreate`/`aiTaskRun` mati): LIVE 7 Des `b09f8de` (run 47727456689). 4 keputusan diputuskan Hanny 7 Des: semua sesuai bawaan yang sudah live (task untuk AI hanya supervisor; 10 eksekusi AI/hari/company; AI hanya kirim ke chat yang sudah menulis duluan; tenggat task tanpa jam ikut SLA per prioritas). Kode tidak berubah; teks "menunggu Hanny" di `docs/P4-TASKS-2026-12-06.md` diperbarui di push berikutnya. Sisa: tombol "buat task untuk AI" di inbox, pesan WA ke grup departemen untuk task, jam kirim task AI, cek visual layar.

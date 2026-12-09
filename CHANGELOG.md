@@ -1,5 +1,26 @@
 ## [Unreleased]
 
+### Added
+- **Pengaturan > Kanal (dulu "Nomor WhatsApp").** Tab ini kini memuat WhatsApp dan bot Telegram berdampingan,
+  karena Telegram adalah kanal chat, bukan integrasi data. Kartu Telegram: sambung token BotFather (format dicek
+  sebelum dikirim), saklar bot/DM/grup, link VIP Mayar, posting terjadwal dengan bauran, dan antrean konten.
+  Tiap galat route `/v1/telegram*` kini membawa `code`; layar menerjemahkannya, jadi tampilan English tidak
+  memuat teks Indonesia dari server.
+  Channel terdeteksi otomatis: saat bot dijadikan admin, channel itu muncul di kartu VIP dan Posting untuk
+  diklik (tabel `telegram_chats` di migrasi 126), jadi supervisor tidak perlu mencari ID `-100...` sendiri.
+- **Kanal Telegram (bot per company), belum deploy.** Agnee kini bisa terhubung ke bot Telegram per company (tanpa
+  company bawaan, tanpa kode khusus company): DM dibalas AI lewat `generateAutoReply` yang sama dengan WhatsApp
+  (persona/playbook, penjaga, kuota dan biaya AI), grup hanya dibalas bila bot disebut atau dibalas, pembayaran
+  sukses dari webhook Mayar membuat pembeli bisa mengklaim email -> link undangan channel VIP sekali pakai
+  (`member_limit=1`, 24 jam; satu email hanya satu akun Telegram), posting terjadwal ke channel dari antrean dengan
+  bauran 60% tips / 25% ebook / 15% affiliate (tanpa pengulangan, affiliate selalu berlabel "link affiliate"), dan
+  eskalasi refund/gagal bayar/akses gagal lewat jalur serah-terima yang sudah ada. Migrasi
+  `126_telegram_channel.sql` (juga menambah provider `telegram` di `inbound_messages`); rute `/v1/telegram*` (hanya
+  supervisor) dan webhook publik `/webhook/telegram/:key`, `/webhook/telegram-mayar/:key`. Token bot terenkripsi.
+  Dokumen: `docs/TELEGRAM.md`. Tes: `test/telegram-posting.test.js`, `test/telegram-channel.test.js`,
+  `test/telegram-routes-db.test.js` (Postgres asli, jaringan Telegram ditiru). Belum diuji dengan token/Mayar/model
+  asli.
+
 ### Changed
 - Saran balasan "/" kini sejalur dengan balasan otomatis: balasan pendek customer ("oke", "ya") memakai instruksi yang sama (`shortReplyPrompt`, satu sumber untuk keduanya), dan jendela riwayat ke model 10 pesan (14 untuk KS/NERVA) dengan sisanya lewat ingatan DB, sama seperti AI biasa. Alat berefek samping tetap tidak diberikan.
 

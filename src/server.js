@@ -94,6 +94,7 @@ const buildStage = require('./build-stage.js');
 const memberFunnel = require('./member-funnel.js');
 const memberConnect = require('./member-connect.js');
 const memberConnectStore = require('./member-connect-store.js');
+const { registerTelegram } = require('./telegram-routes.js');
 const memberWaFunnel = require('./member-wa-funnel.js');
 const memberWaFunnelStore = require('./member-wa-funnel-store.js');
 const memberCreate = require('./member-create.js');
@@ -4311,6 +4312,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const ctx = await buildReplyContext({ companyId, text: customerText, chatId: message.from, allowDepartments: true, allowOrders: true, agentMode, sender: opsSender, mediaOutbox: true, funnelInbound: 'live' });
     seen.departmentNames = ctx.departmentNames || [];
     seen.ctx = ctx;
+    // Aturan khusus kanal (mis. Telegram: asisten AI, singkat, tanpa janji hasil). Generik, bukan per company.
+    if (meta?.channelRules) ctx.systemPrompt = `${ctx.systemPrompt}\n\n${meta.channelRules}`;
 
     // Fetch recent conversation history so the AI knows what was already said.
     //
@@ -18241,6 +18244,30 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     app.addHook('onClose', async () => clearInterval(timer));
   }
 
+  // ── Kanal Telegram (bot per company): DM/grup, klaim pembeli Mayar -> link VIP, posting channel ──
+  const telegram = registerTelegram(app, {
+    database, config, isSupervisor, generateAutoReply, safeEqual, publicErrorMessage, catatAudit,
+    // Eskalasi: chat dipegang manusia, staf diberi tahu lewat jalur serah-terima yang sama dengan WhatsApp.
+    escalate: async ({ companyId, chatId, name, username, text, reason }) => {
+      const members = await getTeamMembers(companyId).catch(() => []);
+      const supervisor = members.find((member) => PRIVILEGED_DB_ROLES.includes(member.role) && member.status === 'active');
+      // Chat manusia wajib punya penanggung jawab (CHECK di conversation_routing); tanpa supervisor aktif
+      // chatnya tidak dipindah, tapi staf tetap diberi tahu di bawah.
+      if (supervisor) {
+        await saveRouting({
+          chatId, mode: 'human', assigneeUserId: supervisor.id, actorUserId: null,
+          note: `Telegram${username ? ` @${username}` : ''}: ${reason}`, priority: 'high',
+          reason: handoffCard.classifyReason({ customerText: text, requestedHuman: true }),
+        }, companyId).catch((error) => app.log.warn({ err: error }, 'Chat Telegram gagal diserahkan ke manusia'));
+      }
+      const label = `${name || 'Pelanggan'} (Telegram${username ? ` @${username}` : ''})`;
+      const pseudo = { from: chatId, body: `[Telegram] ${text}`, notifyName: label };
+      await notifyHandoff(companyId, pseudo, '').catch((error) => app.log.warn({ err: error }, 'Pemberitahuan eskalasi Telegram gagal'));
+      createHandoffCard({ companyId, chatId, customerText: text, requestedHuman: true, attach: true })
+        .catch((error) => app.log.warn({ err: error }, 'Kartu serah-terima Telegram gagal dibuat'));
+    },
+  });
+
   app.decorate('startWhatsapp', async () => {
     if (!config.startupEnabled || config.demoMode) return;
 
@@ -18269,6 +18296,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     if (database.enabled && database.connected) startWaErrorRecovery();
     if (database.enabled && database.connected && canCall('listUnansweredCustomerChats')) startSilentChatWatch();
     if (database.enabled && database.connected) startNervaProactive();
+    if (database.enabled && database.connected && database.pool) telegram.startPostingLoop();
 
     // No default company to boot: resume exactly those companies whose last
     // known session was live. Everyone else starts on demand when a supervisor

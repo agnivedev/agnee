@@ -22,6 +22,15 @@ Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, 
 
 **Nomor WA Bull Babe:** Rose/Filipina `whatsapp-main` `ready` (dicek 6 Des 15.15 UTC). Rosa/XL `whatsapp-2` `disconnected` sejak 4 Des 12.10 WIB; Hanny menunda ("Nanti"), perlu buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f` (mungkin QR). Host LXC masih 1 vCPU / 2 GB, disk 89% (sisa ±2,3 GB; batas deploy 2 GB, `DEPLOY_MIN_FREE_MB`): deploy berikutnya makin dekat ke batas, cek `df -m /` dulu.
 
+## Kanal Telegram (9 Des 2026, sesi "telegram-channel", di-push ke `main` atas "commit push" Hanny)
+Bot Telegram per company di dalam Agnee (pemicu: ebook TAHAN LAMA, Fera @binirasaaniani; Meta Ads -> Mayar -> Telegram
+VIP), generik tanpa kode khusus company. Layar: Pengaturan > **Kanal** (tab "Nomor WhatsApp" diganti nama; Telegram
+bukan Integrasi). Isi: sambung token BotFather, saklar bot/DM/grup, link VIP Mayar, posting terjadwal 60/25/15,
+antrean konten, channel terdeteksi otomatis saat bot dijadikan admin. Migrasi 126 (`telegram_bots`, `telegram_buyers`,
+`telegram_content_queue`, `telegram_chats`). `npm test` 2227/2227. Belum diuji dengan token bot asli, webhook Mayar
+asli, maupun model asli; chat Telegram belum tampil di Inbox. Detail: `docs/TELEGRAM.md`. Cara Fera menyambung:
+akun supervisor -> BotFather token -> Kanal -> jadikan bot admin channel -> Muat ulang -> pilih channel -> isi antrean.
+
 ## Status lama (3 Des 2026 dan sebelumnya, tetap berlaku kecuali tertulis lain)
 - **Bull Babe nomor WA:** Rose = Filipina +63 955 822 4733 (`whatsapp-main` `676caf20`) `ready` sejak 22.23 WIB, dipulihkan dari sesi tersimpan (status DB di-set `ready` lalu auto-resume saat deploy `2a9df3f`; tanpa scan). Rosa = XL +62 877 8072 8233 (`whatsapp-2` `f46f6dd1`) `disconnected`: profil sesinya dipulihkan 3 Des 22.49 WIB dari backup `...-2-stale-2026-12-03T14-05-18-210Z` (satu-satunya backup dengan penanda login `last-wid-md`; salinan identik 533 file), profil gagal sebelumnya disimpan sebagai `...-2-replaced-2026-12-03T15-49-39`. **Belum dinyalakan**: Hanny buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f`; kalau sesi masih diterima WhatsApp, tersambung tanpa QR, kalau tidak, muncul QR. `ai_enabled` Bull Babe = true (cek lagi setelah XL ready). `member_chat_funnel` masih 0 baris.
 - **Akar insiden WA 3 Des:** (1) kode lama mengkarantina profil sesi (pindah ke `-stale-`) tiap nomor berstatus `error` dibuka lewat dialog QR, walau errornya hanya Chromium kehabisan CPU/RAM; sesi XL terbuang 6 kali dan Citilux sekali. Fix `1cdbe89` LIVE (`quarantineIfCorrupt`: galat sementara mempertahankan profil, maks 3 percobaan beruntun tanpa `ready`). (2) Host LXC 1 vCPU / 2 GiB dan 4 container `agnive-beta-worker*` crash-loop (>1.200 restart) memakan CPU; keempatnya dihentikan atas perintah Hanny lewat sesi audit (DB `insight-db` mereka mati). Sesudahnya RAM tersedia ±850 MB, load <0,5.

@@ -1,8 +1,18 @@
 # Progress dan Outstanding Agnee (ESBEJE / Agnes)
 
-Diperbarui 18 Nov 2026. Mencatat sesi utama dan semua sub sesi sejak 28 Okt.
+Diperbarui 18 Nov 2026 (bagian Cadangan Classai: 9 Des). Mencatat sesi utama dan semua sub sesi sejak 28 Okt.
 Detail teknis per perubahan ada di [`../CHANGELOG.md`](../CHANGELOG.md); catatan
 per fitur ada di memori proyek.
+
+## Cadangan Classai saat saldo OpenRouter habis (9 Des)
+
+Saldo OpenRouter habis 10-11 Nov dan 25 Nov mematikan AI semua company. Sejak PR #12,
+penolakan kredit (HTTP 402) dari OpenRouter memindahkan balasan AI, alat, dan baca gambar
+ke Classai Router (`router.classai.id`, saldo rupiah, model `claude-haiku-5.5`). Galat
+model lain tetap lewat rantai OpenRouter. Key sudah di server 9 Des; uji alat lewat
+Classai dari server lulus. Sisa: model cadangan mengikuti tingkatan model pilihan
+company, dan bukti saat saldo OpenRouter benar-benar habis. Detail: HANDOVER dan
+OUTSTANDING bagian "Cadangan Classai".
 
 ## Skor keyakinan balasan AI: tahap shadow (18 Nov)
 

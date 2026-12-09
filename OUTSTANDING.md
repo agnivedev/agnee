@@ -1,6 +1,15 @@
 # Outstanding · Agnee
 Diperbarui: 7 Des 2026 siang oleh sesi "Agnee · Utama (Supervisor outstanding)" (audit semua dokumen md; bagian Plan mode chatbot P1–P4 per 7 Des; bagian lain per 3 Des atau lebih lama). Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang). Audit produksi semua company: `docs/AUDIT-PRODUKSI-2026-12-03.md`.
 
+## Cadangan Classai saat saldo OpenRouter habis (9 Des 2026, PR agnivedev/agnee#12)
+Detail di HANDOVER bagian "Cadangan Classai". Key Classai sudah di `/opt/agnee/.env` (model `claude-haiku-5.5`).
+- [ ] Pastikan run deploy merge PR #12 `success`, lalu cek log app tidak ada galat saat start.
+- [ ] **Model cadangan mengikuti pilihan company** (pertanyaan Hanny 9 Des): tingkatan High (`claude-haiku-4.5`) dan
+  Top (`claude-sonnet-5`) tersedia dengan id sama di Classai; Low/Medium/custom pakai `CLASSAI_FALLBACK_MODEL`.
+- [ ] Bukti dengan saldo OpenRouter benar-benar habis: log `pindah ke cadangan classai/...` dan pemakaian
+  `classai/...` di /superhuman. Isi saldo Classai sebelum saldo OpenRouter habis.
+- [ ] Classai menyensor NIK/nomor kartu secara bawaan; nomor rekening dan HP tidak (header `x-classai-pii`).
+
 ## Kanal Telegram (9 Des 2026, worktree `feat/telegram-channel`, belum commit/deploy)
 Kode + migrasi 126 + tes selesai di worktree; detail di `docs/TELEGRAM.md`.
 - [ ] **Dari Hanny:** token bot dari BotFather (jadikan bot admin di channel VIP dengan izin undang pengguna, dan di
@@ -39,7 +48,7 @@ Rose = nomor Filipina (EN, +63 955 822 4733 `whatsapp-main`), Rosa = nomor XL (I
 - [ ] Chat `@lid` tanpa pemetaan nomor belum bisa mengirim `chat_started` (tanpa nomor); dicoba lagi di pesan berikutnya setelah `lid_phone_map` terisi.
 - [ ] **XL (Rosa) `disconnected`, profil sesi sudah dipulihkan dari backup 14.05 UTC (3 Des 22.49 WIB).** Hanny buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f`; sukses = `WhatsApp ready` untuk `f46f6dd1` di log, gagal = QR (pindai dari HP XL). Sesudahnya cek `ai_enabled` dan kolom `phone_number` slot Filipina. Rose (Filipina) `ready` sejak 22.23 WIB.
 - [ ] Batas CPU app di `compose.yml` sementara 1.0 (`5e4a6cb`; produksi `e9bff65`, run 47119514084 success). Bila host LXC kembali ≥ 2 vCPU (idealnya ≥ 4 GB RAM), naikkan lagi ke 1.75. Setiap deploy me-restart semua WA dan build di 1 CPU >15 menit: gabungkan dokumen ke push kode, dan cek `nproc`, `df -h /` (89%, 2,3 GB per 7 Des), RAM sebelum push.
-- [ ] **Saldo OpenRouter ±$1,29 (3 Des 21.10)**: Hanny top up; biaya model baru ±2–3 kali model lama. Cek dengan `/api/v1/credits` dari container app (memory `insiden-saldo-openrouter.md`).
+- [ ] **Saldo OpenRouter ±$0,98 (9 Des 15.35)**, cadangan Classai disiapkan (PR #12); tetap top up; biaya model baru ±2–3 kali model lama. Cek dengan `/api/v1/credits` dari container app (memory `insiden-saldo-openrouter.md`).
 - [ ] **Uji satu chat Rosa dengan model baru** (`/v1/coach/simulate` atau chat asli): gpt-5.4-mini + haiku-4.5 belum terbukti membalas dengan kepatuhan playbook; Chrome sesi tidak login ke Agnee, minta Hanny login atau pakai sesi MCP.
 - [ ] Rantai model company lain: agnive, beweix-digital, dsn, esbeje-media, fera, super-human-1..3 tidak punya rantai sendiri dan memakai default (`OPENROUTER_MODEL` = gpt-5.4-mini sejak 3 Des); bila ada yang butuh model lain, atur lewat Pengaturan.
 - [ ] Fitur slash (`f9e46f2`): belum diuji dengan model/WA asli; tiap saran memanggil AI (biaya + saldo).

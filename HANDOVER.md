@@ -22,6 +22,18 @@ Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, 
 
 **Nomor WA Bull Babe:** Rose/Filipina `whatsapp-main` `ready` (dicek 6 Des 15.15 UTC). Rosa/XL `whatsapp-2` `disconnected` sejak 4 Des 12.10 WIB; Hanny menunda ("Nanti"), perlu buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f` (mungkin QR). Host LXC masih 1 vCPU / 2 GB, disk 89% (sisa ±2,3 GB; batas deploy 2 GB, `DEPLOY_MIN_FREE_MB`): deploy berikutnya makin dekat ke batas, cek `df -m /` dulu.
 
+## Cadangan Classai saat saldo OpenRouter habis (9 Des 2026, sesi "fallback-claude-credits", PR agnivedev/agnee#12)
+"classai" di permintaan Hanny 7 Des ("pakai classai api balance sebagai fallback") = **Classai Router**
+(router.classai.id, saldo rupiah), bukan Anthropic Console. Bila OpenRouter menolak karena kredit (HTTP 402),
+`generateReply` (dengan/tanpa alat) dan `describeImage` pindah ke Classai lewat format Anthropic Messages
+(`src/anthropic-fallback.js`, `@anthropic-ai/sdk` 1.14.0, base URL `https://router.classai.id`). Galat model biasa
+tetap lewat rantai OpenRouter. Biaya dicatat `classai/<model>` (kredit dikonversi ke USD), alert saldo OpenRouter
+tetap bunyi (`onProviderFallback`). Env server: `CLASSAI_API_KEY` + `CLASSAI_FALLBACK_MODEL=claude-haiku-5.5` sudah
+diisi Hanny 9 Des lewat skrip tuntun (cadangan `.env` lama di `/root/agnee-env-backup/`). Uji langsung dari server
+9 Des: panggil alat -> hasil alat -> jawaban lewat Classai lulus. Alternatif `ANTHROPIC_API_KEY` bila Classai kosong.
+Merge PR #12 atas "ya, merge" Hanny 9 Des (cek run deploy sebelum menganggap live). Belum: model cadangan mengikuti
+pilihan tingkatan model company (pertanyaan Hanny 9 Des, lihat OUTSTANDING).
+
 ## Kanal Telegram (9 Des 2026, sesi "telegram-channel", di-push ke `main` atas "commit push" Hanny)
 Bot Telegram per company di dalam Agnee (pemicu: ebook TAHAN LAMA, Fera @binirasaaniani; Meta Ads -> Mayar -> Telegram
 VIP), generik tanpa kode khusus company. Layar: Pengaturan > **Kanal** (tab "Nomor WhatsApp" diganti nama; Telegram

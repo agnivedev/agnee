@@ -18,10 +18,11 @@
  */
 
 const PROVIDERS = {
-  classai: { baseURL: 'https://router.classai.id', model: 'claude-opus-5.5' },
-  anthropic: { baseURL: undefined, model: 'claude-opus-5-5' },
+  classai: { baseURL: 'https://router.classai.id', model: 'claude-opus-5.5', escalationModel: 'claude-sonnet-5.5' },
+  anthropic: { baseURL: undefined, model: 'claude-opus-5-5', escalationModel: 'claude-sonnet-5-5' },
 };
 const DEFAULT_MODEL = PROVIDERS.classai.model;
+const { tierOfId } = require('./model-tiers');
 
 /** Kurs untuk mengubah kredit Classai ke USD (sama dengan alert biaya). */
 const USD_IDR = 16_500;
@@ -37,6 +38,10 @@ const PRICES = {
     'claude-opus-5.5': [classaiUsd(52.8e6), classaiUsd(264e6), 0.5],
     'claude-sonnet-5.5': [classaiUsd(26.4e6), classaiUsd(132e6), 0.5],
     'claude-haiku-5.5': [classaiUsd(10.8e6), classaiUsd(33e6), 0.5],
+    'claude-haiku-4.5': [classaiUsd(6.6e6), classaiUsd(33e6), 0.5],
+    'deepseek-v4-flash': [classaiUsd(7.7e6), classaiUsd(30.9e6), 0.5],
+    'qwen3.7-plus': [classaiUsd(5.4e6), classaiUsd(24.7e6), 0.5],
+    'gpt-6-luna': [classaiUsd(12.4e6), classaiUsd(61.9e6), 0.5],
     'claude-sonnet-5': [classaiUsd(26.4e6), classaiUsd(132e6), 0.5],
     'claude-opus-5': [classaiUsd(66e6), classaiUsd(330e6), 0.5],
   },
@@ -47,6 +52,7 @@ const PRICES = {
     'claude-sonnet-5-5': [2, 10, 0.1],
     'claude-sonnet-5': [2, 10, 0.1],
     'claude-haiku-5-5': [0.1, 0.5, 0.1],
+    'claude-haiku-4-5': [1, 5, 0.1],
   },
 };
 
@@ -136,10 +142,12 @@ class AnthropicFallback {
       this.apiKey = classaiKey;
       this.baseURL = config.classaiBaseUrl || env.CLASSAI_BASE_URL || PROVIDERS.classai.baseURL;
       this.model = config.fallbackModel || env.CLASSAI_FALLBACK_MODEL || PROVIDERS.classai.model;
+      this.escalationModel = config.escalationModel || env.CLASSAI_ESCALATION_MODEL || PROVIDERS.classai.escalationModel;
     } else {
       this.apiKey = anthropicKey;
       this.baseURL = PROVIDERS.anthropic.baseURL;
       this.model = config.fallbackModel || env.ANTHROPIC_FALLBACK_MODEL || PROVIDERS.anthropic.model;
+      this.escalationModel = config.escalationModel || env.ANTHROPIC_ESCALATION_MODEL || PROVIDERS.anthropic.escalationModel;
     }
     this._client = config.anthropicClient || null;
     this.enabled = Boolean(this._client || this.apiKey);
@@ -147,7 +155,37 @@ class AnthropicFallback {
 
   /** Model id yang dicatat di pemakaian AI (gaya OpenRouter, supaya sejajar di /superhuman). */
   get label() {
-    return `${this.provider}/${this.model}`;
+    return this.labelFor(this.model);
+  }
+
+  labelFor(model) {
+    return `${this.provider}/${model}`;
+  }
+
+  /**
+   * Model cadangan untuk rantai model pilihan company (id OpenRouter), dari
+   * model UTAMA rantai itu: tingkatan Low/Medium/High/Top dipadankan lewat
+   * kolom `classai` di model-tiers.js (High/Top model yang sama persis), id
+   * Claude lain (mis. rantai eskalasi) dipakai bila penyedia punya model yang
+   * sama, selain itu model cadangan bawaan.
+   */
+  modelFor(chain = [], { escalatedFrom = '' } = {}) {
+    const model = this._mappedModel(chain);
+    // Eskalasi ("supervisor" saat balasan pertama bermasalah) harus memakai model
+    // lain: kalau rantai eskalasi jatuh ke model yang baru saja menjawab, naik
+    // ke model eskalasi cadangan (bawaan Sonnet 5.5).
+    if (escalatedFrom && String(escalatedFrom).endsWith(`/${model}`)) return this.escalationModel;
+    return model;
+  }
+
+  _mappedModel(chain) {
+    const primary = String((Array.isArray(chain) ? chain.find(Boolean) : '') || '');
+    const tier = tierOfId(primary);
+    if (this.provider === 'classai' && tier?.classai && PRICES.classai[tier.classai]) return tier.classai;
+    const match = /^anthropic\/(claude-[a-z0-9.-]+)$/i.exec(primary);
+    if (!match) return this.model;
+    const id = this.provider === 'anthropic' ? match[1].toLowerCase().replace(/\./g, '-') : match[1].toLowerCase();
+    return PRICES[this.provider]?.[id] ? id : this.model;
   }
 
   client() {
@@ -168,9 +206,9 @@ class AnthropicFallback {
     return client.messages.create(params);
   }
 
-  _baseParams({ system, maxTokens }) {
+  _baseParams({ system, maxTokens, model = this.model }) {
     return {
-      model: this.model,
+      model,
       max_tokens: Math.max(Number(maxTokens) || 0, MIN_MAX_TOKENS),
       // Hanya untuk API Anthropic langsung. Router pihak ketiga hanya menjanjikan
       // field dasar Messages; Classai memasang cache_control sendiri untuk Claude.
@@ -185,15 +223,16 @@ class AnthropicFallback {
   }
 
   /** Balasan tanpa alat. Mengembalikan { text, model, usage } seperti LlmService._callModel. */
-  async reply({ openAiMessages, maxTokens, onUsage }) {
+  async reply({ openAiMessages, maxTokens, onUsage, model = this.model }) {
+    const label = this.labelFor(model);
     const { system, messages } = toAnthropicMessages(openAiMessages);
-    const response = await this._create({ ...this._baseParams({ system, maxTokens }), messages });
-    const usage = toOpenRouterUsage(this.model, response.usage, this.provider);
-    onUsage?.(usage);
-    assertUsable(response, this.label);
+    const response = await this._create({ ...this._baseParams({ system, maxTokens, model }), messages });
+    const usage = toOpenRouterUsage(model, response.usage, this.provider);
+    onUsage?.(usage, label);
+    assertUsable(response, label);
     const text = textOf(response.content);
-    if (!text) throw new Error(`No reply content from ${this.label}`);
-    return { text, model: this.label, usage };
+    if (!text) throw new Error(`No reply content from ${label}`);
+    return { text, model: label, usage };
   }
 
   /**
@@ -224,7 +263,8 @@ class AnthropicFallback {
    * perintah), paling banyak `rounds` kali; putaran terakhir tanpa alat.
    * `runCall(name, args)` menjalankan satu alat dan mengembalikan teks hasilnya.
    */
-  async replyWithTools({ openAiMessages, tools, rounds, perRound, maxTokens, onUsage, runCall }) {
+  async replyWithTools({ openAiMessages, tools, rounds, perRound, maxTokens, onUsage, runCall, model = this.model }) {
+    const label = this.labelFor(model);
     const { system, messages } = toAnthropicMessages(openAiMessages);
     const specs = tools.map((t) => ({
       name: t.name,
@@ -236,21 +276,21 @@ class AnthropicFallback {
 
     for (let round = 0; round <= rounds; round += 1) {
       const response = await this._create({
-        ...this._baseParams({ system, maxTokens }),
+        ...this._baseParams({ system, maxTokens, model }),
         messages,
         tools: specs,
         tool_choice: { type: round < rounds ? 'auto' : 'none' },
       });
-      const usage = toOpenRouterUsage(this.model, response.usage, this.provider);
-      onUsage?.(usage);
+      const usage = toOpenRouterUsage(model, response.usage, this.provider);
+      onUsage?.(usage, label);
       for (const k of Object.keys(total)) total[k] += usage[k];
-      assertUsable(response, this.label);
+      assertUsable(response, label);
 
       const calls = response.content.filter((block) => block.type === 'tool_use');
       if (!calls.length) {
         const text = textOf(response.content);
-        if (!text) throw new Error(`No reply content from ${this.label}`);
-        return { text, model: this.label, usage: total, toolCalls };
+        if (!text) throw new Error(`No reply content from ${label}`);
+        return { text, model: label, usage: total, toolCalls };
       }
 
       // Isi asisten dikirim balik utuh (termasuk blok berpikir), sesuai aturan API.
@@ -266,7 +306,7 @@ class AnthropicFallback {
       // Semua hasil alat dalam SATU pesan user.
       messages.push({ role: 'user', content: results });
     }
-    throw new Error(`Tool loop did not finish (${this.label})`);
+    throw new Error(`Tool loop did not finish (${label})`);
   }
 }
 

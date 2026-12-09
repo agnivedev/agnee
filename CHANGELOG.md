@@ -1,6 +1,11 @@
 ## [Unreleased]
 
 ### Added
+- **Cadangan Classai mengikuti tingkatan model company, belum deploy.** Saat saldo OpenRouter habis, model cadangan
+  dipadankan dengan model utama pilihan company: Low -> `deepseek-v4-flash`, Medium A/C -> `qwen3.7-plus`, Medium B/D
+  -> `gpt-6-luna`, High -> `claude-haiku-4.5` dan Top -> `claude-sonnet-5` (model yang sama). Eskalasi ("supervisor"
+  saat balasan pertama bermasalah) memakai rantai eskalasi (`claude-haiku-5.5`); bila itu model yang baru menjawab,
+  naik ke `CLASSAI_ESCALATION_MODEL` (bawaan `claude-sonnet-5.5`). Semua model lolos uji panggil alat lewat Classai.
 - **Cadangan Classai saat saldo OpenRouter habis, belum deploy.** Bila OpenRouter menolak karena kredit (HTTP 402 /
   "requires more credits"), balasan otomatis, Coach, ringkasan, alat (tool calling) dan baca gambar (bukti transfer,
   `media_read`) pindah ke Classai Router (`router.classai.id`, saldo rupiah, format Anthropic Messages, model bawaan

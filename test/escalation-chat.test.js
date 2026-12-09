@@ -47,7 +47,7 @@ async function setup(t, replies, { toolCalls = [], config = {} } = {}) {
     async generateReply(message, options) {
       if (options.purpose !== 'simulate') return { text: 'ok', model: 'x', usage: {} };
       const model = (options.modelChain || [])[0] || 'murah/model';
-      calls.push({ model, maxTokens: options.maxTokens });
+      calls.push({ model, maxTokens: options.maxTokens, escalatedFrom: options.escalatedFrom });
       const text = replies[model];
       if (text === undefined) return null;
       return { text, model, usage: { cost: model === 'kuat/model' ? 0.01 : 0.001 }, toolCalls: model === 'murah/model' ? toolCalls : [] };
@@ -76,6 +76,9 @@ test('jawaban bermasalah dari model murah dieskalasi ke model kuat dan hasil kua
   assert.ok(body.escalation.why.length > 0);
   assert.deepEqual(calls.map((c) => c.model), ['murah/model', 'kuat/model']);
   assert.equal(calls[1].maxTokens, 2000, 'model kuat diberi jatah token lebih besar');
+  // Cadangan saldo habis memakai ini untuk tidak mengulang model yang sama.
+  assert.equal(calls[0].escalatedFrom, undefined);
+  assert.equal(calls[1].escalatedFrom, 'murah/model');
 });
 
 test('jawaban bersih: model kuat tidak dipanggil, tak ada biaya tambahan', async (t) => {

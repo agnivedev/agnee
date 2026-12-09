@@ -347,14 +347,16 @@ class LlmService {
    * yang sama. Bila jalur beralat gagal, sekali lagi tanpa alat (dengan catatan
    * sistem yang sama seperti jalur OpenRouter), kecuali pemanggil mewajibkan alat.
    */
-  async _replyViaAnthropic(userMessage, context, withTools) {
+  async _replyViaAnthropic(userMessage, context, withTools, chain = []) {
+    // Model cadangan mengikuti model utama pilihan company bila penyedia cadangan punya yang sama.
+    const model = this.anthropic.modelFor(chain, { escalatedFrom: context.escalatedFrom });
     const systemPrompt = context.systemPrompt || this.getDefaultSystemPrompt();
     const build = (prompt) => [
       { role: 'system', content: prompt },
       ...this.buildMessages(userMessage, context),
       { role: 'user', content: userMessage },
     ];
-    const onUsage = (usage) => this._recordUsage(this.anthropic.label, usage, context);
+    const onUsage = (usage, label) => this._recordUsage(label, usage, context);
     const maxTokens = this.maxTokensFor(context);
     if (withTools) {
       const byName = new Map(context.tools.map((t) => [t.name, t]));
@@ -367,16 +369,17 @@ class LlmService {
           maxTokens,
           onUsage,
           runCall: (name, args) => this._runTool(byName, name, args),
+          model,
         });
       } catch (err) {
         console.warn(`Cadangan Claude beralat gagal: ${err.message}`);
         if (context.requireTools) throw err;
       }
-      const reply = await this.anthropic.reply({ openAiMessages: build(`${systemPrompt}\n\n${FALLBACK_NOTE}`), maxTokens, onUsage });
+      const reply = await this.anthropic.reply({ openAiMessages: build(`${systemPrompt}\n\n${FALLBACK_NOTE}`), maxTokens, onUsage, model });
       if (leaksToolCall(reply.text, context.tools)) throw new Error(`Fallback reply from ${reply.model} contained a raw tool call`);
       return reply;
     }
-    return this.anthropic.reply({ openAiMessages: build(systemPrompt), maxTokens, onUsage });
+    return this.anthropic.reply({ openAiMessages: build(systemPrompt), maxTokens, onUsage, model });
   }
 
   async generateReply(userMessage, context = {}) {
@@ -433,7 +436,7 @@ class LlmService {
 
     if (creditError) {
       try {
-        const result = await this._replyViaAnthropic(userMessage, context, withTools);
+        const result = await this._replyViaAnthropic(userMessage, context, withTools, chain);
         this._notifyProviderFallback(creditError);
         return result;
       } catch (err) {

@@ -53,7 +53,8 @@ function service({ client, model = 'claude-opus-5.5', provider = 'classai', ...r
   const failures = [];
   const llm = new LlmService({
     apiKey: 'or-key',
-    modelChain: ['openai/gpt-5.4-mini', 'anthropic/claude-haiku-4.5'],
+    // Id di luar tingkatan: cadangan memakai model bawaannya (tingkatan dites terpisah).
+    modelChain: ['vendor/model-a', 'vendor/model-b'],
     anthropicFallback: client ? new AnthropicFallback({ anthropicClient: client, fallbackProvider: provider, fallbackModel: model, env: {} }) : new AnthropicFallback({ env: {} }),
     onUsage: (u) => usage.push(u),
     onProviderFallback: (f) => fallbacks.push(f),
@@ -295,4 +296,66 @@ test('konversi pesan: kosong dibuang, system digabung', () => {
   assert.ok(Math.abs(costUsd('claude-haiku-5-5', { input_tokens: 1e6, output_tokens: 1e6 }, 'anthropic') - 0.6) < 1e-9);
   // Model di luar tabel dihitung dengan harga model bawaan, bukan nol.
   assert.ok(costUsd('model-baru', { input_tokens: 1e6 }, 'classai') > 0);
+});
+
+test('model cadangan mengikuti tingkatan model utama pilihan company (Low/Medium/High/Top)', async (t) => {
+  quiet(t);
+  const cases = [
+    [['anthropic/claude-sonnet-5', 'openai/gpt-5.4-mini'], 'claude-sonnet-5'], // Top: model sama
+    [['anthropic/claude-haiku-4.5'], 'claude-haiku-4.5'], // High: model sama
+    [['openai/gpt-5.4-mini', 'anthropic/claude-sonnet-5'], 'gpt-6-luna'], // Medium D (bawaan platform)
+    [['openai/gpt-4o-mini'], 'gpt-6-luna'], // Medium B
+    [['qwen/qwen-2.5-72b-instruct'], 'qwen3.7-plus'], // Medium C
+    [['meta-llama/llama-3.3-70b-instruct'], 'qwen3.7-plus'], // Medium A
+    [['meta-llama/llama-3.1-8b-instruct'], 'deepseek-v4-flash'], // Low B
+    [['mistralai/mistral-nemo'], 'deepseek-v4-flash'], // Low A
+    [['google/gemini-2.5-flash-lite'], 'deepseek-v4-flash'], // Low C
+    [['anthropic/claude-haiku-5.5'], 'claude-haiku-5.5'], // id Claude di luar tingkatan (rantai eskalasi)
+    [['anthropic/claude-model-tak-dikenal'], 'claude-haiku-5.5'], // tak dikenal: model cadangan bawaan
+    [['vendor/model-a'], 'claude-haiku-5.5'],
+  ];
+  for (const [modelChain, expected] of cases) {
+    fakeOpenRouter(t, [NO_CREDIT]);
+    const { calls, client } = fakeAnthropic([claudeText('ok')]);
+    const { llm, usage } = service({ client, model: 'claude-haiku-5.5' });
+    const reply = await llm.generateReply('halo', { systemPrompt: 'P', companyId: 'c1', modelChain });
+    assert.equal(calls[0].model, expected, JSON.stringify(modelChain));
+    assert.equal(reply.model, `classai/${expected}`);
+    assert.equal(usage[0].model, `classai/${expected}`, 'pemakaian dicatat dengan model yang benar-benar dipakai');
+  }
+});
+
+test('model pilihan company lewat jalur alat, dan id Anthropic langsung memakai tanda hubung', async (t) => {
+  quiet(t);
+  fakeOpenRouter(t, [NO_CREDIT]);
+  const loop = { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'x', name: 'cek', input: {} }], usage: { input_tokens: 1, output_tokens: 1 } };
+  const { calls, client } = fakeAnthropic([loop, claudeText('selesai')]);
+  const { llm } = service({ client, model: 'claude-haiku-5.5' });
+  const tools = [{ name: 'cek', description: 'c', parameters: { type: 'object' }, run: async () => ({ ok: true }) }];
+  await llm.generateReply('x', { systemPrompt: 'P', tools, modelChain: ['anthropic/claude-sonnet-5'] });
+  assert.deepEqual(calls.map((c) => c.model), ['claude-sonnet-5', 'claude-sonnet-5']);
+
+  const direct = new AnthropicFallback({ env: { ANTHROPIC_API_KEY: 'k' } });
+  assert.equal(direct.modelFor(['anthropic/claude-haiku-4.5']), 'claude-haiku-4-5');
+  assert.equal(direct.modelFor(['openai/gpt-5.4-mini']), 'claude-opus-5-5', 'Anthropic langsung hanya punya Claude');
+});
+
+test('eskalasi (supervisor) saat saldo habis: model rantai eskalasi dipakai, naik ke model eskalasi bila sama dengan yang baru menjawab', async (t) => {
+  quiet(t);
+  const run = async (context) => {
+    fakeOpenRouter(t, [NO_CREDIT]);
+    const { calls, client } = fakeAnthropic([claudeText('ok')]);
+    const { llm } = service({ client, model: 'claude-haiku-5.5' });
+    const reply = await llm.generateReply('halo', { systemPrompt: 'P', ...context });
+    return { model: calls[0].model, label: reply.model };
+  };
+  const chain = ['anthropic/claude-haiku-5.5', 'openai/gpt-5.4-mini'];
+  // Balasan pertama lewat cadangan haiku-5.5, rantai eskalasi juga haiku-5.5: naik ke Sonnet 5.5.
+  assert.deepEqual(await run({ modelChain: chain, escalatedFrom: 'classai/claude-haiku-5.5' }), { model: 'claude-sonnet-5.5', label: 'classai/claude-sonnet-5.5' });
+  // Balasan pertama dari model lain (mis. Top = sonnet-5): model rantai eskalasi dipakai apa adanya.
+  assert.equal((await run({ modelChain: chain, escalatedFrom: 'classai/claude-sonnet-5' })).model, 'claude-haiku-5.5');
+  // Bukan eskalasi: tidak berubah.
+  assert.equal((await run({ modelChain: chain })).model, 'claude-haiku-5.5');
+  const env = new AnthropicFallback({ env: { CLASSAI_API_KEY: 'k', CLASSAI_ESCALATION_MODEL: 'claude-opus-5.5' } });
+  assert.equal(env.escalationModel, 'claude-opus-5.5');
 });

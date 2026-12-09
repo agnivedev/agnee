@@ -3787,7 +3787,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       : { escalate: true, why: ['no_reply'] };
     if (!verdict.escalate) return { result: first, enforced: enforcedFirst, escalation: null };
 
-    const second = await llmService.generateReply(customerText, { ...genContext, modelChain: chain, maxTokens: 2000 }).catch(() => null);
+    // escalatedFrom: saat saldo OpenRouter habis, cadangan tahu model mana yang baru menjawab dan memilih model lain.
+    const second = await llmService.generateReply(customerText, { ...genContext, modelChain: chain, maxTokens: 2000, escalatedFrom: first?.model || '' }).catch(() => null);
     const leakSecond = second?.text ? escalationLib.stripToolLeak(second.text) : { text: '', leaked: false };
     if (second?.text) second.text = leakSecond.text;
     const enforcedSecond = second?.text ? await enforce(second.text) : null;

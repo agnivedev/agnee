@@ -1,6 +1,7 @@
 'use strict';
 
 const leakGuard = require('./internal-leak-guard');
+const { AnthropicFallback, isCreditExhausted } = require('./anthropic-fallback');
 
 /**
  * Balasan yang berhenti di tengah kalimat tidak boleh sampai ke customer.
@@ -44,6 +45,14 @@ function emptyReplyError(model, data) {
   return error;
 }
 
+/** Galat HTTP dari OpenRouter: status ikut dibawa supaya 402 (saldo habis) bisa dikenali. */
+function httpError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  if (isCreditExhausted(error)) error.creditExhausted = true;
+  return error;
+}
+
 function isBlocked(error) {
   return Boolean(error?.blocked) || BLOCKED_PATTERN.test(String(error?.message || ''));
 }
@@ -83,6 +92,17 @@ class LlmService {
      * dan customer ESBEJE didiamkan lebih dari sehari tanpa ada yang tahu.
      */
     this.onChainFailure = config.onChainFailure || null;
+    /**
+     * Cadangan saat saldo OpenRouter habis (402): Anthropic Messages API.
+     * Tanpa ANTHROPIC_API_KEY ia mati dan perilaku lama tidak berubah.
+     */
+    this.anthropic = config.anthropicFallback || new AnthropicFallback(config);
+    /**
+     * Dipanggil saat balasan diselamatkan cadangan Claude. Saldo OpenRouter
+     * tetap habis dan harus diisi: tanpa ini alert saldo diam karena rantai
+     * tidak lagi "gagal semua".
+     */
+    this.onProviderFallback = config.onProviderFallback || null;
   }
 
   async _callModel(model, userMessage, context) {
@@ -121,7 +141,7 @@ class LlmService {
       // Gateway 502/524 menjawab HTML: tanpa catch, status HTTP hilang dan log
       // hanya berisi "Unexpected token '<'" (audit 3 Des 2026).
       const error = await response.json().catch(() => ({}));
-      throw new Error(`OpenRouter API error (${model}): HTTP ${response.status} ${error.error?.message || response.statusText || ''}`.trim());
+      throw httpError(`OpenRouter API error (${model}): HTTP ${response.status} ${error.error?.message || response.statusText || ''}`.trim(), response.status);
     }
 
     const data = await response.json();
@@ -143,7 +163,22 @@ class LlmService {
    * tidak semua model di rantai bisa membaca gambar. Pemakaian dicatat lewat
    * onUsage seperti panggilan lain. Melempar bila gagal; pemanggil yang menelan.
    */
-  async describeImage({ system, text, imageDataUrl, extraImageUrls = [], companyId, purpose = 'vision', model = 'openai/gpt-5.4-mini' }) {
+  async describeImage(args) {
+    try {
+      return await this._describeImageOpenRouter(args);
+    } catch (err) {
+      if (!(this.anthropic.enabled && isCreditExhausted(err))) throw err;
+      const { system, text, imageDataUrl, extraImageUrls = [], companyId, purpose = 'vision' } = args;
+      const reply = await this.anthropic.describe({
+        system, text, imageUrls: [imageDataUrl, ...extraImageUrls], maxTokens: 600,
+        onUsage: (usage) => this._recordUsage(this.anthropic.label, usage, { companyId, purpose }),
+      });
+      this._notifyProviderFallback(err);
+      return reply;
+    }
+  }
+
+  async _describeImageOpenRouter({ system, text, imageDataUrl, extraImageUrls = [], companyId, purpose = 'vision', model = 'openai/gpt-5.4-mini' }) {
     if (!this.enabled) throw new Error('LLM tidak aktif');
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
@@ -167,7 +202,7 @@ class LlmService {
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      throw new Error(`OpenRouter API error (${model}): ${error.error?.message || response.statusText}`);
+      throw httpError(`OpenRouter API error (${model}): HTTP ${response.status} ${error.error?.message || response.statusText || ''}`.trim(), response.status);
     }
     const data = await response.json();
     const reply = data.choices?.[0]?.message?.content;
@@ -238,7 +273,7 @@ class LlmService {
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        throw new Error(`OpenRouter API error (${model}): ${error.error?.message || response.statusText}`);
+        throw httpError(`OpenRouter API error (${model}): HTTP ${response.status} ${error.error?.message || response.statusText || ''}`.trim(), response.status);
       }
       const data = await response.json();
       if (this.onUsage) {
@@ -258,20 +293,16 @@ class LlmService {
 
       conversation.push({ role: 'assistant', content: message.content || '', tool_calls: calls });
       for (const call of calls.slice(0, perRound)) {
-        const tool = byName.get(call.function?.name);
-        let output;
         let args = {};
+        let content;
         try {
           args = JSON.parse(call.function?.arguments || '{}');
-          output = tool ? await tool.run(args) : { error: `Unknown tool ${call.function?.name}` };
+          content = await this._runTool(byName, call.function?.name, args);
         } catch (err) {
-          output = { error: err.message };
+          content = JSON.stringify({ error: err.message });
         }
-        // Field `rahasia` (alasan internal) tidak dikirim ke model; pemanggil tetap punya hasil utuh
-        // (ctx.toolOutputs) untuk pagar bocoran internal.
-        const { visible } = leakGuard.splitSecret(output);
         toolCalls.push({ name: call.function?.name, args });
-        conversation.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(visible).slice(0, 8000) });
+        conversation.push({ role: 'tool', tool_call_id: call.id, content });
       }
       // Calls beyond four in one turn are answered as refused, so the model
       // is not left waiting on a result that never comes.
@@ -280,6 +311,71 @@ class LlmService {
       }
     }
     throw new Error(`Tool loop did not finish (${model})`);
+  }
+
+  /**
+   * Menjalankan satu alat dan mengembalikan hasilnya sebagai teks untuk model.
+   * Field `rahasia` (alasan internal) tidak dikirim ke model; pemanggil tetap
+   * punya hasil utuh (ctx.toolOutputs) untuk pagar bocoran internal.
+   */
+  async _runTool(byName, name, args) {
+    const tool = byName.get(name);
+    let output;
+    try {
+      output = tool ? await tool.run(args) : { error: `Unknown tool ${name}` };
+    } catch (err) {
+      output = { error: err.message };
+    }
+    const { visible } = leakGuard.splitSecret(output);
+    return JSON.stringify(visible).slice(0, 8000);
+  }
+
+  _recordUsage(model, usage, context) {
+    if (!this.onUsage) return;
+    try {
+      this.onUsage({ model, usage, context });
+    } catch { /* pencatatan tidak boleh menjatuhkan balasan */ }
+  }
+
+  _notifyProviderFallback(err) {
+    try { this.onProviderFallback?.({ message: String(err?.message || '') }); } catch { /* pemantau tidak boleh menjatuhkan balasan */ }
+  }
+
+  /**
+   * Saldo OpenRouter habis: jawab lewat Claude dengan prompt, riwayat, dan alat
+   * yang sama. Bila jalur beralat gagal, sekali lagi tanpa alat (dengan catatan
+   * sistem yang sama seperti jalur OpenRouter), kecuali pemanggil mewajibkan alat.
+   */
+  async _replyViaAnthropic(userMessage, context, withTools) {
+    const systemPrompt = context.systemPrompt || this.getDefaultSystemPrompt();
+    const build = (prompt) => [
+      { role: 'system', content: prompt },
+      ...this.buildMessages(userMessage, context),
+      { role: 'user', content: userMessage },
+    ];
+    const onUsage = (usage) => this._recordUsage(this.anthropic.label, usage, context);
+    const maxTokens = this.maxTokensFor(context);
+    if (withTools) {
+      const byName = new Map(context.tools.map((t) => [t.name, t]));
+      try {
+        return await this.anthropic.replyWithTools({
+          openAiMessages: build(systemPrompt),
+          tools: context.tools,
+          rounds: Math.max(0, Math.min(context.maxToolRounds ?? 3, 5)),
+          perRound: Number.isInteger(context.maxToolCalls) ? Math.min(Math.max(context.maxToolCalls, 1), 12) : 4,
+          maxTokens,
+          onUsage,
+          runCall: (name, args) => this._runTool(byName, name, args),
+        });
+      } catch (err) {
+        console.warn(`Cadangan Claude beralat gagal: ${err.message}`);
+        if (context.requireTools) throw err;
+      }
+      const reply = await this.anthropic.reply({ openAiMessages: build(`${systemPrompt}\n\n${FALLBACK_NOTE}`), maxTokens, onUsage });
+      if (leaksToolCall(reply.text, context.tools)) throw new Error(`Fallback reply from ${reply.model} contained a raw tool call`);
+      return reply;
+    }
+    return this.anthropic.reply({ openAiMessages: build(systemPrompt), maxTokens, onUsage });
   }
 
   async generateReply(userMessage, context = {}) {
@@ -299,7 +395,8 @@ class LlmService {
 
     const withTools = Array.isArray(context.tools) && context.tools.length > 0;
     let blockedByProvider = false;
-    for (const model of chain) {
+    let creditError = null;
+    chainLoop: for (const model of chain) {
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {
           return withTools
@@ -307,6 +404,13 @@ class LlmService {
             : await this._callModel(model, userMessage, context);
         } catch (err) {
           lastError = err;
+          // Saldo OpenRouter habis: model lain di rantai akan ditolak sama.
+          // Hanya bila cadangan Claude terpasang; tanpa itu jalannya seperti dulu.
+          if (this.anthropic.enabled && isCreditExhausted(err)) {
+            console.warn(`Saldo OpenRouter habis (${model}): ${err.message}; pindah ke cadangan Claude`);
+            creditError = err;
+            break chainLoop;
+          }
           // Gangguan di tengah penyusunan balasan biasanya sesaat: satu kali
           // ulang pada model yang sama sebelum pindah ke model berikutnya.
           if (err.interrupted && attempt === 1) continue;
@@ -324,6 +428,21 @@ class LlmService {
           break;
         }
       }
+    }
+
+    if (creditError) {
+      try {
+        const result = await this._replyViaAnthropic(userMessage, context, withTools);
+        this._notifyProviderFallback(creditError);
+        return result;
+      } catch (err) {
+        console.error('Cadangan Claude gagal:', err.message);
+      }
+      // Pesan kredit asli yang dilaporkan: alert saldo hanya mengenali galat kredit.
+      lastError = creditError;
+      console.error('All models in chain failed. Last error:', lastError.message);
+      try { this.onChainFailure?.({ message: String(lastError.message || ''), context }); } catch { /* pemantau tidak boleh menjatuhkan balasan */ }
+      return null;
     }
 
     // Permintaan beralat diblokir penyedia model: coba model lain DENGAN alat

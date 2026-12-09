@@ -1,6 +1,13 @@
 ## [Unreleased]
 
 ### Added
+- **Cadangan Claude saat saldo OpenRouter habis, belum deploy.** Bila OpenRouter menolak karena kredit (HTTP 402 /
+  "requires more credits"), balasan otomatis, Coach, ringkasan, alat (tool calling) dan baca gambar (bukti transfer,
+  `media_read`) pindah ke Anthropic Messages API dengan prompt, riwayat, dan alat yang sama; model lain di rantai
+  tidak dicoba lagi (saldo yang sama habis). Galat model biasa tetap lewat rantai OpenRouter seperti dulu. Biaya
+  dicatat ke company seperti biasa (model `anthropic/<id>`, tetap tersembunyi dari pelanggan), dan alert saldo
+  OpenRouter tetap berbunyi walau balasan selamat. Aktif hanya bila `ANTHROPIC_API_KEY` diisi; model lewat
+  `ANTHROPIC_FALLBACK_MODEL` (bawaan `claude-opus-5-5`). Dependensi baru `@anthropic-ai/sdk` 1.14.0.
 - **Pengaturan > Kanal (dulu "Nomor WhatsApp").** Tab ini kini memuat WhatsApp dan bot Telegram berdampingan,
   karena Telegram adalah kanal chat, bukan integrasi data. Kartu Telegram: sambung token BotFather (format dicek
   sebelum dikirim), saklar bot/DM/grup, link VIP Mayar, posting terjadwal dengan bauran, dan antrean konten.

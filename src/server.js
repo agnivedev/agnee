@@ -630,6 +630,8 @@ async function buildApp(overrides = {}) {
   let costAlertMonitorRef = null;
   const llmService = overrides.llmService || new LlmService({
     onChainFailure: ({ message }) => { costAlertMonitorRef?.reportCreditFailure(message)?.catch?.(() => {}); },
+    // Balasan diselamatkan cadangan Claude, tapi saldo OpenRouter tetap habis: alert saldo tetap jalan.
+    onProviderFallback: ({ message }) => { costAlertMonitorRef?.reportCreditFailure(message)?.catch?.(() => {}); },
     apiKey: config.openrouterApiKey,
     model: config.openrouterModel,
     maxTokens: config.llmMaxTokens,

@@ -33,8 +33,8 @@ const STAGES = {
   no_email: { delays: [2 * HOUR, 24 * HOUR, 72 * HOUR] },
   no_broker_signup: { delays: [6 * HOUR, 48 * HOUR, 96 * HOUR] },
   no_account_number: { delays: [24 * HOUR, 72 * HOUR, 120 * HOUR] },
-  connected_no_deposit: { delays: [24 * HOUR, 72 * HOUR, 168 * HOUR] },
-  deposit_no_trade: { delays: [48 * HOUR, 120 * HOUR, 240 * HOUR] },
+  // Tahap 4 (Hanny 4 Des): hari ke-1, ke-3, ke-7 sesudah Connected. Jeda dihitung dari kirim sebelumnya: 1 + 2 + 4 hari.
+  connected_no_trade: { delays: [24 * HOUR, 48 * HOUR, 96 * HOUR] },
   rebate_no_share: { delays: [48 * HOUR, 120 * HOUR, 240 * HOUR] },
 };
 
@@ -49,8 +49,9 @@ function resolveStage(row = {}) {
   const memberKnown = row.memberStatus === 'created' || row.memberStatus === 'exists' || rank >= 0;
   if (rank >= STAGE_RANK.rebate || welcomes.has('first_rebate')) return a.sudah_share === 'sudah' ? null : 'rebate_no_share';
   if (rank >= STAGE_RANK.connected) {
-    if (welcomes.has('first_trade') || a.sudah_posisi === 'sudah') return null; // sudah trading: tunggu robot rebate
-    return a.sudah_deposit === 'sudah' ? 'deposit_no_trade' : 'connected_no_deposit';
+    // Sudah trading (robot WP membaca trade pertama, atau member sendiri bilang sudah): berhenti, tunggu robot rebate.
+    if (welcomes.has('first_trade') || a.sudah_posisi === 'sudah' || a.wp?.stage === 'trading') return null;
+    return 'connected_no_trade';
   }
   if (rank === STAGE_RANK.processing || row.connectSubmitted) return null; // sedang dicek: WP yang mengabari
   // Chat @lid (nomor tidak terbaca) tidak bisa dibuatkan akun dari chat: tidak ditagih email.
@@ -89,7 +90,7 @@ function decide(row, now = new Date()) {
 
 /* ── Templat ─────────────────────────────────────────────────────────── */
 
-// {broker} {link} {app} (wizard Hubungkan broker) {video}. Tanpa sinyal, janji profit, nominal deposit, kata gagal/ditolak. STOP disebut di sentuhan pertama tiap tahap.
+// {broker} {link} {app} (wizard Hubungkan broker) {home} (beranda app) {video}. Tanpa sinyal, janji profit, nominal deposit, kata gagal/ditolak. STOP disebut di sentuhan pertama tiap tahap.
 const TEXT = {
   // Arahan Hanny 1 Des: satu jalur, satu aksi per pesan (satu link atau satu balasan yang diminta).
   no_email: {
@@ -130,28 +131,18 @@ const TEXT = {
       'This is my last reminder. Whenever you are ready, connect your {broker} account at {app}\nIf you want a hand, just reply here.',
     ],
   },
-  connected_no_deposit: {
+  // Tahap 4 "dorong trading" (TEMPLATE-ALUR-FUNNEL 4 Des): satu ajakan + app tempat rebate kelihatan.
+  // Tanpa sinyal, nominal deposit, atau janji hasil; berhenti begitu ada trade.
+  connected_no_trade: {
     id: [
-      'Kak, akun {broker}-nya sudah Connected. Kalau sudah deposit di {broker}, balas SUDAH DEPOSIT ya. (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Rebate mulai tercatat begitu ada trading di akun yang Connected; deposit tetap keputusan Kakak. Kalau sudah deposit, balas SUDAH DEPOSIT.',
-      'Ini pengingat terakhir dariku, Kak. Kalau nanti sudah deposit, cukup balas SUDAH DEPOSIT di chat ini.',
+      'Kak, sudah coba trading di akun {broker}? Begitu ada trade, rebate-nya langsung kelihatan di app: {home} (Balas STOP kalau nggak mau dikabari lagi.)',
+      'Kak, akun {broker}-nya sudah Connected. Trade pertama kebaca otomatis, dan rebate-nya muncul di menu Rebate app: {home}',
+      'Ini pengingat terakhir dariku, Kak. Kapan pun mulai trading di akun {broker}, rebate-nya tercatat otomatis dan bisa dicek di {home}',
     ],
     en: [
-      'Your {broker} account is Connected. Once you have deposited at {broker}, reply DEPOSIT DONE. (Reply STOP if you do not want more reminders.)',
-      'Rebate starts being recorded once there is trading on the Connected account; depositing is your decision. If you have deposited, reply DEPOSIT DONE.',
-      'This is my last reminder. Once you have deposited, just reply DEPOSIT DONE here.',
-    ],
-  },
-  deposit_no_trade: {
-    id: [
-      'Makasih sudah deposit, Kak. Trade pertama di akun {broker} yang Connected kebaca otomatis, trading sesuai rencana Kakak sendiri. Kalau sudah buka posisi, balas SUDAH TRADING ya. (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Kak, pastikan trading-nya di akun {broker} yang Connected, supaya rebate-nya tercatat. Kalau sudah buka posisi, balas SUDAH TRADING.',
-      'Ini pengingat terakhir dariku, Kak. Kalau sudah buka posisi, cukup balas SUDAH TRADING di chat ini.',
-    ],
-    en: [
-      'Thanks for depositing. Your first trade on the Connected {broker} account is picked up automatically; trade according to your own plan. Once you have opened a position, reply TRADING DONE. (Reply STOP if you do not want more reminders.)',
-      'Make sure you trade on the Connected {broker} account so the rebate is recorded. Once you have opened a position, reply TRADING DONE.',
-      'This is my last reminder. Once you have opened a position, just reply TRADING DONE here.',
+      'Have you tried trading on your {broker} account yet? Once there is a trade, the rebate shows up in the app: {home} (Reply STOP if you do not want more reminders.)',
+      'Your {broker} account is Connected. Your first trade is picked up automatically, and the rebate shows up in the Rebate menu of the app: {home}',
+      'This is my last reminder. Whenever you start trading on your {broker} account, the rebate is recorded automatically and you can check it at {home}',
     ],
   },
   rebate_no_share: {
@@ -177,7 +168,7 @@ function messageFor(row, stageKey, attempt) {
   const link = funnel.goLink(row.broker) || `${funnel.SITE}/#broker`;
   const bare = (u) => u.replace(/^https:\/\//, '');
   return t.replace(/\{broker\}/g, name).replace(/\{link\}/g, link)
-    .replace(/\{app\}/g, bare(funnel.APP_CONNECT)).replace(/\{video\}/g, bare(funnel.CONNECT_VIDEO));
+    .replace(/\{app\}/g, bare(funnel.APP_CONNECT)).replace(/\{home\}/g, bare(funnel.APP_HOME)).replace(/\{video\}/g, bare(funnel.CONNECT_VIDEO));
 }
 
 /* ── Runner ──────────────────────────────────────────────────────────── */

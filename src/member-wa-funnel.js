@@ -70,7 +70,8 @@ function goLink(key) {
 }
 
 const GO_LINK_RE = /^https:\/\/bullbabecapital\.com\/go\/[a-z0-9-]+\/$/;
-const APP_CONNECT = 'https://app.bullbabecapital.com/#connect';
+const APP_HOME = 'https://app.bullbabecapital.com';
+const APP_CONNECT = `${APP_HOME}/#connect`;
 const CONNECT_VIDEO = 'https://youtu.be/EHt2E3863M4'; // video cara hubungkan akun (YouTube Bull Babe, 4 langkah)
 
 /* ── Tahap dari WordPress (kontrak 4 Des 2026) ───────────────────────── */
@@ -264,6 +265,10 @@ function nextStep(state = {}) {
     return { key: 'done', guidance };
   }
   if (rank >= STAGE_RANK.connected) {
+    // WP sudah membaca trade pertama (tahap trading): tidak ditanya deposit/posisi lagi.
+    if ((state.wp?.stage || a.wp?.stage) === 'trading') {
+      return { key: 'tunggu_trade', guidance: [...guidance, 'Trade pertama member sudah kebaca sistem. Rebate muncul di menu Rebate app setelah broker mencatat komisi; jangan menjanjikan jam pasti.'] };
+    }
     // Jawaban "belum" tidak ditanyakan ulang di chat: Rosa memberi arahan, pengingat berikutnya urusan tindak lanjut per tahap.
     if (!a.sudah_deposit) return { key: 'sudah_deposit', question: q('sudah_deposit'), guidance: [...guidance, 'Pesan edukasi "tanpa vs lewat Bull Babe" boleh sekali bila belum pernah dikirim.'] };
     if (a.sudah_deposit === 'belum') {
@@ -531,7 +536,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, wpStageInfo, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, wpStageInfo, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_HOME, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

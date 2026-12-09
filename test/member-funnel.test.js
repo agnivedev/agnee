@@ -283,3 +283,20 @@ test('sambutan Connected (Tahap 3 template 4 Des): selamat + tinggal trading, ta
   assert.doesNotMatch(id, /gagal|\$|profit/i);
   assert.match(mf.welcomeText({ step: 'connected', language: 'en', intro: false }), /Just trade as usual/);
 });
+
+test('tahap trading dari WP = alias connected (tidak menurunkan tahap)', () => {
+  assert.equal(mf.knownStage('trading'), true);
+  assert.equal(mf.stageForEvent('stage', 'trading'), 'connected');
+});
+
+test('trading (tahap 4, trade pertama kebaca di WP): event senyap diterima, tahap tidak mundur dari rebate, tanpa WhatsApp', async (t) => {
+  const { stages, sent, post } = await funnelApp(t);
+  const res = await post(ev({ id: 'tr-1', stage: 'trading', broker: 'Exness' }));
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.json().reason, 'stage_recorded');
+  assert.equal(stages.at(-1).stage, 'connected');
+  await post(ev({ id: 'reb-tr', type: 'generic', stage: 'rebate', silent: true }));
+  await post(ev({ id: 'tr-2', stage: 'trading' }));
+  assert.equal(stages.at(-1).stage, 'rebate');
+  assert.equal((await sent()).length, 0);
+});

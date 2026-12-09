@@ -38,6 +38,16 @@
   asli.
 
 ### Changed
+- **Bull Babe Tahap 4 "dorong trading": tindak lanjut WA sesudah Connected diganti satu tahap `connected_no_trade`.**
+  Spec Hanny 4 Des (TEMPLATE-ALUR-FUNNEL): "Kak, sudah coba trading di akun {Broker}? Begitu ada trade, rebate-nya
+  langsung kelihatan di app" maksimal 3 kali, hari ke-1, ke-3, ke-7 sesudah Connected (jeda 24 j, 48 j, 96 j dari
+  kirim sebelumnya), berhenti begitu ada trade. Tahap lama `connected_no_deposit` dan `deposit_no_trade` (minta
+  balasan SUDAH DEPOSIT/SUDAH TRADING) dihapus; balasan itu tetap dicatat bila member menulisnya. Berhenti bila
+  sambutan `first_trade` sudah ada, member bilang sudah buka posisi, atau WP mengirim tahap `trading`.
+  Kontrak WP baru: tahap `trading` (trade pertama kebaca) di `/webhook/event`, alias `connected` (tahap tidak mundur),
+  disimpan di `answers.wp`; Rosa tidak lagi menanyakan deposit/posisi ke member yang sudah trading. Tindak lanjut WA
+  tetap mati sampai `MEMBER_FOLLOWUP_ENABLED=1`. WA tanpa nama member (runner tidak menyimpan nama). Tes di
+  `test/member-follow-up.test.js`, `test/member-funnel.test.js`, `test/member-wa-funnel.test.js`.
 - Saran balasan "/" kini sejalur dengan balasan otomatis: balasan pendek customer ("oke", "ya") memakai instruksi yang sama (`shortReplyPrompt`, satu sumber untuk keduanya), dan jendela riwayat ke model 10 pesan (14 untuk KS/NERVA) dengan sisanya lewat ingatan DB, sama seperti AI biasa. Alat berefek samping tetap tidak diberikan.
 
 ### Fixed

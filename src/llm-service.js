@@ -93,8 +93,9 @@ class LlmService {
      */
     this.onChainFailure = config.onChainFailure || null;
     /**
-     * Cadangan saat saldo OpenRouter habis (402): Anthropic Messages API.
-     * Tanpa ANTHROPIC_API_KEY ia mati dan perilaku lama tidak berubah.
+     * Cadangan saat saldo OpenRouter habis (402): Classai Router (atau API
+     * Anthropic langsung) lewat format Anthropic Messages. Tanpa
+     * CLASSAI_API_KEY / ANTHROPIC_API_KEY ia mati dan perilaku lama tidak berubah.
      */
     this.anthropic = config.anthropicFallback || new AnthropicFallback(config);
     /**
@@ -407,7 +408,7 @@ class LlmService {
           // Saldo OpenRouter habis: model lain di rantai akan ditolak sama.
           // Hanya bila cadangan Claude terpasang; tanpa itu jalannya seperti dulu.
           if (this.anthropic.enabled && isCreditExhausted(err)) {
-            console.warn(`Saldo OpenRouter habis (${model}): ${err.message}; pindah ke cadangan Claude`);
+            console.warn(`Saldo OpenRouter habis (${model}): ${err.message}; pindah ke cadangan ${this.anthropic.label}`);
             creditError = err;
             break chainLoop;
           }

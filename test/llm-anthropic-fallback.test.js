@@ -47,14 +47,14 @@ function quiet(t) {
   t.after(() => { console.warn = warn; console.error = err; });
 }
 
-function service({ client, model = 'claude-opus-5-5', ...rest } = {}) {
+function service({ client, model = 'claude-opus-5.5', provider = 'classai', ...rest } = {}) {
   const usage = [];
   const fallbacks = [];
   const failures = [];
   const llm = new LlmService({
     apiKey: 'or-key',
     modelChain: ['openai/gpt-5.4-mini', 'anthropic/claude-haiku-4.5'],
-    anthropicFallback: client ? new AnthropicFallback({ anthropicClient: client, anthropicModel: model }) : new AnthropicFallback({ anthropicApiKey: '' }),
+    anthropicFallback: client ? new AnthropicFallback({ anthropicClient: client, fallbackProvider: provider, fallbackModel: model, env: {} }) : new AnthropicFallback({ env: {} }),
     onUsage: (u) => usage.push(u),
     onProviderFallback: (f) => fallbacks.push(f),
     onChainFailure: (f) => failures.push(f),
@@ -63,7 +63,7 @@ function service({ client, model = 'claude-opus-5-5', ...rest } = {}) {
   return { llm, usage, fallbacks, failures };
 }
 
-test('402 dari OpenRouter: balasan pindah ke Claude, rantai tidak dicoba lagi, alert saldo tetap dipanggil', async (t) => {
+test('402 dari OpenRouter: balasan pindah ke Claude lewat Classai, rantai tidak dicoba lagi, alert saldo tetap dipanggil', async (t) => {
   quiet(t);
   const requests = fakeOpenRouter(t, [NO_CREDIT]);
   const { calls, client } = fakeAnthropic([claudeText('Halo kak, stoknya ada.')]);
@@ -74,11 +74,11 @@ test('402 dari OpenRouter: balasan pindah ke Claude, rantai tidak dicoba lagi, a
     relevantFaqs: [{ intent: ['stok'], answer: 'Stok dicek tiap pagi' }],
   });
   assert.equal(reply.text, 'Halo kak, stoknya ada.');
-  assert.equal(reply.model, 'anthropic/claude-opus-5-5');
+  assert.equal(reply.model, 'classai/claude-opus-5.5');
   assert.equal(requests.length, 1, 'model kedua di rantai tidak dipanggil: saldo yang sama habis');
   assert.equal(calls.length, 1);
   const p = calls[0];
-  assert.equal(p.model, 'claude-opus-5-5');
+  assert.equal(p.model, 'claude-opus-5.5');
   assert.match(p.system, /^PROMPT COMPANY/);
   assert.match(p.system, /Stok dicek tiap pagi/, 'pesan system tengah digabung ke system teratas');
   assert.equal(p.messages[0].role, 'user', 'Messages API wajib dimulai user');
@@ -86,14 +86,17 @@ test('402 dari OpenRouter: balasan pindah ke Claude, rantai tidak dicoba lagi, a
   assert.ok(p.messages.every((m) => m.role !== 'system'));
   assert.equal(p.temperature, undefined, 'model Claude terbaru menolak temperature');
   assert.ok(p.max_tokens >= 4096, 'token berpikir tidak boleh menghabiskan batas balasan');
-  assert.deepEqual(p.betas, ['server-side-fallback-2026-07-01']);
-  assert.equal(p.fallbacks, 'default');
+  assert.equal(p.betas, undefined, 'parameter beta Anthropic tidak dikirim ke router');
+  assert.equal(p.output_config, undefined);
+  assert.equal(p.cache_control, undefined);
   assert.equal(usage.length, 1);
-  assert.equal(usage[0].model, 'anthropic/claude-opus-5-5');
+  assert.equal(usage[0].model, 'classai/claude-opus-5.5');
   assert.equal(usage[0].context.companyId, 'c1');
   assert.equal(usage[0].usage.prompt_tokens, 1000);
   assert.equal(usage[0].usage.completion_tokens, 100);
-  assert.ok(Math.abs(usage[0].usage.cost - (1000 * 4 + 100 * 20) / 1e6) < 1e-12);
+  // Classai: 52,8 jt / 264 jt kredit per 1 juta token, 1 miliar kredit = Rp150.000, kurs 16.500.
+  const rp = (1000 * 52.8e6 + 100 * 264e6) / 1e6 * 150_000 / 1e9;
+  assert.ok(Math.abs(usage[0].usage.cost - rp / 16_500) < 1e-12);
   assert.equal(fallbacks.length, 1);
   assert.match(fallbacks[0].message, /402/);
   assert.equal(failures.length, 0);
@@ -234,15 +237,44 @@ test('describeImage tanpa key: galat 402 tetap dilempar seperti dulu', async (t)
   await assert.rejects(llm.describeImage({ system: 'S', text: 'Baca', imageDataUrl: 'data:image/png;base64,QQ==' }), /HTTP 402/);
 });
 
-test('model tanpa fallbacks sisi server memakai endpoint biasa tanpa beta', async (t) => {
+test('Anthropic langsung: effort rendah, cache, dan fallbacks sisi server untuk Opus 5.5', async (t) => {
   quiet(t);
   fakeOpenRouter(t, [NO_CREDIT]);
   const { calls, client } = fakeAnthropic([claudeText('ok')]);
-  const { llm } = service({ client, model: 'claude-haiku-5-5' });
+  const { llm, usage } = service({ client, provider: 'anthropic', model: 'claude-opus-5-5' });
+  const reply = await llm.generateReply('halo', { systemPrompt: 'P', companyId: 'c1' });
+  assert.equal(reply.model, 'anthropic/claude-opus-5-5');
+  assert.deepEqual(calls[0].betas, ['server-side-fallback-2026-07-01']);
+  assert.equal(calls[0].fallbacks, 'default');
+  assert.deepEqual(calls[0].output_config, { effort: 'low' });
+  assert.deepEqual(calls[0].cache_control, { type: 'ephemeral' });
+  assert.ok(Math.abs(usage[0].usage.cost - (1000 * 4 + 100 * 20) / 1e6) < 1e-12);
+});
+
+test('Anthropic langsung, model tanpa fallbacks sisi server: endpoint biasa tanpa beta', async (t) => {
+  quiet(t);
+  fakeOpenRouter(t, [NO_CREDIT]);
+  const { calls, client } = fakeAnthropic([claudeText('ok')]);
+  const { llm } = service({ client, provider: 'anthropic', model: 'claude-haiku-5-5' });
   await llm.generateReply('halo', { systemPrompt: 'P' });
   assert.equal(calls[0].betas, undefined);
   assert.equal(calls[0].fallbacks, undefined);
   assert.equal(calls[0].model, 'claude-haiku-5-5');
+});
+
+test('pemilihan penyedia dari env: Classai didahulukan, Anthropic hanya bila Classai kosong, tanpa key mati', () => {
+  const classai = new AnthropicFallback({ env: { CLASSAI_API_KEY: 'sk_live_x', ANTHROPIC_API_KEY: 'sk-ant-x' } });
+  assert.equal(classai.provider, 'classai');
+  assert.equal(classai.baseURL, 'https://router.classai.id');
+  assert.equal(classai.model, 'claude-opus-5.5');
+  assert.equal(classai.enabled, true);
+  const custom = new AnthropicFallback({ env: { CLASSAI_API_KEY: 'k', CLASSAI_FALLBACK_MODEL: 'claude-haiku-5.5' } });
+  assert.equal(custom.model, 'claude-haiku-5.5');
+  const anthropic = new AnthropicFallback({ env: { ANTHROPIC_API_KEY: 'sk-ant-x' } });
+  assert.equal(anthropic.provider, 'anthropic');
+  assert.equal(anthropic.baseURL, undefined);
+  assert.equal(anthropic.model, 'claude-opus-5-5');
+  assert.equal(new AnthropicFallback({ env: {} }).enabled, false);
 });
 
 test('pengenal galat kredit', () => {
@@ -260,5 +292,7 @@ test('konversi pesan: kosong dibuang, system digabung', () => {
   ]);
   assert.equal(system, 'A\n\nB');
   assert.deepEqual(messages, [{ role: 'user', content: 'hai' }]);
-  assert.ok(costUsd('claude-haiku-5-5', { input_tokens: 1e6, output_tokens: 1e6 }) - 0.6 < 1e-9);
+  assert.ok(Math.abs(costUsd('claude-haiku-5-5', { input_tokens: 1e6, output_tokens: 1e6 }, 'anthropic') - 0.6) < 1e-9);
+  // Model di luar tabel dihitung dengan harga model bawaan, bukan nol.
+  assert.ok(costUsd('model-baru', { input_tokens: 1e6 }, 'classai') > 0);
 });

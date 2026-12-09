@@ -1,28 +1,53 @@
 'use strict';
 
 /**
- * Cadangan saat saldo OpenRouter habis: panggilan AI pindah ke Anthropic
- * Messages API (kredit Console sendiri), supaya AI semua company tidak diam
- * seperti 10–11 Nov dan 25 Nov 2026.
+ * Cadangan saat saldo OpenRouter habis: panggilan AI pindah ke API berformat
+ * Anthropic Messages, supaya AI semua company tidak diam seperti 10–11 Nov dan
+ * 25 Nov 2026.
+ *
+ * Penyedia utama Classai Router (router.classai.id, saldo rupiah; permintaan
+ * Hanny 7 Des "pakai classai api balance sebagai fallback"). Anthropic API
+ * langsung dipakai hanya bila CLASSAI_API_KEY kosong dan ANTHROPIC_API_KEY ada.
  *
  * Hanya dipakai saat OpenRouter menolak karena kredit (HTTP 402 / "requires
  * more credits"). Galat model biasa tetap ditangani rantai OpenRouter seperti
- * sebelumnya. Tanpa ANTHROPIC_API_KEY modul ini mati dan perilaku lama utuh.
+ * sebelumnya. Tanpa kedua key modul ini mati dan perilaku lama utuh.
  *
  * Nama vendor/model hanya ada di log dan pencatatan biaya server; respons ke
  * pelanggan disaring `maskModelFields` seperti model lain.
  */
 
-const DEFAULT_MODEL = 'claude-opus-5-5';
+const PROVIDERS = {
+  classai: { baseURL: 'https://router.classai.id', model: 'claude-opus-5.5' },
+  anthropic: { baseURL: undefined, model: 'claude-opus-5-5' },
+};
+const DEFAULT_MODEL = PROVIDERS.classai.model;
 
-/** Harga USD per 1 juta token (input, output) dari daftar harga Anthropic, Nov 2026. */
+/** Kurs untuk mengubah kredit Classai ke USD (sama dengan alert biaya). */
+const USD_IDR = 16_500;
+/** Classai: 1 miliar kredit = Rp150.000. Harga kredit per 1 juta token dari router.classai.id/docs, 9 Des 2026. */
+const classaiUsd = (credits) => (credits * 150_000 / 1e9) / USD_IDR;
+
+/**
+ * Harga USD per 1 juta token: [input, output, faktor baca cache].
+ * Anthropic: daftar harga Nov 2026, baca cache 0,1x. Classai: baca cache 0,5x.
+ */
 const PRICES = {
-  'claude-fable-5-2': [8, 40],
-  'claude-opus-5-5': [4, 20],
-  'claude-opus-5': [5, 25],
-  'claude-sonnet-5-5': [2, 10],
-  'claude-sonnet-5': [2, 10],
-  'claude-haiku-5-5': [0.1, 0.5],
+  classai: {
+    'claude-opus-5.5': [classaiUsd(52.8e6), classaiUsd(264e6), 0.5],
+    'claude-sonnet-5.5': [classaiUsd(26.4e6), classaiUsd(132e6), 0.5],
+    'claude-haiku-5.5': [classaiUsd(10.8e6), classaiUsd(33e6), 0.5],
+    'claude-sonnet-5': [classaiUsd(26.4e6), classaiUsd(132e6), 0.5],
+    'claude-opus-5': [classaiUsd(66e6), classaiUsd(330e6), 0.5],
+  },
+  anthropic: {
+    'claude-fable-5-2': [8, 40, 0.1],
+    'claude-opus-5-5': [4, 20, 0.1],
+    'claude-opus-5': [5, 25, 0.1],
+    'claude-sonnet-5-5': [2, 10, 0.1],
+    'claude-sonnet-5': [2, 10, 0.1],
+    'claude-haiku-5-5': [0.1, 0.5, 0.1],
+  },
 };
 
 /** Model yang menerima `fallbacks` sisi server saat menolak (stop_reason "refusal"). */
@@ -46,20 +71,26 @@ function isCreditExhausted(error) {
   return CREDIT_PATTERN.test(String(error.message || '')) || /\bHTTP 402\b/.test(String(error.message || ''));
 }
 
-function costUsd(model, usage = {}) {
-  const [inPrice, outPrice] = PRICES[model] || PRICES[DEFAULT_MODEL];
+/**
+ * Biaya USD satu respons. Model di luar tabel dihitung dengan harga model
+ * bawaan penyedianya (Opus): lebih baik tercatat kemahalan daripada nol.
+ */
+function costUsd(model, usage = {}, provider = 'classai') {
+  const table = PRICES[provider] || PRICES.classai;
+  const [inPrice, outPrice, cacheReadFactor] = table[model] || table[PROVIDERS[provider]?.model] || table[DEFAULT_MODEL];
   const input = Number(usage.input_tokens || 0);
   const cacheWrite = Number(usage.cache_creation_input_tokens || 0);
   const cacheRead = Number(usage.cache_read_input_tokens || 0);
   const output = Number(usage.output_tokens || 0);
-  return ((input + cacheWrite * 1.25 + cacheRead * 0.1) * inPrice + output * outPrice) / 1_000_000;
+  const cacheWriteFactor = provider === 'anthropic' ? 1.25 : 1;
+  return ((input + cacheWrite * cacheWriteFactor + cacheRead * cacheReadFactor) * inPrice + output * outPrice) / 1_000_000;
 }
 
 /** Usage Anthropic -> bentuk OpenRouter yang dibaca normalizeUsage (prompt/completion/total/cost). */
-function toOpenRouterUsage(model, usage = {}) {
+function toOpenRouterUsage(model, usage = {}, provider = 'classai') {
   const prompt = Number(usage.input_tokens || 0) + Number(usage.cache_creation_input_tokens || 0) + Number(usage.cache_read_input_tokens || 0);
   const completion = Number(usage.output_tokens || 0);
-  return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion, cost: costUsd(model, usage) };
+  return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion, cost: costUsd(model, usage, provider) };
 }
 
 /**
@@ -97,29 +128,41 @@ function assertUsable(response, model) {
 
 class AnthropicFallback {
   constructor(config = {}) {
-    this.apiKey = config.anthropicApiKey ?? process.env.ANTHROPIC_API_KEY ?? '';
-    this.model = config.anthropicModel || process.env.ANTHROPIC_FALLBACK_MODEL || DEFAULT_MODEL;
+    const env = config.env || process.env;
+    const classaiKey = config.classaiApiKey ?? env.CLASSAI_API_KEY ?? '';
+    const anthropicKey = config.anthropicApiKey ?? env.ANTHROPIC_API_KEY ?? '';
+    this.provider = config.fallbackProvider || (classaiKey || !anthropicKey ? 'classai' : 'anthropic');
+    if (this.provider === 'classai') {
+      this.apiKey = classaiKey;
+      this.baseURL = config.classaiBaseUrl || env.CLASSAI_BASE_URL || PROVIDERS.classai.baseURL;
+      this.model = config.fallbackModel || env.CLASSAI_FALLBACK_MODEL || PROVIDERS.classai.model;
+    } else {
+      this.apiKey = anthropicKey;
+      this.baseURL = PROVIDERS.anthropic.baseURL;
+      this.model = config.fallbackModel || env.ANTHROPIC_FALLBACK_MODEL || PROVIDERS.anthropic.model;
+    }
     this._client = config.anthropicClient || null;
     this.enabled = Boolean(this._client || this.apiKey);
   }
 
   /** Model id yang dicatat di pemakaian AI (gaya OpenRouter, supaya sejajar di /superhuman). */
   get label() {
-    return `anthropic/${this.model}`;
+    return `${this.provider}/${this.model}`;
   }
 
   client() {
     if (!this._client) {
       const Anthropic = require('@anthropic-ai/sdk').default;
       // Satu percobaan ulang saja: di jalur balasan customer, menunggu lama lebih buruk daripada jatuh ke agent.
-      this._client = new Anthropic({ apiKey: this.apiKey, timeout: 90_000, maxRetries: 1 });
+      this._client = new Anthropic({ apiKey: this.apiKey, baseURL: this.baseURL, timeout: 90_000, maxRetries: 1 });
     }
     return this._client;
   }
 
   async _create(params) {
     const client = this.client();
-    if (SERVER_FALLBACK_MODELS.has(this.model)) {
+    // Parameter beta `fallbacks` hanya milik API Anthropic langsung.
+    if (this.provider === 'anthropic' && SERVER_FALLBACK_MODELS.has(this.model)) {
       return client.beta.messages.create({ ...params, betas: [SERVER_FALLBACK_BETA], fallbacks: 'default' });
     }
     return client.messages.create(params);
@@ -129,10 +172,14 @@ class AnthropicFallback {
     return {
       model: this.model,
       max_tokens: Math.max(Number(maxTokens) || 0, MIN_MAX_TOKENS),
-      // Balasan chat tidak butuh penalaran dalam; effort rendah = lebih cepat dan murah.
-      output_config: { effort: 'low' },
-      // Prompt sistem company panjang dan sama di tiap putaran alat: simpan di cache.
-      cache_control: { type: 'ephemeral' },
+      // Hanya untuk API Anthropic langsung. Router pihak ketiga hanya menjanjikan
+      // field dasar Messages; Classai memasang cache_control sendiri untuk Claude.
+      ...(this.provider === 'anthropic' ? {
+        // Balasan chat tidak butuh penalaran dalam; effort rendah = lebih cepat dan murah.
+        output_config: { effort: 'low' },
+        // Prompt sistem company panjang dan sama di tiap putaran alat: simpan di cache.
+        cache_control: { type: 'ephemeral' },
+      } : {}),
       ...(system ? { system } : {}),
     };
   }
@@ -141,7 +188,7 @@ class AnthropicFallback {
   async reply({ openAiMessages, maxTokens, onUsage }) {
     const { system, messages } = toAnthropicMessages(openAiMessages);
     const response = await this._create({ ...this._baseParams({ system, maxTokens }), messages });
-    const usage = toOpenRouterUsage(this.model, response.usage);
+    const usage = toOpenRouterUsage(this.model, response.usage, this.provider);
     onUsage?.(usage);
     assertUsable(response, this.label);
     const text = textOf(response.content);
@@ -164,7 +211,7 @@ class AnthropicFallback {
       ...this._baseParams({ system, maxTokens }),
       messages: [{ role: 'user', content: [...images, { type: 'text', text }] }],
     });
-    onUsage?.(toOpenRouterUsage(this.model, response.usage));
+    onUsage?.(toOpenRouterUsage(this.model, response.usage, this.provider));
     assertUsable(response, this.label);
     const reply = textOf(response.content);
     if (!reply) throw new Error(`No reply content from ${this.label}`);
@@ -194,7 +241,7 @@ class AnthropicFallback {
         tools: specs,
         tool_choice: { type: round < rounds ? 'auto' : 'none' },
       });
-      const usage = toOpenRouterUsage(this.model, response.usage);
+      const usage = toOpenRouterUsage(this.model, response.usage, this.provider);
       onUsage?.(usage);
       for (const k of Object.keys(total)) total[k] += usage[k];
       assertUsable(response, this.label);
@@ -223,4 +270,4 @@ class AnthropicFallback {
   }
 }
 
-module.exports = { AnthropicFallback, isCreditExhausted, toAnthropicMessages, toOpenRouterUsage, costUsd, DEFAULT_MODEL };
+module.exports = { AnthropicFallback, isCreditExhausted, toAnthropicMessages, toOpenRouterUsage, costUsd, DEFAULT_MODEL, PROVIDERS };

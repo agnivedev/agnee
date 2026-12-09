@@ -1,0 +1,138 @@
+{
+  "tenant": "pustakaopit",
+  "date": "2026-12-11",
+  "settings": {
+    "postBannedTerms": [
+      "broker",
+      "rebate",
+      "cashback"
+    ],
+    "setupDisclaimer": "Edukasi, bukan saran investasi. Trading berisiko.",
+    "postRatePerMinute": 15
+  },
+  "posts": [
+    {
+      "time": "07:30",
+      "templateKey": "setup_baru",
+      "kind": "setup",
+      "title": "Setup #1 (sesi Asia)",
+      "vars": {
+        "TANGGAL": "11 Des 2026",
+        "HARI": "Jumat",
+        "NO": "1",
+        "JAM": "07.30"
+      },
+      "body": "🟡 <b>bZone Setup #1 · XAUUSD</b>\nJumat, 11 Des 2026 · 07.30 WIB · TF {{TIMEFRAME}}\n\n{{ARAH_EMOJI}} <b>{{ARAH}}</b> {{TIPE_ORDER}}\n\nEntry : <code>{{ENTRY}}</code>\nSL    : <code>{{SL}}</code>\nTP1   : <code>{{TP1}}</code>\nTP2   : <code>{{TP2}}</code>\nTP3   : <code>{{TP3}}</code>\n\n📐 Risiko {{SL_PIPS}} pips · RR TP2 1:{{RR}}\n🧭 Alasan: {{ALASAN_SINGKAT}}\n⏳ Batal kalau belum kena entry sampai {{JAM_BATAL}} WIB\n\n💡 Akun kecil: hitung lot dari risiko 1% saldo, bukan dari target.\n📌 Setup ini dibuat di BK Valetax. Belum daftar lewat link tim? 👉 https://ma.valetax-indonesia.com/p/2738429\n<i>Edukasi, bukan saran investasi. Trading berisiko. Keputusan di tangan masing-masing.</i>",
+      "scheduledAt": "2026-12-11T00:30:00.000Z",
+      "covers": []
+    },
+    {
+      "time": "09:00",
+      "templateKey": "album_ebook",
+      "kind": "ebook",
+      "title": "Album ebook: Akun kecil & risiko",
+      "vars": {
+        "TANGGAL": "11 Des 2026",
+        "HARI": "Jumat",
+        "TEMA": "Akun kecil & risiko",
+        "N": "3",
+        "DAFTAR": [
+          {
+            "EMOJI": "1️⃣",
+            "JUDUL": "Hitung Lot yang Benar Biar Nggak MC",
+            "MANFAAT": "Aturan risiko 1% dan rumus lot XAUUSD",
+            "LINK": "https://beweidigital.myr.id/catalog/Pustaka-Opit-Hitung-Lot-yang-Benar-Biar-Nggak-MC"
+          },
+          {
+            "EMOJI": "2️⃣",
+            "JUDUL": "MC Itu Karena Lot, Bukan Leverage",
+            "MANFAAT": "Margin, leverage, margin call, dan stop out",
+            "LINK": "https://beweidigital.myr.id/catalog/Pustaka-Opit-MC-Itu-Karena-Lot-Bukan-Leverage"
+          },
+          {
+            "EMOJI": "3️⃣",
+            "JUDUL": "Loss 6 dari 10 Trade, Tetap Profit",
+            "MANFAAT": "Matematika risk-reward 1:2 (hitungan sebelum biaya)",
+            "LINK": "https://beweidigital.myr.id/catalog/Pustaka-Opit-Loss-6-dari-10-Trade-Tetap-Profit"
+          }
+        ]
+      },
+      "body": "📚 <b>Akun kecil &amp; risiko: 3 ebook, masing-masing Rp 9.900</b>\n\n1️⃣ Hitung Lot yang Benar Biar Nggak MC — Aturan risiko 1% dan rumus lot XAUUSD\n👉 https://beweidigital.myr.id/catalog/Pustaka-Opit-Hitung-Lot-yang-Benar-Biar-Nggak-MC\n2️⃣ MC Itu Karena Lot, Bukan Leverage — Margin, leverage, margin call, dan stop out\n👉 https://beweidigital.myr.id/catalog/Pustaka-Opit-MC-Itu-Karena-Lot-Bukan-Leverage\n3️⃣ Loss 6 dari 10 Trade, Tetap Profit — Matematika risk-reward 1:2 (hitungan sebelum biaya)\n👉 https://beweidigital.myr.id/catalog/Pustaka-Opit-Loss-6-dari-10-Trade-Tetap-Profit\n\nPDF langsung diunduh setelah bayar (QRIS).",
+      "scheduledAt": "2026-12-11T02:00:00.000Z",
+      "covers": [
+        "RSK-LOT-01",
+        "RSK-MRG-01",
+        "RSK-RR-01"
+      ]
+    },
+    {
+      "time": "12:00",
+      "templateKey": "ajakan_ib",
+      "kind": "promo",
+      "title": "Cara daftar BK lewat link tim",
+      "vars": {
+        "TANGGAL": "11 Des 2026",
+        "HARI": "Jumat"
+      },
+      "body": "📌 <b>Cara daftar BK Valetax lewat link tim</b>\n\n1. Daftar 👉 https://ma.valetax-indonesia.com/p/2738429\n2. Verifikasi data di situs Valetax\n3. Buka akun MT5, deposit sesuai kemampuan\n4. Kirim <b>nomor akun trading</b> (bukan password) ke admin untuk dicek\n\nSetup harian dan live di VIP dibuat di Valetax, jadi harga, spread, dan jam server sama dengan yang kakak lihat.\n<i>Trading berisiko. Pakai dana yang siap hilang.</i>",
+      "scheduledAt": "2026-12-11T05:00:00.000Z",
+      "covers": []
+    },
+    {
+      "time": "14:00",
+      "templateKey": "setup_baru",
+      "kind": "setup",
+      "title": "Setup #2 (London)",
+      "vars": {
+        "TANGGAL": "11 Des 2026",
+        "HARI": "Jumat",
+        "NO": "2",
+        "JAM": "14.00"
+      },
+      "body": "🟡 <b>bZone Setup #2 · XAUUSD</b>\nJumat, 11 Des 2026 · 14.00 WIB · TF {{TIMEFRAME}}\n\n{{ARAH_EMOJI}} <b>{{ARAH}}</b> {{TIPE_ORDER}}\n\nEntry : <code>{{ENTRY}}</code>\nSL    : <code>{{SL}}</code>\nTP1   : <code>{{TP1}}</code>\nTP2   : <code>{{TP2}}</code>\nTP3   : <code>{{TP3}}</code>\n\n📐 Risiko {{SL_PIPS}} pips · RR TP2 1:{{RR}}\n🧭 Alasan: {{ALASAN_SINGKAT}}\n⏳ Batal kalau belum kena entry sampai {{JAM_BATAL}} WIB\n\n💡 Akun kecil: hitung lot dari risiko 1% saldo, bukan dari target.\n📌 Setup ini dibuat di BK Valetax. Belum daftar lewat link tim? 👉 https://ma.valetax-indonesia.com/p/2738429\n<i>Edukasi, bukan saran investasi. Trading berisiko. Keputusan di tangan masing-masing.</i>",
+      "scheduledAt": "2026-12-11T07:00:00.000Z",
+      "covers": []
+    },
+    {
+      "time": "16:00",
+      "templateKey": "ea_dewa",
+      "kind": "promo",
+      "title": "EA bZone Gold Dewa 0.5",
+      "vars": {
+        "TANGGAL": "11 Des 2026",
+        "HARI": "Jumat"
+      },
+      "body": "🤖 <b>EA bZone Gold Dewa 0.5</b> · XAUUSD M5 · MT5\n\n• Entry hanya searah tren harian (D1)\n• Trading jam ramai 15-23 waktu server\n• Setiap posisi pakai SL &amp; TP, risiko 0,5% saldo per trade\n• Jalan khusus akun BK Valetax lewat link tim 👉 https://ma.valetax-indonesia.com/p/2738429\n\n💳 Rp 899rb/bulan · 3 bulan Rp 2.427.300 · 6 bulan Rp 4.584.900\nMinat? Balas \"EA\" atau DM admin.\n\n<i>Hasil uji historis Strategy Tester, bukan hasil live. Trading berisiko; hasil lalu tidak menjamin hasil berikutnya.</i>",
+      "scheduledAt": "2026-12-11T09:00:00.000Z",
+      "covers": []
+    },
+    {
+      "time": "19:30",
+      "templateKey": "setup_baru",
+      "kind": "setup",
+      "title": "Setup #3 (New York)",
+      "vars": {
+        "TANGGAL": "11 Des 2026",
+        "HARI": "Jumat",
+        "NO": "3",
+        "JAM": "19.30"
+      },
+      "body": "🟡 <b>bZone Setup #3 · XAUUSD</b>\nJumat, 11 Des 2026 · 19.30 WIB · TF {{TIMEFRAME}}\n\n{{ARAH_EMOJI}} <b>{{ARAH}}</b> {{TIPE_ORDER}}\n\nEntry : <code>{{ENTRY}}</code>\nSL    : <code>{{SL}}</code>\nTP1   : <code>{{TP1}}</code>\nTP2   : <code>{{TP2}}</code>\nTP3   : <code>{{TP3}}</code>\n\n📐 Risiko {{SL_PIPS}} pips · RR TP2 1:{{RR}}\n🧭 Alasan: {{ALASAN_SINGKAT}}\n⏳ Batal kalau belum kena entry sampai {{JAM_BATAL}} WIB\n\n💡 Akun kecil: hitung lot dari risiko 1% saldo, bukan dari target.\n📌 Setup ini dibuat di BK Valetax. Belum daftar lewat link tim? 👉 https://ma.valetax-indonesia.com/p/2738429\n<i>Edukasi, bukan saran investasi. Trading berisiko. Keputusan di tangan masing-masing.</i>",
+      "scheduledAt": "2026-12-11T12:30:00.000Z",
+      "covers": []
+    },
+    {
+      "time": "22:00",
+      "templateKey": "rekap_harian",
+      "kind": "recap",
+      "title": "Rekap harian",
+      "vars": {
+        "TANGGAL": "11 Des 2026",
+        "HARI": "Jumat"
+      },
+      "body": "📊 <b>Rekap bZone 11 Des 2026</b>\n\n#1 {{ARAH_1}} · {{HASIL_1}}\n#2 {{ARAH_2}} · {{HASIL_2}}\n#3 {{ARAH_3}} · {{HASIL_3}}\n\nTotal: {{TOTAL_PIPS}} pips · {{MENANG}} menang / {{KALAH}} kalah / {{BATAL}} batal\n<i>Hasil lalu tidak menjamin hasil berikutnya.</i>",
+      "scheduledAt": "2026-12-11T15:00:00.000Z",
+      "covers": []
+    }
+  ]
+}

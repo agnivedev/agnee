@@ -10,6 +10,7 @@ const { createClient } = require('./telegram-api.js');
 const { createChannel } = require('./telegram-channel.js');
 const posting = require('./telegram-posting.js');
 const { parsePayment } = require('./telegram-mayar.js');
+const { registerTelegramPosts } = require('./telegram-posts-routes.js');
 
 const CHANNEL_REF = /^(-?\d{5,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
 const TICK_MS = 60_000;
@@ -41,7 +42,9 @@ function registerTelegram(app, deps) {
     vipChannelId: bot.vipChannelId, vipInviteTtlHours: bot.vipInviteTtlHours, mayarProductMatch: bot.mayarProductMatch,
     postEnabled: bot.postEnabled, postChannelId: bot.postChannelId, postHours: bot.postHours, postTimezone: bot.postTimezone,
     mix: { tips: bot.mixTips, ebook: bot.mixEbook, affiliate: bot.mixAffiliate }, greeting: bot.greeting,
-    status: bot.status, lastError: bot.lastError, mayarWebhookUrl: mayarUrl(bot), ...extra,
+    status: bot.status, lastError: bot.lastError, mayarWebhookUrl: mayarUrl(bot), postMode: bot.postMode,
+    postRatePerMinute: bot.postRatePerMinute, postBannedTerms: bot.postBannedTerms, setupDisclaimer: bot.setupDisclaimer,
+    webhookEnabled: bot.webhookEnabled, ...extra,
   });
   const gate = (request, reply) => {
     if (!isSupervisor(request.agneeSession)) { reply.code(403).send({ error: 'Hanya supervisor yang dapat mengatur Telegram.', code: 'forbidden' }); return false; }
@@ -87,7 +90,7 @@ function registerTelegram(app, deps) {
   });
 
   app.post('/v1/telegram/connect', {
-    schema: { body: { type: 'object', required: ['botToken'], additionalProperties: false, properties: { botToken: { type: 'string', pattern: '^\\d{5,15}:[A-Za-z0-9_-]{30,60}$' } } } },
+    schema: { body: { type: 'object', required: ['botToken'], additionalProperties: false, properties: { botToken: { type: 'string', pattern: '^\\d{5,15}:[A-Za-z0-9_-]{30,60}$' }, webhook: { type: 'boolean' } } } },
   }, async (request, reply) => {
     if (!gate(request, reply)) return;
     const companyId = request.agneeSession.companyId;
@@ -97,8 +100,12 @@ function registerTelegram(app, deps) {
       const other = await database.pool.query('SELECT company_id FROM telegram_bots WHERE bot_id = $1', [me.id]);
       if (other.rows[0] && other.rows[0].company_id !== companyId) return reply.code(409).send({ error: 'Bot ini sudah dipakai company lain.', code: 'bot_taken' });
       await store().upsertBot(companyId, { token, botId: me.id, botUsername: me.username });
+      // webhook:false = bot hanya memposting. Token yang juga dibaca alat lain lewat getUpdates tetap jalan,
+      // karena setWebhook membuat getUpdates ditolak Telegram.
+      const withWebhook = request.body.webhook !== false;
+      await store().updateSettings(companyId, { webhookEnabled: withWebhook });
       const bot = await store().getBot(companyId);
-      await clientFor(bot).setWebhook({ url: webhookUrl(bot), secretToken: bot.webhookSecret });
+      if (withWebhook) await clientFor(bot).setWebhook({ url: webhookUrl(bot), secretToken: bot.webhookSecret });
       await catatAudit(request, 'integration.connected', { entityType: 'integration', entityId: 'telegram', metadata: { integration: 'telegram' } });
       return reply.code(201).send(view(bot));
     } catch (error) {
@@ -118,6 +125,10 @@ function registerTelegram(app, deps) {
           postHours: { type: 'array', minItems: 1, maxItems: 24, items: { type: 'integer', minimum: 0, maximum: 23 } },
           postTimezone: { type: 'string', maxLength: 60 }, greeting: { type: ['string', 'null'], maxLength: 600 },
           mix: { type: 'object', additionalProperties: false, required: ['tips', 'ebook', 'affiliate'], properties: { tips: { type: 'integer' }, ebook: { type: 'integer' }, affiliate: { type: 'integer' } } },
+          postMode: { type: 'string', enum: ['dry_run', 'live'] },
+          postRatePerMinute: { type: 'integer', minimum: 1, maximum: 20 },
+          postBannedTerms: { type: 'array', maxItems: 50, items: { type: 'string', minLength: 1, maxLength: 60 } },
+          setupDisclaimer: { type: ['string', 'null'], maxLength: 300 },
         },
       },
     },
@@ -138,6 +149,9 @@ function registerTelegram(app, deps) {
       Object.assign(rest, { mixTips: mix.tips, mixEbook: mix.ebook, mixAffiliate: mix.affiliate });
     }
     if (rest.mayarProductMatch) rest.mayarProductMatch = rest.mayarProductMatch.map((m) => m.toLowerCase().trim()).filter(Boolean);
+    if (rest.postBannedTerms) rest.postBannedTerms = [...new Set(rest.postBannedTerms.map((m) => m.toLowerCase().trim()).filter(Boolean))];
+    if (rest.setupDisclaimer !== undefined) rest.setupDisclaimer = rest.setupDisclaimer?.trim() || null;
+    if (rest.postMode === 'live' && !(rest.postChannelId || bot.postChannelId)) return reply.code(422).send({ error: 'Isi ID channel posting dulu.', code: 'post_channel_missing' });
     // Channel diperiksa sebelum disimpan: bot harus admin dengan izin undang (VIP) atau kirim pesan (posting).
     try {
       if (rest.vipChannelId) await assertBotAdmin(bot, rest.vipChannelId, 'can_invite_users');
@@ -150,6 +164,10 @@ function registerTelegram(app, deps) {
       return reply.code(422).send({ error: publicErrorMessage(error), code: 'channel_check' });
     }
     await store().updateSettings(companyId, rest);
+    if (rest.postMode && rest.postMode !== bot.postMode) {
+      // Pindah dry-run <-> live: tindakan yang akibatnya keluar dari Agnee, dicatat di jejak audit.
+      await catatAudit(request, 'telegram.post_mode', { entityType: 'integration', entityId: 'telegram', metadata: { from: bot.postMode, to: rest.postMode } });
+    }
     const saved = await store().getBot(companyId);
     return view(saved, { queue: await store().stockByKind(companyId), chats: await store().listChats(companyId, saved.botId) });
   });
@@ -157,7 +175,12 @@ function registerTelegram(app, deps) {
   async function assertBotAdmin(bot, chatRef, permission) {
     const client = clientFor(bot);
     const member = await client.getChatMember(chatRef, bot.botId);
-    const admin = member.status === 'creator' || (member.status === 'administrator' && member[permission] !== false);
+    let admin = member.status === 'creator' || (member.status === 'administrator' && member[permission] !== false);
+    if (!admin && permission === 'can_post_messages' && (member.status === 'member' || (member.status === 'restricted' && member.can_send_messages))) {
+      // Di grup (bukan channel) anggota biasa boleh mengirim pesan; channel tetap wajib admin.
+      const chat = await client.getChat(chatRef);
+      admin = chat.type === 'group' || chat.type === 'supergroup';
+    }
     if (!admin) throw new Error(`Bot belum jadi admin di ${chatRef} dengan izin yang dibutuhkan (${permission}).`);
   }
 
@@ -166,7 +189,7 @@ function registerTelegram(app, deps) {
     const companyId = request.agneeSession.companyId;
     const bot = await store().getBot(companyId);
     if (!bot) return { ok: true, removed: false };
-    await clientFor(bot).deleteWebhook().catch(() => {});
+    if (bot.webhookEnabled) await clientFor(bot).deleteWebhook().catch(() => {});
     const removed = await store().deleteBot(companyId);
     await catatAudit(request, 'integration.disconnected', { entityType: 'integration', entityId: 'telegram', metadata: { integration: 'telegram' } });
     return { ok: true, removed };
@@ -211,14 +234,17 @@ function registerTelegram(app, deps) {
   });
 
   // ── Penyapu posting terjadwal ──
+  const posts = registerTelegramPosts(app, { gate, store, clientFor, publicErrorMessage, catatAudit, log: app.log, pool: () => database.pool });
+
   function startPostingLoop() {
     const timer = setInterval(() => {
       getChannel().postingTick().catch((error) => app.log.warn({ err: error?.message }, 'Posting Telegram terjadwal gagal'));
+      posts.scheduler().tick().catch((error) => app.log.warn({ err: error?.message }, 'Posting Telegram berjadwal gagal'));
     }, TICK_MS);
     timer.unref?.();
   }
 
-  return { getChannel, startPostingLoop, store };
+  return { getChannel, startPostingLoop, store, scheduler: posts.scheduler };
 }
 
 module.exports = { registerTelegram };

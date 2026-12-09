@@ -26,6 +26,22 @@ Kode + migrasi 126 + tes selesai di worktree; detail di `docs/TELEGRAM.md`.
 - [ ] Verifikasi ulang status pembayaran ke API Mayar (sekarang hanya kunci rahasia di URL webhook).
 - [ ] Commit + push hanya atas "commit push" Hanny (cek disk server dan run deploy dulu).
 
+## Posting grup Telegram terjadwal + Pustaka Opit (10 Des 2026, cabang `claude/feat-telegram-channel-b81b2c`)
+Detail `docs/TELEGRAM.md` bagian "Posting grup terjadwal".
+- [ ] Commit sudah di cabang; push/deploy hanya atas "commit push" Hanny (migrasi 127; cek disk dan run lain dulu).
+- [ ] **Dari pemilik:** buat company `pustakaopit`; tempel token bot sendiri (lewat API `webhook:false` karena token
+  dipakai plugin Claude via getUpdates, atau bot/token terpisah); ID grup tes + ID grup VIP; setujui templat di layar.
+- [ ] Uji ke grup tes dengan token asli (HTML, album cover, file_id), baru `live`; kiriman pertama ke grup VIP hanya
+  setelah pemilik setuju di chat.
+- [x] Cek visual lokal 10 Des (server lokal + DB uji): pratinjau HTML, album cover, daftar masalah, Setujui jalan. Tampilan HP belum dicek.
+- [ ] Pilihan "tanpa webhook" di layar sambung bot; buat/edit posting baru dan unggah gambar langsung dari layar.
+- [ ] Update hasil setup sebagai balasan ke pesan setup (`reply_parameters`); rekap otomatis dari hasil yang diisi.
+- [ ] Penjadwal harian otomatis (sekarang `scripts/telegram-daily-plan.js --push` dijalankan manual dari Mac).
+- [ ] Data pemilik: `{{HARI_TIDAK_AKTIF}}`/`{{HARI_TENGGANG}}` (aturan grup tertahan draft sampai diisi), proses pindah
+  IB, minimal deposit, aturan setup bZone tertulis, status izin Valetax (Bappebti), penerima handoff.
+- [ ] Di luar MVP: balas DM/pesan grup dengan AI untuk pustakaopit, cek member aktif dari dashboard IB, remove member
+  otomatis (pengingat pribadi 3 hari sebelumnya).
+
 ## Plan mode chatbot P1–P11 (7 Des 2026)
 Sudah live: audit stuck/lambat, fix slash, P1 departemen, P2 core fix (saklar mati). P4 LIVE 7 Des `b09f8de` (saklar mati).
 - [ ] **P4 Tasks dua arah** (`558f9d8`, migrasi 119, saklar `aiTaskCreate`/`aiTaskRun` mati): LIVE 7 Des `b09f8de` (run 47727456689). 4 keputusan diputuskan Hanny 7 Des: semua sesuai bawaan yang sudah live (task untuk AI hanya supervisor; 10 eksekusi AI/hari/company; AI hanya kirim ke chat yang sudah menulis duluan; tenggat task tanpa jam ikut SLA per prioritas). Kode tidak berubah; teks "menunggu Hanny" di `docs/P4-TASKS-2026-12-06.md` diperbarui di push berikutnya. Sisa: tombol "buat task untuk AI" di inbox, pesan WA ke grup departemen untuk task, jam kirim task AI, cek visual layar.

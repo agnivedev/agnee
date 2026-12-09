@@ -1,5 +1,5 @@
 # Handover · Agnee
-Diperbarui: 7 Des 2026 siang oleh sesi "Agnee · Utama (Supervisor outstanding)" (audit semua md, sinkron dokumen ke cabang `docs/supervisor-sync-071226`). Sebelumnya 7 Des ±00.00 WIB oleh sesi "Agnee · Supervisor" (audit stuck/lambat, fix slash, P1, P2 LIVE; P4 selesai di cabang, belum deploy). Catatan lebih lama (3 Des ke bawah) dipertahankan di bagian "Status lama"; salinan penuh sebelum pembaruan ini: `_arsip/HANDOVER-RIWAYAT-202612-sebelum-7des.md`
+Diperbarui: 10 Des 2026 (bagian Posting grup Telegram terjadwal, sesi telegram-pustakaopit). Sebelumnya 7 Des 2026 siang oleh sesi "Agnee · Utama (Supervisor outstanding)" (audit semua md, sinkron dokumen ke cabang `docs/supervisor-sync-071226`). Sebelumnya 7 Des ±00.00 WIB oleh sesi "Agnee · Supervisor" (audit stuck/lambat, fix slash, P1, P2 LIVE; P4 selesai di cabang, belum deploy). Catatan lebih lama (3 Des ke bawah) dipertahankan di bagian "Status lama"; salinan penuh sebelum pembaruan ini: `_arsip/HANDOVER-RIWAYAT-202612-sebelum-7des.md`
 
 ## Cara pakai
 Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti catatan (perintah di bagian Akses). Akhiri sesi dengan skill `handover`.
@@ -42,6 +42,16 @@ antrean konten, channel terdeteksi otomatis saat bot dijadikan admin. Migrasi 12
 `telegram_content_queue`, `telegram_chats`). `npm test` 2227/2227. Belum diuji dengan token bot asli, webhook Mayar
 asli, maupun model asli; chat Telegram belum tampil di Inbox. Detail: `docs/TELEGRAM.md`. Cara Fera menyambung:
 akun supervisor -> BotFather token -> Kanal -> jadikan bot admin channel -> Muat ulang -> pilih channel -> isi antrean.
+
+## Posting grup Telegram terjadwal + Pustaka Opit (10 Des 2026, cabang `claude/feat-telegram-channel-b81b2c`, BELUM push)
+Lanjutan kanal Telegram untuk tenant baru `pustakaopit` (grup privat "Pustaka Opit VIP", bot @puspa_pustakaopit_bot).
+Basis `origin/main` `d3a7944` (cabang `claude/tahap4-trade-nudge` bukan lebih baru: 7 commit di belakang main).
+Generik, tanpa kode khusus company: jadwal jam tepat, HTML Telegram, album cover, templat disetujui sekali, setup
+trading wajib disetujui orang (juga CHECK DB), mode `dry_run` bawaan bot baru, kata terlarang per company, laju per
+grup, migrasi 127. Layar di Pengaturan > Kanal. Skrip antrean harian `scripts/telegram-daily-plan.js`, tenant draft
+`knowledge/clients/pustakaopit/`. Tes: 55 tes Telegram lulus dengan Postgres lokal. Layar dicek di server lokal.
+Belum: token asli, grup tes, deploy. Langkah pasang + env: `docs/TELEGRAM.md` bagian "Posting grup terjadwal".
+Token Puspa sekarang dibaca plugin Claude lewat getUpdates: sambungkan dengan `webhook:false`, jangan salin token.
 
 ## Status lama (3 Des 2026 dan sebelumnya, tetap berlaku kecuali tertulis lain)
 - **Bull Babe nomor WA:** Rose = Filipina +63 955 822 4733 (`whatsapp-main` `676caf20`) `ready` sejak 22.23 WIB, dipulihkan dari sesi tersimpan (status DB di-set `ready` lalu auto-resume saat deploy `2a9df3f`; tanpa scan). Rosa = XL +62 877 8072 8233 (`whatsapp-2` `f46f6dd1`) `disconnected`: profil sesinya dipulihkan 3 Des 22.49 WIB dari backup `...-2-stale-2026-12-03T14-05-18-210Z` (satu-satunya backup dengan penanda login `last-wid-md`; salinan identik 533 file), profil gagal sebelumnya disimpan sebagai `...-2-replaced-2026-12-03T15-49-39`. **Belum dinyalakan**: Hanny buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f`; kalau sesi masih diterima WhatsApp, tersambung tanpa QR, kalau tidak, muncul QR. `ai_enabled` Bull Babe = true (cek lagi setelah XL ready). `member_chat_funnel` masih 0 baris.

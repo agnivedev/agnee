@@ -18,7 +18,9 @@ const BOT_COLUMNS = `
   mayar_product_match AS "mayarProductMatch", post_enabled AS "postEnabled", post_channel_id AS "postChannelId",
   post_hours AS "postHours", post_timezone AS "postTimezone",
   mix_tips AS "mixTips", mix_ebook AS "mixEbook", mix_affiliate AS "mixAffiliate",
-  greeting, last_post_slot AS "lastPostSlot", status, last_error AS "lastError"`;
+  greeting, last_post_slot AS "lastPostSlot", status, last_error AS "lastError", post_mode AS "postMode",
+  post_rate_per_minute AS "postRatePerMinute", post_banned_terms AS "postBannedTerms", setup_disclaimer AS "setupDisclaimer",
+  webhook_enabled AS "webhookEnabled"`;
 
 const randomKey = (bytes = 24) => crypto.randomBytes(bytes).toString('hex');
 
@@ -60,7 +62,9 @@ function createStore(pool, encryptionKey) {
         enabled: 'enabled', dmEnabled: 'dm_enabled', groupEnabled: 'group_enabled', vipChannelId: 'vip_channel_id',
         vipInviteTtlHours: 'vip_invite_ttl_hours', mayarProductMatch: 'mayar_product_match', postEnabled: 'post_enabled',
         postChannelId: 'post_channel_id', postHours: 'post_hours', postTimezone: 'post_timezone', greeting: 'greeting',
-        mixTips: 'mix_tips', mixEbook: 'mix_ebook', mixAffiliate: 'mix_affiliate',
+        mixTips: 'mix_tips', mixEbook: 'mix_ebook', mixAffiliate: 'mix_affiliate', postMode: 'post_mode',
+        postRatePerMinute: 'post_rate_per_minute', postBannedTerms: 'post_banned_terms', setupDisclaimer: 'setup_disclaimer',
+        webhookEnabled: 'webhook_enabled',
       };
       for (const [key, col] of Object.entries(map)) if (s[key] !== undefined) add(col, s[key]);
       if (!sets.length) return false;
@@ -134,12 +138,12 @@ function createStore(pool, encryptionKey) {
     async listQueue(companyId, { status = null, limit = 100 } = {}) {
       const r = await pool.query(`SELECT id, kind, body, link_url AS "linkUrl", photo_url AS "photoUrl", status, attempts,
           last_error AS "lastError", posted_at AS "postedAt", created_at AS "createdAt"
-        FROM telegram_content_queue WHERE company_id = $1 AND ($2::text IS NULL OR status = $2)
+        FROM telegram_content_queue WHERE company_id = $1 AND scheduled_at IS NULL AND ($2::text IS NULL OR status = $2)
         ORDER BY created_at DESC LIMIT $3`, [companyId, status, limit]);
       return r.rows;
     },
     async deleteItem(companyId, id) {
-      const r = await pool.query(`DELETE FROM telegram_content_queue WHERE company_id = $1 AND id = $2 AND status <> 'posting'`, [companyId, id]);
+      const r = await pool.query(`DELETE FROM telegram_content_queue WHERE company_id = $1 AND id = $2 AND status <> 'posting' AND scheduled_at IS NULL`, [companyId, id]);
       return r.rowCount > 0;
     },
     async rememberChat(companyId, botId, chat) {
@@ -163,11 +167,11 @@ function createStore(pool, encryptionKey) {
     },
     async stockByKind(companyId) {
       const r = await pool.query(`SELECT kind, COUNT(*)::int AS n FROM telegram_content_queue
-        WHERE company_id = $1 AND status = 'queued' GROUP BY kind`, [companyId]);
+        WHERE company_id = $1 AND status = 'queued' AND scheduled_at IS NULL GROUP BY kind`, [companyId]);
       return Object.fromEntries(r.rows.map((row) => [row.kind, row.n]));
     },
     async recentPostedKinds(companyId, limit = 20) {
-      const r = await pool.query(`SELECT kind FROM telegram_content_queue WHERE company_id = $1 AND status = 'posted'
+      const r = await pool.query(`SELECT kind FROM telegram_content_queue WHERE company_id = $1 AND status = 'posted' AND scheduled_at IS NULL
         ORDER BY posted_at DESC LIMIT $2`, [companyId, limit]);
       return r.rows.map((row) => row.kind).reverse();
     },
@@ -175,7 +179,7 @@ function createStore(pool, encryptionKey) {
     async takeNext(companyId, kind) {
       const r = await pool.query(`
         UPDATE telegram_content_queue SET status = 'posting', attempts = attempts + 1, taken_at = NOW()
-         WHERE id = (SELECT id FROM telegram_content_queue WHERE company_id = $1 AND kind = $2 AND status = 'queued'
+         WHERE id = (SELECT id FROM telegram_content_queue WHERE company_id = $1 AND kind = $2 AND status = 'queued' AND scheduled_at IS NULL
                       ORDER BY created_at ASC FOR UPDATE SKIP LOCKED LIMIT 1)
         RETURNING id, kind, body, link_url AS "linkUrl", photo_url AS "photoUrl", attempts`, [companyId, kind]);
       return r.rows[0] || null;

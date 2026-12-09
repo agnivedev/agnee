@@ -18286,6 +18286,9 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     },
   });
 
+  // Penyapu posting berjadwal, juga dipakai tes dan skrip dry-run (tick dengan jam tertentu).
+  app.decorate('telegramScheduler', telegram.scheduler);
+
   app.decorate('startWhatsapp', async () => {
     if (!config.startupEnabled || config.demoMode) return;
 

@@ -1,0 +1,122 @@
+{
+  "_catatan": "Rencana posting harian Pustaka Opit VIP (jadwal usulan playbook, WIB). Setup selalu draft kosong: angka hanya diisi trader pemilik.",
+  "timezone": "Asia/Jakarta",
+  "settings": {
+    "postBannedTerms": [
+      "broker",
+      "rebate",
+      "cashback"
+    ],
+    "setupDisclaimer": "Edukasi, bukan saran investasi. Trading berisiko.",
+    "postRatePerMinute": 15
+  },
+  "slots": [
+    {
+      "time": "07:30",
+      "template": "setup_baru",
+      "title": "Setup #1 (sesi Asia)",
+      "setupNo": 1
+    },
+    {
+      "time": "09:00",
+      "template": "album_ebook",
+      "generator": "ebook_album"
+    },
+    {
+      "time": "12:00",
+      "template": "ajakan_ib"
+    },
+    {
+      "time": "14:00",
+      "template": "setup_baru",
+      "title": "Setup #2 (London)",
+      "setupNo": 2
+    },
+    {
+      "time": "16:00",
+      "template": "ea_dewa",
+      "days": [
+        "mon",
+        "wed",
+        "fri"
+      ],
+      "otherwise": {
+        "template": "aturan_grup"
+      }
+    },
+    {
+      "time": "19:30",
+      "template": "setup_baru",
+      "title": "Setup #3 (New York)",
+      "setupNo": 3
+    },
+    {
+      "time": "22:00",
+      "template": "rekap_harian"
+    }
+  ],
+  "ebook": {
+    "albumSize": 3,
+    "rotationStart": "2026-12-11",
+    "themes": [
+      {
+        "label": "Akun kecil & risiko",
+        "match": {
+          "bundle": "B1"
+        }
+      },
+      {
+        "label": "Rencana trading",
+        "match": {
+          "kategori": "SYS"
+        }
+      },
+      {
+        "label": "Teknikal",
+        "match": {
+          "kategori": "TA"
+        }
+      },
+      {
+        "label": "Indikator",
+        "match": {
+          "kategori": "IND"
+        }
+      },
+      {
+        "label": "Tool MT5 & TradingView",
+        "match": {
+          "kategori": "TOOL"
+        }
+      },
+      {
+        "label": "Psikologi",
+        "match": {
+          "kategori": "PSY"
+        }
+      },
+      {
+        "label": "Jam & sesi",
+        "match": {
+          "kategori": "DSR"
+        }
+      }
+    ],
+    "provenFirst": [
+      "SYS-PLAN-02",
+      "TA-SR-01",
+      "IND-BB-01",
+      "TOOL-MT5-01",
+      "TA-CDL-01",
+      "TOOL-TV-01",
+      "DSR-SESI-01"
+    ],
+    "numberEmoji": [
+      "1️⃣",
+      "2️⃣",
+      "3️⃣",
+      "4️⃣",
+      "5️⃣"
+    ]
+  }
+}

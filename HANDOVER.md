@@ -1,13 +1,13 @@
 # Handover · Agnee
-Diperbarui: 10 Des 2026 (bagian Posting grup Telegram terjadwal, sesi telegram-pustakaopit). Sebelumnya 7 Des 2026 siang oleh sesi "Agnee · Utama (Supervisor outstanding)" (audit semua md, sinkron dokumen ke cabang `docs/supervisor-sync-071226`). Sebelumnya 7 Des ±00.00 WIB oleh sesi "Agnee · Supervisor" (audit stuck/lambat, fix slash, P1, P2 LIVE; P4 selesai di cabang, belum deploy). Catatan lebih lama (3 Des ke bawah) dipertahankan di bagian "Status lama"; salinan penuh sebelum pembaruan ini: `_arsip/HANDOVER-RIWAYAT-202612-sebelum-7des.md`
+Diperbarui: 10 Des 2026 oleh sesi "Agnee · Supervisor (induk)" (prod `1cf4ada`: Classai cadangan, kanal + posting grup Telegram, pustakaopit; sidebar dirapikan dan 23 sesi selesai diarsipkan). Sebelumnya 10 Des (bagian Posting grup Telegram, sesi telegram-pustakaopit) dan 8 Des (sinkron ke `ebd2ffa`: P1–P4, kontrak integrasi, harga ke Topik, penjaga bocoran, gambar panduan). Catatan 3 Des ke bawah dipertahankan di "Status lama"; riwayat penuh versi lama: `_arsip/` di checkout utama.
 
 ## Cara pakai
 Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti catatan (perintah di bagian Akses). Akhiri sesi dengan skill `handover`.
 
 **Peringatan checkout:** folder ini (`~/Code/agnive/agnee`) ada di cabang lama `fix/wa-tuli-watchdog`, 212 commit di belakang `origin/main`, dan berisi WIP sesi lain di `src/`, `web/`, `package*.json`. Baca kode terbaru dengan `git show origin/main:<path>`; kerja kode di worktree baru dari `origin/main`.
 
-## Status sekarang (6–7 Des 2026, sesi "Agnee · Supervisor")
-Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, push/deploy hanya atas "commit push" Hanny. Prod terakhir = `origin/main` `c1e0630` (P3, 7 Des, run 47776060083); sebelumnya `b09f8de` (P4) dan `b278a97` (run 47671445419 success, migrasi 118 terpasang, app/mcp/postgres healthy; dicek ulang 7 Des siang: SHA prod sama, disk 89% sisa 2,3 GB, `nproc` 1).
+## Status sekarang (8 Des 2026)
+Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, push/deploy hanya atas "commit push" Hanny. Prod terakhir = `origin/main` `ebd2ffa` (run 47875130612 success, dicek 8 Des: app/mcp healthy 18 jam, migrasi terakhir 125, tabel `tasks` ada, disk 89% sisa ±2,2 GB, batas deploy 2 GB, `nproc` 1).
 
 **LIVE dan terverifikasi (deploy 6 Des):**
 - `7887aa8` Audit stuck & lambat: 13 temuan (index chat migrasi 117, `statement_timeout` 60 dtk, pemulih nomor `error` `src/wa-error-recovery.js`, dialog Connect jujur) + gerbang memori Chromium (`src/memory-gate.js`, volume `/host-cgroup`; `WA_CHROMIUM_LEAN=0` mematikan). Dokumen: `docs/AUDIT-STUCK-LAMBAT-2026-12-04.md`.
@@ -18,7 +18,17 @@ Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, 
 **LIVE 7 Des 2026 08.20 WIB: `b09f8de` (run 47727456689 success, test + deploy; migrasi 119 `tasks` terpasang, tabel kosong; app/mcp healthy, Rose `ready`):**
 - P4 Tasks dua arah: commit `558f9d8` (17 file, migrasi 119 `tasks`), tes dijalankan ulang oleh supervisor dengan Postgres lokal sebelum push. Alat `buat_tugas` (AI ke departemen), task manusia ke AI lewat penyapu `sweepTasks`, layar Tasks 5 tab. Saklar `aiTaskCreate`/`aiTaskRun` mati bawaan. Status + 4 keputusan menunggu Hanny: `docs/P4-TASKS-2026-12-06.md` (di cabang itu).
 
-**Plan mode chatbot** (`docs/PLAN-MODE-CHATBOT-2026-12-04.md`, versi terbaru ada di `origin/main`; salinan untracked di checkout ini usang): urutan P1 selesai, P2 selesai, P4 selesai di cabang. Belum dimulai: P3 (follow-up general, desain 29 Nov), P5 (persona + kontak karyawan/vendor), lalu P6 lapisan prompt, P7 mode pack Sales+CS (butuh P5+P6), P8 mode per chat, P9-P11. Cabang lokal `claude/mode-chatbot-f1` (`2da41d9`) hanya pembawa dokumen rencana, belum push; isinya sudah diambil P2/P4, boleh dibuang.
+**LIVE 7–8 Des 2026 (urut deploy):**
+- `b09f8de` P4 Tasks dua arah (migrasi 119, saklar mati), `c1e0630` P3 follow-up general (migrasi 120, kartu mengikuti fitur aktif company, perilaku TM tidak berubah).
+- `60b77cb` Kontrak integrasi pihak ketiga v1.0 (`docs/KONTRAK-INTEGRASI.md`, migrasi 121 `integration_installs` + 122): paket zip deklaratif, penjaga angka/status generik, layar Pasang integrasi (unggah hanya platform admin).
+- `555673d` (run 47844690365): harga hanya dari Topik playbook atau integrasi, bukan dari Umum (migrasi 123 netralkan saklar `allow_playbook_prices`, 124 Topik bawaan); harga TM, Bull Babe, ESBEJE dipindah ke Topik lewat `scripts/move-prices-to-topic.js` (cadangan `/opt/agnee/backups/harga-ke-topik/`); `INTEGRATION_CONTRACT_COMPANIES=*` di `.env` server (salinan lama `/root/agnee-env-backup-pre-kontrak-*`). BELUM diuji dengan model asli: balasan harga TM/Bull Babe/ESBEJE sesudah kontrak nyala.
+- `c3addf2` + `f8157b7`: saran "/" tetap jalan saat saklar AI mati, sejalur dengan balasan otomatis, cache saran dibuang saat chat berubah.
+- `d59dce6`: alasan internal hasil alat tidak lagi sampai ke customer (`src/internal-leak-guard.js`, field `rahasia`), semua company.
+- `ebd2ffa`: Latih AI > tab "Gambar panduan" + alat `kirim_gambar` (migrasi 125, maks 2 gambar/balasan); pagar akhir buang pertanyaan ulang yang sudah dijawab dan menyisipkan "(jangan kirim password ya)". Produksi 0 gambar sampai Hanny mengunggah; belum diuji ke Rose di WA asli.
+
+**Aturan produk baru (Hanny 7 Des):** tidak boleh fitur atau kode khusus satu-dua company; beda antar company hanya lewat data dan setelan (memory `feedback-tanpa-fitur-khusus-company.md`). Utang yang ada, jangan ditiru: migrasi 122 `UPDATE ... slug='esbeje'`, alat member/Connect Bull Babe digating env ke satu company, allow-list chat NERVA.
+
+**Plan mode chatbot** (`docs/PLAN-MODE-CHATBOT-2026-12-04.md`, versi terbaru ada di `origin/main`; salinan untracked di checkout ini usang): P1, P2, P3, P4 LIVE (saklar P2/P4 mati). Belum dimulai: P5 (persona + kontak karyawan/vendor), lalu P6 lapisan prompt, P7 mode pack Sales+CS (butuh P5+P6), P8 mode per chat, P9-P11. Cabang lokal `claude/mode-chatbot-f1` (`2da41d9`) hanya pembawa dokumen rencana, belum push; isinya sudah diambil P2/P4, boleh dibuang.
 
 **Nomor WA Bull Babe:** Rose/Filipina `whatsapp-main` `ready` (dicek 6 Des 15.15 UTC). Rosa/XL `whatsapp-2` `disconnected` sejak 4 Des 12.10 WIB; Hanny menunda ("Nanti"), perlu buka `?connect=f46f6dd1-3196-43ac-838f-dd22e424735f` (mungkin QR). Host LXC masih 1 vCPU / 2 GB, disk 89% (sisa ±2,3 GB; batas deploy 2 GB, `DEPLOY_MIN_FREE_MB`): deploy berikutnya makin dekat ke batas, cek `df -m /` dulu.
 
@@ -78,7 +88,7 @@ Token Puspa sekarang dibaca plugin Claude lewat getUpdates: sambungkan dengan `w
 ## Cabang, PR, deploy
 | Cabang / worktree | Isi | Status |
 |---|---|---|
-| `main` | semua fitur live; terakhir P2 `b278a97` (6 Des 2026) | cek `git log -1 origin/main` dan SHA prod |
+| `main` | semua fitur live; terakhir `ebd2ffa` (8 Des 2026) | cek `git log -1 origin/main` dan SHA prod |
 | `claude/p4-tasks-b73d96` (worktree `p4-tasks-b73d96`) | P4 Tasks dua arah `558f9d8`, migrasi 119 | LIVE `b09f8de`; worktree boleh dibersihkan |
 | worktree `fix-stuck-lambat-3ba240`, `silly-mclaren-e29cad` (slash), `p1-departemen-a68f40`, `p2-core-fix-233fa0` | isinya sudah di `main` | boleh dibersihkan (`git worktree remove`) setelah sesinya diarsipkan |
 | checkout ini `fix/wa-tuli-watchdog` | WIP sesi lain di `src/`, `web/`, `package*.json` | jangan commit dari sini; pemilik WIP memutuskan |
@@ -103,7 +113,7 @@ Sesi di sidebar app (Mac lama): **"Agnee · Utama" (sesi induk semua pekerjaan A
 - [ ] Nyalakan saklar P2/P4 per company hanya setelah putar ulang offline dan atas perintah Hanny.
 - [ ] Satu chat asli ke Rose/Rosa untuk membuktikan `chat_started` sampai ke WP (`member_chat_funnel.chat_started_sent_at` terisi, user meta `bb_wa_funnel` di WP).
 - [ ] Tim Citilux scan QR WhatsApp utama (`waiting_for_qr` sejak 26 Nov); sampai itu laporan supervisor dan balasan inbox Citilux tidak terkirim.
-- [ ] Setujui desain follow-up general dari sesi "Follow-up otomatis: tahap umum, bukan khusus ESBEJE".
+- [x] Desain follow-up general disetujui dan LIVE sebagai P3 (`c1e0630`, 7 Des).
 - [ ] Tim ESBEJE scan QR WhatsApp utama, lalu nyalakan AI ESBEJE (sudah disetujui Hanny 28 Nov).
 - [ ] Kunci Lalamove production, rekening ESBEJE, alamat toko Cisauk.
 - [ ] **Hanny: buka `https://app.agnee.agnive.co/?connect=f46f6dd1-3196-43ac-838f-dd22e424735f` (XL / Rosa).** Profil sesi sudah dipulihkan dari backup; bila WhatsApp masih menerimanya, tersambung tanpa QR, bila tidak, pindai QR dari HP XL. Sesudah `ready`: cek `ai_enabled` Bull Babe.

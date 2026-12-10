@@ -349,3 +349,21 @@ test('GUIDE: urutan sebelum connect berakhir di wizard Hubungkan broker, nomor a
   assert.match(f.GUIDE, /Nomor akun trading TIDAK diminta lewat chat/);
   assert.doesNotMatch(f.GUIDE, /→ email login broker \+ nomor akun \(ajukan_connect\)/);
 });
+
+test('chat_started tidak membawa broker tebakan teks chat (kasus #900097: Valetax di form, HFM di teks)', () => {
+  const state = { broker: 'hfm', prefill: true, lang: 'id', answers: {} };
+  assert.equal(f.chatStartedData(state).broker, undefined);
+  assert.equal(f.chatStartedData(state).prefill, true);
+  assert.equal(f.chatStartedData(state).lang, 'id');
+});
+
+test('chat_started memakai broker dari WP (pilihan form) bila ada', () => {
+  const state = { broker: 'hfm', prefill: true, lang: 'id', answers: { wp: { stage: 'broker_signup', broker: 'valetax' } } };
+  assert.equal(f.chatStartedData(state).broker, 'Valetax');
+});
+
+test('brokerFromChat: teks chat hanya mengisi bila broker kosong, tidak pernah menimpa', () => {
+  assert.equal(f.brokerFromChat('valetax', 'hfm'), 'valetax');
+  assert.equal(f.brokerFromChat(null, 'hfm'), 'hfm');
+  assert.equal(f.brokerFromChat('', null), null);
+});

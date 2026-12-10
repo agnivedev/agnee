@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed
+- **Event `chat_started` tidak lagi menimpa broker pilihan form (kasus #900097: Valetax di form, tercatat HFM karena teks chat).**
+  `chatStartedData` hanya mengirim broker dari WP (`answers.wp.broker`); broker tebakan teks chat tidak dikirim. Teks chat
+  hanya mengisi broker bila kosong (`brokerFromChat`), dan broker dari WP menang atas isian dari chat (`rememberWpStage`).
+  Penimpaan di sisi WP ada di `bullbabe` `plugin/bull-babe-fx-social/modules/agnee-funnel.php:213` (`record()`), belum diubah.
+
 ### Added
 - **Rosa: tiga jalur akun broker (belum punya / masih di IB lain / tidak tahu IB), belum deploy.** Keputusan Hanny 10 Des 2026.
   Tiga teks prefill (ID+EN, toleran huruf/spasi/koma) dikenali dengan `path` `new | other_ib | unknown_ib`; tahap WP baru

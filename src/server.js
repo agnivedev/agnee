@@ -2794,7 +2794,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         changes.prefill = true;
         changes.lang = prefill.lang;
         changes.prefillBrokerText = prefill.brokerText;
-        if (prefill.broker) changes.broker = prefill.broker;
+        const textBroker = memberWaFunnel.brokerFromChat(row.broker, prefill.broker);
+        if (textBroker && textBroker !== row.broker) changes.broker = textBroker;
       }
       const answers = { ...(row.answers || {}) };
       // Jalur akun broker dari teks prefill (new | other_ib | unknown_ib): dipakai bila WP belum mengirim tahap.
@@ -2828,7 +2829,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Event dikirim tanpa menahan balasan; penanda sudah dipasang di atas dan dilepas bila WP tidak menjawab ok.
     for (const type of events) {
       const data = type === 'chat_started'
-        ? { broker: state.broker ? memberWaFunnel.BROKERS[state.broker].name : undefined, prefill: Boolean(state.prefill), lang: state.lang }
+        ? memberWaFunnel.chatStartedData(state)
         : { broker: state.broker ? memberWaFunnel.BROKERS[state.broker].name : undefined };
       memberWaFunnel.sendEventDetail(cfg, { type, phone, chatId, data })
         .then(({ ok, wp }) => (ok
@@ -6048,7 +6049,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       await store.patch(companyId, chatId, { lastInboundAt: new Date() });
       if (row.chatStartedSentAt) return;
       await store.patch(companyId, chatId, { chatStartedSentAt: new Date() });
-      const { ok, wp } = await memberWaFunnel.sendEventDetail(cfg, { type: 'chat_started', phone, chatId, data: { prefill: Boolean(row.prefill), lang: row.lang || undefined } });
+      const { ok, wp } = await memberWaFunnel.sendEventDetail(cfg, { type: 'chat_started', phone, chatId, data: memberWaFunnel.chatStartedData(row) });
       if (!ok) await store.patch(companyId, chatId, { chatStartedSentAt: null });
       else if (wp) await rememberWpStage(companyId, chatId, wp, store);
     } catch (error) {
@@ -6067,7 +6068,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       const st = store || memberWaFunnelStore.createStore(database.pool);
       const { row } = await st.ensure(companyId, chatId, { broker: wp.broker || null });
       const answers = { ...(row?.answers || {}), wp: { ...wp, at: new Date().toISOString() } };
-      await st.patch(companyId, chatId, { answers, ...(!row?.broker && wp.broker ? { broker: wp.broker } : {}) });
+      await st.patch(companyId, chatId, { answers, ...(wp.broker && wp.broker !== row?.broker ? { broker: wp.broker } : {}) });
     } catch (error) {
       app.log.warn({ err: error, companyId }, 'Tahap member dari WP tidak tersimpan');
     }

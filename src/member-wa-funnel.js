@@ -672,6 +672,23 @@ async function sendEvent(cfg, event, opts = {}) {
   return (await sendEventDetail(cfg, event, opts)).ok;
 }
 
+/**
+ * Broker yang boleh diisi dari teks chat: hanya bila belum ada broker tercatat (form situs / WP / jawaban sebelumnya).
+ * Teks chat tidak pernah menimpa broker yang sudah ada.
+ */
+function brokerFromChat(existing, fromText) {
+  return existing || fromText || null;
+}
+
+/**
+ * Data event chat_started. Broker hanya dikirim bila datang dari WordPress (answers.wp.broker, pilihan di form daftar).
+ * Broker hasil tebakan teks chat tidak dikirim: WP menyimpannya ke bb_wa_funnel.broker dan menimpa pilihan form.
+ */
+function chatStartedData(state = {}) {
+  const key = brokerKey(String(state.answers?.wp?.broker || ''));
+  return { broker: key ? BROKERS[key].name : undefined, prefill: Boolean(state.prefill), lang: state.lang || undefined };
+}
+
 /** Data event qualified: jawaban baku + broker. */
 function qualifiedData(state) {
   const a = state.answers || {};
@@ -701,5 +718,5 @@ module.exports = {
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
   WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, moveDoneText, brokerCheckText, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
-  readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
+  brokerFromChat, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

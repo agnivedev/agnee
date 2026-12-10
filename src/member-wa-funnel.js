@@ -25,6 +25,7 @@ const crypto = require('node:crypto');
  */
 
 const TIMEOUT_MS = 8000;
+const ACCOUNT_PATH_MESSAGE_KEYS = ['broker_signup', 'broker_move', 'broker_move_tim', 'broker_check', 'broker_move_hubungkan'];
 
 /* ── Broker ──────────────────────────────────────────────────────────── */
 
@@ -76,8 +77,11 @@ const CONNECT_VIDEO = 'https://youtu.be/EHt2E3863M4'; // video cara hubungkan ak
 /* ── Tahap dari WordPress (kontrak 4 Des 2026) ───────────────────────── */
 
 // WP mengirim tahap ringkas member di respons event/member-create, di cek_member, dan di sinkron tahap:
-// broker_signup (akun Bull Babe jadi, akun broker belum dibuat) | no_account | pending | connected | trading.
-const WP_STAGES = ['broker_signup', 'no_account', 'pending', 'connected', 'trading'];
+// broker_signup (akun Bull Babe jadi, akun broker belum dibuat) | broker_move | broker_check | no_account | pending | connected | trading.
+// Tiga jalur akun broker (keputusan Hanny 10 Des 2026): broker_signup = belum punya akun, broker_move = sudah punya
+// tapi masih di IB lain, broker_check = sudah punya tapi tidak tahu IB-nya. Ketiganya pra-Connected.
+const WP_STAGES = ['broker_signup', 'broker_move', 'broker_check', 'no_account', 'pending', 'connected', 'trading'];
+const ACCOUNT_PATH_STAGES = ['broker_signup', 'broker_move', 'broker_check'];
 
 /** Rapikan {stage, broker, broker_url} dari WP. broker_url hanya link /go/ resmi; selain itu dibuang. */
 function wpStageInfo(body) {
@@ -91,23 +95,36 @@ function wpStageInfo(body) {
 
 /* ── Prefill dan bahasa ──────────────────────────────────────────────── */
 
-// Teks prefill dikunci di situs (plan 2.2, D2). Toleran terhadap huruf besar, spasi ganda,
-// tanda baca di ujung, dan "daftar" vs "mendaftar".
-const PREFILL_ID = /^\s*(?:halo|hai|hi|min|kak)?[\s,!]*saya\s+(?:mau|ingin|pengen)\s+(?:mendaftar|daftar)\s+akun\s+(.{2,40}?)\s*[.!?]*\s*$/i;
-const PREFILL_EN = /^\s*(?:hi|hello|hey)?[\s,!]*i\s+(?:want|would\s+like|wanna)\s+to\s+register\s+(?:an?\s+)?(.{2,40}?)\s+account\s*[.!?]*\s*$/i;
+// Teks prefill dikunci di situs (plan 2.2, D2; tiga jalur 10 Des 2026). Toleran terhadap huruf besar, spasi ganda,
+// koma/tanda baca, dan "daftar" vs "mendaftar". Jalur: new (belum punya akun), other_ib (punya, masih di IB lain),
+// unknown_ib (punya, tidak tahu IB-nya).
+const GREET = '(?:halo|hai|hi|min|kak)?[\\s,!]*';
+const PREFILL_ID = new RegExp(`^\\s*${GREET}saya\\s+(?:mau|ingin|pengen)\\s+(?:mendaftar|daftar)\\s+akun\\s+(.{2,40}?)\\s*[.!?]*\\s*$`, 'i');
+const PREFILL_EN = new RegExp(`^\\s*(?:hi|hello|hey)?[\\s,!]*i\\s+(?:want|would\\s+like|wanna)\\s+to\\s+register\\s+(?:an?\\s+)?(.{2,40}?)\\s+account\\s*[.!?]*\\s*$`, 'i');
+const PREFILL_ID_OTHER = new RegExp(`^\\s*${GREET}saya\\s+(?:sudah|udah)\\s+punya\\s+akun\\s+(.{2,40}?)[\\s,;]*(?:tapi|namun)\\s+masih\\s+(?:di|ada\\s+di)\\s+ib\\s+lain\\s*[.!?]*\\s*$`, 'i');
+const PREFILL_ID_UNKNOWN = new RegExp(`^\\s*${GREET}saya\\s+(?:sudah|udah)\\s+punya\\s+akun\\s+(.{2,40}?)[\\s,;]*(?:tapi|namun)\\s+(?:tidak|nggak|gak|ga|belum)\\s+tahu\\s+ib(?:\\s*-?\\s*nya)?\\s*[.!?]*\\s*$`, 'i');
+const PREFILL_EN_OTHER = new RegExp(`^\\s*(?:hi|hello|hey)?[\\s,!]*i\\s+already\\s+have\\s+(?:an?\\s+)?(.{2,40}?)\\s+account[\\s,;]*but\\s+(?:it\\s+is|it's|its)\\s+still\\s+(?:under|with|in)\\s+another\\s+ib\\s*[.!?]*\\s*$`, 'i');
+const PREFILL_EN_UNKNOWN = new RegExp(`^\\s*(?:hi|hello|hey)?[\\s,!]*i\\s+already\\s+have\\s+(?:an?\\s+)?(.{2,40}?)\\s+account[\\s,;]*but\\s+i\\s+(?:do\\s+not|don't|dont)\\s+know\\s+which\\s+ib\\s+(?:it\\s+is|it's|its)\\s+(?:under|with|in)\\s*[.!?]*\\s*$`, 'i');
+
+const PREFILL_PATTERNS = [
+  [PREFILL_ID_OTHER, 'id', 'other_ib'], [PREFILL_ID_UNKNOWN, 'id', 'unknown_ib'],
+  [PREFILL_EN_OTHER, 'en', 'other_ib'], [PREFILL_EN_UNKNOWN, 'en', 'unknown_ib'],
+  [PREFILL_EN, 'en', 'new'], [PREFILL_ID, 'id', 'new'],
+];
 
 /**
- * Pesan pertama dari tombol Daftar di situs. Hasil { lang, broker (kunci atau null), brokerText }
- * atau null bila bukan teks prefill. Broker yang tidak dikenal tetap prefill (broker ditanya ulang).
+ * Pesan pertama dari tombol di situs. Hasil { lang, path ('new' | 'other_ib' | 'unknown_ib'), broker (kunci atau null),
+ * brokerText } atau null bila bukan teks prefill. Broker yang tidak dikenal tetap prefill (broker ditanya ulang).
  */
 function detectPrefill(text) {
-  const line = String(text || '').split(/\r?\n/)[0].slice(0, 120);
-  let m = line.match(PREFILL_EN);
-  let lang = 'en';
-  if (!m) { m = line.match(PREFILL_ID); lang = 'id'; }
-  if (!m) return null;
-  const brokerText = m[1].replace(/\s+/g, ' ').trim();
-  return { lang, broker: brokerKey(brokerText), brokerText: brokerText.slice(0, 40) };
+  const line = String(text || '').split(/\r?\n/)[0].slice(0, 160);
+  for (const [re, lang, path] of PREFILL_PATTERNS) {
+    const m = line.match(re);
+    if (!m) continue;
+    const brokerText = m[1].replace(/\s+/g, ' ').trim();
+    return { lang, path, broker: brokerKey(brokerText), brokerText: brokerText.slice(0, 40) };
+  }
+  return null;
 }
 
 const EN_WORDS = /\b(i|i'm|im|you|your|want|register|account|how|what|please|thanks|thank|hello|yes|no|already|have|my|is|are|the|do|does|can)\b/gi;
@@ -130,6 +147,10 @@ const ANSWER_VALUES = {
   sudah_deposit: ['sudah', 'belum'],
   sudah_posisi: ['sudah', 'belum'],
   sudah_share: ['sudah', 'belum'],
+  // Jalur broker_move / broker_check (10 Des 2026): hasil cek IB akun (bull_babe = terbaca di bawah IB Bull Babe,
+  // belum = tidak terbaca di bawah Bull Babe, tidak_bisa_dicek) dan apakah member sudah memindahkan IB-nya.
+  ib_status: ['bull_babe', 'belum', 'tidak_bisa_dicek'],
+  sudah_pindah_ib: ['sudah', 'belum'],
 };
 const PRE_CONNECT = ['paham_rebate', 'broker_biasa', 'punya_akun', 'frekuensi'];
 
@@ -193,18 +214,29 @@ function guidanceFor(state) {
  *     (tahap pending/no_account, atau cek_member menemukan member) + belum ada nomor akun/bukti.
  * Member yang akunnya dibuat dari chat ini (memberStatus created) tetap memakai alur tanya-jawab lama.
  */
-function brokerSignupMode(state = {}) {
+function accountPath(state = {}) {
   const rank = state.memberStage ? STAGE_RANK[state.memberStage] ?? -1 : -1;
-  if (rank >= STAGE_RANK.connected || state.connectSubmitted || state.hasAccountNumber) return false;
-  if (state.memberStatus === 'created') return false;
+  if (rank >= STAGE_RANK.connected || state.connectSubmitted || state.hasAccountNumber) return null;
+  if (state.memberStatus === 'created') return null;
   const wp = state.wp?.stage || null;
-  if (wp === 'connected' || wp === 'trading') return false;
-  if (wp === 'broker_signup') return true;
-  if (!state.prefill) return false;
-  if (wp === 'pending' || wp === 'no_account') return true;
-  if (state.memberStatus === 'exists' || state.lookupFound) return true;
+  if (wp === 'connected' || wp === 'trading') return null;
+  // Jalur sudah punya akun (broker_move/broker_check): WP yang menentukan; kalau WP belum ter-deploy atau belum
+  // menjawab, kata-kata member sendiri di teks prefill (answers.jalur) dipakai. Ucapan member lebih spesifik dari
+  // broker_signup, jadi menang atas tahap broker_signup yang telat.
+  if (wp === 'broker_move' || wp === 'broker_check') return wp;
+  const own = state.prefill ? { other_ib: 'broker_move', unknown_ib: 'broker_check' }[state.answers?.jalur] || null : null;
+  if (own && (wp === 'broker_signup' || wp === 'pending' || wp === 'no_account' || state.memberStatus === 'exists' || state.lookupFound || state.memberStage === 'signup')) return own;
+  if (wp === 'broker_signup') return 'broker_signup';
+  if (!state.prefill) return null;
+  if (wp === 'pending' || wp === 'no_account') return 'broker_signup';
+  if (state.memberStatus === 'exists' || state.lookupFound) return 'broker_signup';
   // Tahap Agnee 'signup' datang dari pendaftaran situs; 'processing' bisa berarti nomor akun sudah diajukan.
-  return state.memberStage === 'signup';
+  return state.memberStage === 'signup' ? 'broker_signup' : null;
+}
+
+/** Pendaftar baru (akun broker belum ada). Tetap ada karena dipakai pemanggil lama. */
+function brokerSignupMode(state = {}) {
+  return accountPath(state) === 'broker_signup';
 }
 
 /** Link daftar broker: dari WP bila ada, selain itu dibangun dari nama broker. */
@@ -243,6 +275,137 @@ function brokerSignupText({ lang = 'id', name = '', broker = '', url = '' } = {}
   ].join('\n');
 }
 
+/*
+ * Jalur pindah IB per broker. Disalin dari tabel Plan B di playbooks/bull-babe-capital/umum.md (test memastikan
+ * kode IB-nya sama). null = jalur belum tercatat: Rosa meneruskan ke tim dan TIDAK mengarang jalurnya.
+ * Valetax: "Tetapkan Akun" satu akun, bukan "Ganti Mitra" (itu memindahkan SEMUA akun member).
+ */
+const MOVE_IB = {
+  valetax: {
+    id: 'buka Pengaturan Akun > Mitra Saya, lalu pakai "Tetapkan Akun" untuk akun trading itu ke mitra Bull Babe (kode IB 7583914)',
+    en: 'open Account Settings > My Partner, then use "Assign Account" to put that trading account under the Bull Babe partner (IB code 7583914)',
+  },
+  puprime: {
+    id: 'buka Profile > Transfer IB/CPA, lalu pindahkan ke kode IB 27136264 (bisa sekali per 72 jam, posisi terbuka ditutup dulu)',
+    en: 'open Profile > Transfer IB/CPA and move it to IB code 27136264 (once per 72 hours, close open positions first)',
+  },
+  vtmarkets: {
+    id: 'buka Profile > Transfer IB/CPA, lalu isi kode IB 34904799',
+    en: 'open Profile > Transfer IB/CPA and enter IB code 34904799',
+  },
+  vantage: {
+    id: 'buka Profile > Transfer IB/CPA (secure.vantagemarkets.com/profile/transfer-ib-affiliate), lalu isi kode IB 36012709',
+    en: 'open Profile > Transfer IB/CPA (secure.vantagemarkets.com/profile/transfer-ib-affiliate) and enter IB code 36012709',
+  },
+  ultima: {
+    id: 'buka Profile > Transfer IB/CPA, lalu isi kode IB 33823763',
+    en: 'open Profile > Transfer IB/CPA and enter IB code 33823763',
+  },
+};
+
+function moveIbRoute(key, lang = 'id') {
+  const r = key ? MOVE_IB[key] : null;
+  return r ? r[lang === 'en' ? 'en' : 'id'] : null;
+}
+
+const firstName = (name) => String(name || '').trim().split(/\s+/)[0].slice(0, 40);
+
+/** Pesan pertama jalur broker_check: minta email login broker dan nomor akun (tanpa password/OTP). */
+function brokerCheckText({ lang = 'id', name = '', broker = '' } = {}) {
+  const first = firstName(name);
+  if (lang === 'en') {
+    return `Hi${first ? ` ${first}` : ''}, thanks for letting me know. So I can check where your ${broker} account stands, could you send the email you log in to ${broker} with and your trading account number? Just those two, never your password or any OTP code.`;
+  }
+  return `Halo Kak${first ? ` ${first}` : ''}, makasih udah kabarin. Biar aku bisa cek posisi akun ${broker} kamu, boleh kirim email login ${broker} dan nomor akun tradingnya? Cukup dua itu aja, jangan kirim password atau kode OTP ya.`;
+}
+
+/**
+ * Pesan langkah pindah IB. variant: 'move' (member bilang masih di IB lain), 'belum' (dicek, tidak terbaca di bawah
+ * Bull Babe), 'tidak_bisa_dicek' (tidak bisa dicek). Jalur belum tercatat -> teruskan ke tim, tanpa mengarang.
+ */
+function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = '', variant = 'move' } = {}) {
+  const first = firstName(name);
+  const route = moveIbRoute(key, lang);
+  const en = lang === 'en';
+  if (!route) {
+    return en
+      ? `${variant === 'move' ? `Hi${first ? ` ${first}` : ''}, got it.` : 'Okay.'} I do not have a confirmed way to move the IB for ${broker} yet, so I will pass this to the team. Could you send the email you log in to ${broker} with and your trading account number (never your password or OTP) so they can help?`
+      : `${variant === 'move' ? `Siap Kak${first ? ` ${first}` : ''}.` : 'Oke Kak.'} Jalur pindah IB ${broker} belum kucek langsung, jadi aku teruskan ke tim ya. Boleh kirim email login ${broker} dan nomor akun tradingnya (jangan password atau OTP) biar tim bisa bantu?`;
+  }
+  if (en) {
+    const lead = variant === 'belum'
+      ? `Thanks. From what I can check, that ${broker} account is not under the Bull Babe IB yet, so it needs moving first.`
+      : variant === 'tidak_bisa_dicek'
+        ? `Thanks. I cannot see which IB that ${broker} account is under from here, so to be sure the step is to move it to Bull Babe (if it is already under Bull Babe, you can skip this).`
+        : `Hi${first ? ` ${first}` : ''}, got it. Your existing ${broker} account just needs to be moved to the Bull Babe IB.`;
+    return `${lead} Your trading account and balance stay the same. To do it, ${route}. Once it is done, let me know and I will take you to the next step.`;
+  }
+  const lead = variant === 'belum'
+    ? `Makasih Kak. Dari yang bisa kucek, akun ${broker} itu belum tercatat di bawah IB Bull Babe, jadi perlu dipindah dulu.`
+    : variant === 'tidak_bisa_dicek'
+      ? `Makasih Kak. Aku belum bisa lihat akun ${broker} itu ada di bawah IB mana dari sini, jadi biar pasti langkahnya pindahin IB ke Bull Babe (kalau ternyata udah di Bull Babe, langkah ini boleh dilewati).`
+      : `Siap Kak${first ? ` ${first}` : ''}, akun ${broker} yang udah kamu punya tinggal dipindah ke IB Bull Babe.`;
+  return `${lead} Akun trading dan balance-nya tetap sama. Caranya: ${route}. Kalau udah selesai, kabari aku ya, nanti kulanjut ke langkah berikutnya.`;
+}
+
+/** Pesan sesudah IB dipindah (atau sudah terbaca di bawah Bull Babe): arahkan ke wizard Hubungkan broker. */
+function moveDoneText({ lang = 'id', broker = '', already = false } = {}) {
+  const app = APP_CONNECT.replace(/^https:\/\//, '');
+  const video = CONNECT_VIDEO.replace(/^https:\/\//, '');
+  if (lang === 'en') {
+    return `${already ? `Good news, that ${broker} account already shows under the Bull Babe IB.` : 'Great!'} One step left: open the app and follow the Connect broker wizard: ${app}. Have the email you log in to ${broker} with and your trading account number ready (never your password). Stuck? Watch the video: ${video}`;
+  }
+  return `${already ? `Kabar baik Kak, akun ${broker} itu sudah terbaca di bawah IB Bull Babe.` : 'Mantap Kak!'} Tinggal 1 langkah: buka app dan ikuti wizard Hubungkan broker di ${app}. Siapin email login ${broker} dan nomor akun tradingnya ya (jangan password). Kalau bingung, ada videonya: ${video}`;
+}
+
+/** Langkah jalur sudah-punya-akun (broker_move / broker_check) sesuai jawaban yang sudah tercatat. */
+function existingAccountStep(path, state, { lang, bk, guidance }) {
+  const a = state.answers || {};
+  const key = state.broker;
+  const common = [
+    ...guidance,
+    `Member SUDAH punya akun ${bk.name} (dia sendiri yang bilang lewat teks pendaftaran). Jangan kirim link daftar baru dan jangan minta dia membuka akun baru. Status pending / "belum ada akun broker" di cek_member hanyalah tempat kosong dari Sign up di situs, bukan kebenaran akun ${bk.name} miliknya: abaikan untuk jalur ini.`,
+    'Jangan pernah minta password atau kode OTP broker. Jangan menyebut Processing. Jangan menjanjikan Move IB pasti disetujui broker, dan jangan mengarang langkah atau kode IB di luar yang tertulis di pesan.',
+  ];
+  const doneStep = (already) => ({
+    key: 'broker_move_hubungkan',
+    message: moveDoneText({ lang, broker: bk.name, already }),
+    guidance: [...common, `IB akun ${bk.name} ${already ? 'terbaca di bawah Bull Babe' : 'sudah dipindah'}. Langkah berikutnya SATU: wizard Hubungkan broker ${APP_CONNECT} (email login broker dan nomor akun trading diisi di sana). Kirim pesan di atas apa adanya bila belum terkirim. Bila member lebih suka lewat chat dan alat ajukan_connect aktif: minta email login broker dan nomor akun di chat lalu ajukan (kalau alatnya tidak ada: "Siap kak, kami cek yah" dan teruskan ke tim).`],
+    action: 'ajukan_connect',
+  });
+  const moveStep = (variant) => {
+    if (a.sudah_pindah_ib === 'sudah') return doneStep(false);
+    const route = moveIbRoute(key, lang);
+    return {
+      key: route ? 'broker_move' : 'broker_move_tim',
+      message: moveIbText({ lang, name: state.firstName, brokerKey: key, broker: bk.name, variant }),
+      guidance: [
+        ...common,
+        route
+          ? `Balasan di tahap ini: langkah pindah IB ${bk.name} dari pesan di atas (kirim apa adanya, tanpa tambahan pertanyaan), diakhiri satu aksi: kabari kalau sudah dipindah. Sesudah member bilang sudah dipindah, panggil catat_funnel sudah_pindah_ib=sudah.`
+          : `Jalur pindah IB ${bk.name} BELUM tercatat: katakan jujur bahwa kamu teruskan ke tim, minta email login broker dan nomor akun trading (bukan password) lewat pesan di atas, jangan mengarang jalur, jangan menawarkan link daftar baru kecuali member sendiri minta akun baru.`,
+        'Kalau pesan itu sudah terkirim di chat ini, jangan kirim ulang: jawab pertanyaan member singkat dan arahkan ke langkah yang belum.',
+      ],
+    };
+  };
+  if (path === 'broker_move') return moveStep('move');
+  // broker_check: cek IB dulu.
+  if (!a.ib_status) {
+    return {
+      key: 'broker_check',
+      message: brokerCheckText({ lang, name: state.firstName, broker: bk.name }),
+      guidance: [
+        ...common,
+        `Member tidak tahu akun ${bk.name}-nya di bawah IB mana. Balasan pertama: minta email login broker dan nomor akun trading (pesan di atas, kirim apa adanya).`,
+        `Sesudah dua data itu datang: bila alat cek_member ada, panggil dan lihat daftar akun_broker untuk ${bk.name}. Akun itu muncul dengan status Connected (sudah terhubung) = di bawah IB Bull Babe, catat_funnel ib_status=bull_babe. Bila cek_member jalan tapi akun itu tidak ada atau belum Connected = catat ib_status=belum (katakan "dari yang bisa kucek", bukan "pasti di IB lain"). Bila alat tidak ada, chat @lid tanpa nomor, atau hasilnya tidak jelas = catat ib_status=tidak_bisa_dicek dan katakan jujur bahwa kamu belum bisa melihat IB-nya dari sini. Jangan menebak dari jawaban member soal IB broker.`,
+        'Jangan menebak sendiri IB akun dari nomor akun atau email.',
+      ],
+    };
+  }
+  if (a.ib_status === 'bull_babe') return doneStep(true);
+  return moveStep(a.ib_status === 'belum' ? 'belum' : 'tidak_bisa_dicek');
+}
+
 /**
  * Langkah berikutnya untuk chat ini. state: { broker, lang, answers, memberKnown, memberStage, hasPhone, connectSubmitted }.
  * Hasil { key, question?, guidance[] , action? }.
@@ -277,7 +440,9 @@ function nextStep(state = {}) {
   }
   // Broker ditunda (TMGM) belum bisa didaftarkan: minta pilih broker lain dulu.
   if (!bk || bk.mode === 'hold') return { key: 'broker', question: q('broker'), guidance };
-  if (brokerSignupMode(state)) {
+  const path = accountPath(state);
+  if (path === 'broker_move' || path === 'broker_check') return existingAccountStep(path, state, { lang, bk, guidance });
+  if (path === 'broker_signup') {
     const url = brokerSignupUrl(state);
     if (a.punya_akun !== 'sudah') {
       return {
@@ -379,8 +544,8 @@ function contextSection(state = {}) {
   if (lang === 'en') lines.push('BAHASA: member menulis dalam bahasa Inggris. Balas SELURUHNYA dalam bahasa Inggris (full English), termasuk sapaan, langkah, dan kalimat risiko. Jangan mencampur bahasa Indonesia. Sapa dengan nama depan atau tanpa sapaan, bukan "Kak".');
   if (state.prefill) lines.push(`Member datang dari tombol Daftar di situs (teks prefill) untuk broker ${bk ? bk.name : `"${state.prefillBrokerText || '?'}" (belum dikenal, tanyakan broker mana)`}. Jangan bertanya ulang broker pilihannya.`);
   else if (bk) lines.push(`Broker pilihan member: ${bk.name}.`);
-  if (step.key === 'broker_signup' && step.message) {
-    lines.push(`${state.isFirstMessage ? 'Ini pesan pertama dari pendaftar baru. Kirim' : 'Bila pesan ini belum terkirim di chat ini, kirim'} pesan ini apa adanya (link dan baris persis, tanpa tambahan pertanyaan): "${step.message}"`);
+  if (step.message && ACCOUNT_PATH_MESSAGE_KEYS.includes(step.key)) {
+    lines.push(`${state.isFirstMessage ? `Ini pesan pertama dari ${step.key === 'broker_signup' ? 'pendaftar baru' : 'pendaftar yang sudah punya akun broker'}. Kirim` : 'Bila pesan ini belum terkirim di chat ini, kirim'} pesan ini apa adanya (link dan baris persis, tanpa tambahan pertanyaan): "${step.message}"`);
   } else if (state.isFirstMessage && state.prefill) lines.push('Ini pesan pertama: sapa satu kalimat ("Halo Kak, Rosa dari Bull Babe 🐂"), sebut dia mau daftar akun broker itu, lalu ajukan pertanyaan berikutnya. Jangan langsung mengirim link.');
   if (known.length) lines.push(`Jawaban yang sudah tercatat: ${known.join('; ')}. Jangan menanyakan ulang.`);
   if (state.memberKnown) lines.push('Nomor ini sudah terdaftar sebagai member: jangan membuat akun lagi; pakai cek_member untuk status dan lanjutkan dari tahap terakhirnya.');
@@ -428,6 +593,8 @@ function toolSpec({ run }) {
         sudah_deposit: { type: 'string', enum: ANSWER_VALUES.sudah_deposit },
         sudah_posisi: { type: 'string', enum: ANSWER_VALUES.sudah_posisi },
         sudah_share: { type: 'string', enum: ANSWER_VALUES.sudah_share },
+        ib_status: { type: 'string', enum: ANSWER_VALUES.ib_status, description: 'Jalur sudah punya akun tapi tidak tahu IB: hasil cek akun (bull_babe = terbaca di bawah IB Bull Babe, belum = tidak terbaca, tidak_bisa_dicek).' },
+        sudah_pindah_ib: { type: 'string', enum: ANSWER_VALUES.sudah_pindah_ib, description: 'Member bilang sudah memindahkan IB akun brokernya ke Bull Babe.' },
       },
       additionalProperties: false,
     },
@@ -525,13 +692,14 @@ const GUIDE = [
   '- Nomor akun trading TIDAK diminta lewat chat (kecuali broker terpandu tim yang arahannya menyebut lain). ajukan_connect hanya cadangan bila member sendiri minta dibantu lewat chat atau wizard tidak bisa dipakai.',
   '- Sesudah Connected: sudah deposit? → sudah buka posisi pertama? Deposit dilaporkan member sendiri: catat sudah_deposit=sudah bila member bilang sudah deposit (termasuk balasan "SUDAH DEPOSIT").',
   '- Jangan menanyakan ulang yang sudah tercatat. Kalau member menjawab beberapa sekaligus, catat semuanya dan lompat ke pertanyaan yang belum.',
+  '- Tiga jalur akun broker dari tombol situs: belum punya akun (broker_signup, template 2 langkah), sudah punya tapi masih di IB lain (broker_move: langkah pindah IB broker itu, lalu wizard Hubungkan broker), sudah punya tapi tidak tahu IB-nya (broker_check: minta email login broker dan nomor akun, cek lewat cek_member, lalu wizard Hubungkan bila sudah di bawah Bull Babe atau langkah pindah IB bila belum / tidak bisa dicek). Dua jalur terakhir tidak pernah memakai link daftar baru. Jangan pernah minta password atau OTP broker.',
   '- Pengecualian: pendaftar baru yang akun Bull Babe-nya sudah jadi lewat situs (langkah broker signup di catatan funnel) TIDAK melewati tanya-jawab. Balasan pertama langsung template 2 langkah (link daftar broker, wizard Hubungkan broker, video); pertanyaan dijawab sesudahnya.',
 ].join('\n');
 
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, wpStageInfo, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, moveDoneText, brokerCheckText, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

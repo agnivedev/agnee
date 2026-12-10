@@ -11,8 +11,8 @@ const f = require('../src/member-wa-funnel.js');
  */
 
 test('prefill ID: teks tombol Daftar dikenali, broker dinormalkan, variasi wajar diterima', () => {
-  assert.deepEqual(f.detectPrefill('saya mau mendaftar akun Valetax'), { lang: 'id', broker: 'valetax', brokerText: 'Valetax' });
-  assert.deepEqual(f.detectPrefill('Saya mau mendaftar akun PU Prime'), { lang: 'id', broker: 'puprime', brokerText: 'PU Prime' });
+  assert.deepEqual(f.detectPrefill('saya mau mendaftar akun Valetax'), { lang: 'id', path: 'new', broker: 'valetax', brokerText: 'Valetax' });
+  assert.deepEqual(f.detectPrefill('Saya mau mendaftar akun PU Prime'), { lang: 'id', path: 'new', broker: 'puprime', brokerText: 'PU Prime' });
   assert.equal(f.detectPrefill('saya  mau  daftar akun vt markets.').broker, 'vtmarkets');
   assert.equal(f.detectPrefill('Halo, saya mau mendaftar akun HFM!').broker, 'hfm');
   assert.equal(f.detectPrefill('saya mau mendaftar akun Ultima Markets').broker, 'ultima');
@@ -23,14 +23,14 @@ test('prefill ID: teks tombol Daftar dikenali, broker dinormalkan, variasi wajar
 });
 
 test('prefill EN: "I want to register a <Broker> account", termasuk "an"', () => {
-  assert.deepEqual(f.detectPrefill('I want to register a Valetax account'), { lang: 'en', broker: 'valetax', brokerText: 'Valetax' });
-  assert.deepEqual(f.detectPrefill('I want to register an Exness account.'), { lang: 'en', broker: 'exness', brokerText: 'Exness' });
+  assert.deepEqual(f.detectPrefill('I want to register a Valetax account'), { lang: 'en', path: 'new', broker: 'valetax', brokerText: 'Valetax' });
+  assert.deepEqual(f.detectPrefill('I want to register an Exness account.'), { lang: 'en', path: 'new', broker: 'exness', brokerText: 'Exness' });
   assert.equal(f.detectPrefill('i want to register a VT Markets account').broker, 'vtmarkets');
   assert.equal(f.detectPrefill('Hi! I want to register a PU Prime account').lang, 'en');
 });
 
 test('prefill: broker tak dikenal tetap prefill (broker ditanya ulang); teks biasa bukan prefill', () => {
-  assert.deepEqual(f.detectPrefill('saya mau mendaftar akun XYZ Capital'), { lang: 'id', broker: null, brokerText: 'XYZ Capital' });
+  assert.deepEqual(f.detectPrefill('saya mau mendaftar akun XYZ Capital'), { lang: 'id', path: 'new', broker: null, brokerText: 'XYZ Capital' });
   assert.equal(f.detectPrefill('halo kak mau tanya rebate'), null);
   assert.equal(f.detectPrefill('akun saya sudah connected?'), null);
   assert.equal(f.detectPrefill('saya mau mendaftar'), null);

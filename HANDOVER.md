@@ -6,7 +6,14 @@ Sesi baru: baca file ini, lalu `OUTSTANDING.md`. Cek live sebelum mengikuti cata
 
 **Peringatan checkout:** folder ini (`~/Code/agnive/agnee`) ada di cabang lama `fix/wa-tuli-watchdog`, 212 commit di belakang `origin/main`, dan berisi WIP sesi lain di `src/`, `web/`, `package*.json`. Baca kode terbaru dengan `git show origin/main:<path>`; kerja kode di worktree baru dari `origin/main`.
 
-## Status sekarang (8 Des 2026)
+## Status sekarang (10 Des 2026)
+**Prod = `origin/main` `1cf4ada`** (run 48451134729 success 10 Des 01.46 UTC; dicek 10 Des: disk 89% sisa 2,2 GB). Sejak `ebd2ffa` masuk: cadangan Classai saat OpenRouter 402 (PR #12/#13) + alert saldo Classai `d3a7944`, kanal Telegram `b43906e`, posting grup Telegram terjadwal + tenant pustakaopit `1cf4ada` (PR #15, migrasi 127). Detail per fitur di bagian masing-masing di bawah.
+
+**Sesi dan sidebar (10 Des, Mac ini):** induk = "Agnee · Supervisor (induk)" (`local_6675e0b3-…`), satu section sidebar "Agnee". Sesi lama tidak bisa disarangkan ulang; sesi Agnee baru dimulai dari induk supaya tersarang. Diarsipkan 8–10 Des karena tuntas (23 sesi): audit stuck/lambat, fix slash, P1, P2, P4, brainstorm, Bull Babe WA, "Error", Database chat history recall, Rosa untuk Bull Babe Agnee, DFD eksekutif, DEALPOS stock (+ DFD alur), Percakapan manajemen Bestseller (+ Bereskan grup Manajemen), Analisis chat grup, Agnee selesai diarsipkan, BEWEIX lifetime, Pelatihan AI CS, Fitur bukti transfer, Free ongkir, Rapihkan tab, ESBEJE funnel. **Masih terbuka:** "Playbook balasan pinjol mengancam" (uji 10 kasus gagal karena saldo, playbook belum di-commit). Pekerjaan sisa dari sesi yang diarsipkan sudah ada di `OUTSTANDING.md`.
+
+**Uji P2 di Bull Babe (disiapkan 8 Des, menunggu Hanny):** semua saklar P2 Bull Babe masih mati, departemen Management/Product/Procurement tanpa anggota, saldo OpenRouter ±$1. Pilihan: (a) nyalakan cari dulu + penjaga janji + kabar tunggu 5/60 + staf diam 30 (web umum tidak) dan masukkan Hanny ke Management, (b) saklar saja, (c) isi saldo dulu. Saklar berlaku untuk seluruh company. Uji dari nomor HP Hanny ke nomor Rose; 4 skenario: jawab sendiri, tanya balik sekali, penjaga janji, ke tim + kabar tunggu; nilai lewat tabel `ai_behavior_events`.
+
+### Status 8 Des 2026
 Sesi supervisor mengoordinasi sub-sesi; semua kode dikerjakan di sesi terpisah, push/deploy hanya atas "commit push" Hanny. Prod terakhir = `origin/main` `ebd2ffa` (run 47875130612 success, dicek 8 Des: app/mcp healthy 18 jam, migrasi terakhir 125, tabel `tasks` ada, disk 89% sisa ±2,2 GB, batas deploy 2 GB, `nproc` 1).
 
 **LIVE dan terverifikasi (deploy 6 Des):**
@@ -53,7 +60,7 @@ antrean konten, channel terdeteksi otomatis saat bot dijadikan admin. Migrasi 12
 asli, maupun model asli; chat Telegram belum tampil di Inbox. Detail: `docs/TELEGRAM.md`. Cara Fera menyambung:
 akun supervisor -> BotFather token -> Kanal -> jadikan bot admin channel -> Muat ulang -> pilih channel -> isi antrean.
 
-## Posting grup Telegram terjadwal + Pustaka Opit (10 Des 2026, cabang `claude/feat-telegram-channel-b81b2c`, BELUM push)
+## Posting grup Telegram terjadwal + Pustaka Opit (10 Des 2026, LIVE `1cf4ada` PR #15, run 48451134729)
 Lanjutan kanal Telegram untuk tenant baru `pustakaopit` (grup privat "Pustaka Opit VIP", bot @puspa_pustakaopit_bot).
 Basis `origin/main` `d3a7944` (cabang `claude/tahap4-trade-nudge` bukan lebih baru: 7 commit di belakang main).
 Generik, tanpa kode khusus company: jadwal jam tepat, HTML Telegram, album cover, templat disetujui sekali, setup
@@ -88,7 +95,7 @@ Token Puspa sekarang dibaca plugin Claude lewat getUpdates: sambungkan dengan `w
 ## Cabang, PR, deploy
 | Cabang / worktree | Isi | Status |
 |---|---|---|
-| `main` | semua fitur live; terakhir `ebd2ffa` (8 Des 2026) | cek `git log -1 origin/main` dan SHA prod |
+| `main` | semua fitur live; terakhir `1cf4ada` (10 Des 2026) | cek `git log -1 origin/main` dan SHA prod |
 | `claude/p4-tasks-b73d96` (worktree `p4-tasks-b73d96`) | P4 Tasks dua arah `558f9d8`, migrasi 119 | LIVE `b09f8de`; worktree boleh dibersihkan |
 | worktree `fix-stuck-lambat-3ba240`, `silly-mclaren-e29cad` (slash), `p1-departemen-a68f40`, `p2-core-fix-233fa0` | isinya sudah di `main` | boleh dibersihkan (`git worktree remove`) setelah sesinya diarsipkan |
 | checkout ini `fix/wa-tuli-watchdog` | WIP sesi lain di `src/`, `web/`, `package*.json` | jangan commit dari sini; pemilik WIP memutuskan |

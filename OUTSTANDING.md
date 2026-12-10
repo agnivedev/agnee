@@ -1,5 +1,5 @@
 # Outstanding · Agnee
-Diperbarui: 8 Des 2026 oleh sesi "Agnee · Supervisor" (prod `ebd2ffa`; bagian Plan mode chatbot dan Kontrak integrasi per 8 Des; bagian lain per 3 Des atau lebih lama). Hanya butir terbuka; yang selesai dihapus. Tanggal di tiap bagian = kapan butir terakhir dicatat; cek kondisi live sebelum mengerjakan. Sumber lama yang lebih rinci: `docs/PROGRESS.md` (di `main`, s/d 18 Nov), memory `outstanding-backlog.md` (s/d 29 Okt, sebagian sudah usang). Audit produksi semua company: `docs/AUDIT-PRODUKSI-2026-12-03.md`.
+Diperbarui: 10 Des 2026 oleh sesi "Agnee · Supervisor (induk)" (prod `1cf4ada`; status Telegram/Classai disesuaikan; uji P2 Bull Babe ditambah). Bagian Plan mode chatbot dan Kontrak integrasi per 8 Des; bagian lain per tanggal judulnya. Hanya butir terbuka. Cek kondisi live sebelum mengerjakan. Sumber lama: `docs/PROGRESS.md`, memory `outstanding-backlog.md`. Audit produksi: `docs/AUDIT-PRODUKSI-2026-12-03.md`.
 
 ## Cadangan Classai saat saldo OpenRouter habis (9 Des 2026, PR agnivedev/agnee#12)
 Detail di HANDOVER bagian "Cadangan Classai". Key Classai sudah di `/opt/agnee/.env` (model `claude-haiku-5.5`).
@@ -12,7 +12,7 @@ Detail di HANDOVER bagian "Cadangan Classai". Key Classai sudah di `/opt/agnee/.
 - [ ] **Alert saldo Classai** (PR pantau-saldo-classai, belum merge): pemantau biaya baca `GET /v1/account` tiap jam + saat cadangan dipakai; ambang `CLASSAI_LOW_BALANCE_CREDITS` (bawaan 100 jt kredit). Saldo 9 Des ±9 jt kredit (±Rp1.350), Hanny perlu isi.
 - [ ] Classai menyensor NIK/nomor kartu secara bawaan; nomor rekening dan HP tidak (header `x-classai-pii`).
 
-## Kanal Telegram (9 Des 2026, worktree `feat/telegram-channel`, belum commit/deploy)
+## Kanal Telegram (9 Des 2026, LIVE `b43906e`)
 Kode + migrasi 126 + tes selesai di worktree; detail di `docs/TELEGRAM.md`.
 - [ ] **Dari Hanny:** token bot dari BotFather (jadikan bot admin di channel VIP dengan izin undang pengguna, dan di
   channel posting dengan izin posting), id channel VIP (`-100…`), jalur LLM untuk company itu (OPENROUTER sudah ada;
@@ -24,11 +24,10 @@ Kode + migrasi 126 + tes selesai di worktree; detail di `docs/TELEGRAM.md`.
 - [x] Layar web Telegram di Pengaturan > Kanal (tab "Nomor WhatsApp" diganti nama jadi "Kanal"), 9 Des.
 - [ ] Chat Telegram tampil di Inbox dan bisa dibalas dari Inbox. Sekarang staf membalas langsung dari Telegram.
 - [ ] Verifikasi ulang status pembayaran ke API Mayar (sekarang hanya kunci rahasia di URL webhook).
-- [ ] Commit + push hanya atas "commit push" Hanny (cek disk server dan run deploy dulu).
 
 ## Posting grup Telegram terjadwal + Pustaka Opit (10 Des 2026, cabang `claude/feat-telegram-channel-b81b2c`)
 Detail `docs/TELEGRAM.md` bagian "Posting grup terjadwal".
-- [ ] Commit sudah di cabang; push/deploy hanya atas "commit push" Hanny (migrasi 127; cek disk dan run lain dulu).
+- [x] LIVE 10 Des `1cf4ada` (PR #15, run 48451134729 success, migrasi 127).
 - [ ] **Dari pemilik:** buat company `pustakaopit`; tempel token bot sendiri (lewat API `webhook:false` karena token
   dipakai plugin Claude via getUpdates, atau bot/token terpisah); ID grup tes + ID grup VIP; setujui templat di layar.
 - [ ] Uji ke grup tes dengan token asli (HTML, album cover, file_id), baru `live`; kiriman pertama ke grup VIP hanya
@@ -41,6 +40,15 @@ Detail `docs/TELEGRAM.md` bagian "Posting grup terjadwal".
   IB, minimal deposit, aturan setup bZone tertulis, status izin Valetax (Bappebti), penerima handoff.
 - [ ] Di luar MVP: balas DM/pesan grup dengan AI untuk pustakaopit, cek member aktif dari dashboard IB, remove member
   otomatis (pengingat pribadi 3 hari sebelumnya).
+
+## Uji P2 di Bull Babe (8 Des 2026, menunggu Hanny)
+- [ ] Hanny pilih: (a) nyalakan saklar P2 (cari dulu, penjaga janji, kabar tunggu 5/60, staf diam 30; web umum tidak) + masukkan Hanny ke departemen Management, (b) saklar saja, (c) isi saldo OpenRouter dulu (±$1). Tulis ke produksi hanya atas perintah Hanny.
+- [ ] Jalankan 4 skenario chat dari HP Hanny ke nomor Rose, baca `ai_behavior_events` + balasan, lapor lolos/gagal, matikan saklar bila diminta. Nomor HP tidak ditulis di dokumen.
+
+## Sesi app (10 Des 2026)
+- [ ] "Playbook balasan pinjol mengancam" masih terbuka: uji 10 kasus ulang setelah saldo diisi, lalu commit `playbooks/agnive-hanny/`.
+- [ ] Bersihkan cabang/worktree usang: `claude/mode-chatbot-f1`, `docs/supervisor-sync-071226`, `fix/audit-jejak-error`, worktree `fix-stuck-lambat-3ba240`, `silly-mclaren-e29cad`, `p1-departemen-a68f40`, `p2-core-fix-233fa0`.
+- [ ] Section sidebar kosong "Bull Babe Capital" boleh dihapus bila Hanny setuju.
 
 ## Plan mode chatbot P1–P11 (7 Des 2026)
 Sudah live: audit stuck/lambat, fix slash, P1 departemen, P2 core fix, P3 follow-up general, P4 Tasks (saklar P2/P4 mati), kontrak integrasi, harga ke Topik, penjaga bocoran, gambar panduan. Prod `ebd2ffa` (8 Des).

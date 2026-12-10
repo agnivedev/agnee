@@ -1,6 +1,15 @@
 ## [Unreleased]
 
 ### Added
+- **Rosa: tiga jalur akun broker (belum punya / masih di IB lain / tidak tahu IB), belum deploy.** Keputusan Hanny 10 Des 2026.
+  Tiga teks prefill (ID+EN, toleran huruf/spasi/koma) dikenali dengan `path` `new | other_ib | unknown_ib`; tahap WP baru
+  `broker_move` dan `broker_check` ditangani seperti `broker_signup` (event senyap, `cek_member`, sambutan langkah password).
+  `broker_move`: langkah pindah IB khusus broker itu (Valetax, PU Prime, VT Markets, Vantage, Ultima; selain itu "aku teruskan
+  ke tim", tanpa mengarang jalur), lalu wizard Hubungkan broker; tanpa link daftar baru. `broker_check`: minta email login
+  broker dan nomor akun, cek lewat `cek_member`, lalu wizard Hubungkan (terbaca di bawah Bull Babe) atau langkah pindah IB
+  (belum terbaca / tidak bisa dicek, dikatakan jujur). `catat_funnel` mendapat `ib_status` dan `sudah_pindah_ib`. Tanpa
+  migrasi (jalur disimpan di `answers.jalur`). Playbook `umum.md` bagian discovery diperbarui (perlu dimuat bersama deploy).
+  Tes: `test/member-wa-funnel-tiga-jalur.test.js`, `test/member-three-path-flow.test.js`.
 - **Posting grup Telegram terjadwal dengan persetujuan, belum deploy.** Per company: item dengan jam kirim tepat
   (zona company), HTML Telegram (`parse_mode` HTML, angka dalam `<code>`), album foto (`sendMediaGroup`), templat yang
   disetujui sekali, dan mode uji `dry_run` (bawaan bot baru; tidak memanggil Telegram). Setup trading (`kind: setup`)

@@ -2797,6 +2797,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         if (prefill.broker) changes.broker = prefill.broker;
       }
       const answers = { ...(row.answers || {}) };
+      // Jalur akun broker dari teks prefill (new | other_ib | unknown_ib): dipakai bila WP belum mengirim tahap.
+      if (prefill?.path && answers.jalur !== prefill.path) { answers.jalur = prefill.path; changes.answers = answers; }
       if (DEPOSIT_REPORT_RE.test(String(text || '')) && answers.sudah_deposit !== 'sudah') {
         answers.sudah_deposit = 'sudah';
         changes.answers = answers;
@@ -2819,7 +2821,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     if (!state) {
       state = {
         lang: prefill?.lang || memberWaFunnel.detectLanguage(firstCustomerText || text), broker: prefill?.broker || null,
-        prefill: Boolean(prefill), prefillBrokerText: prefill?.brokerText || null, answers: {}, memberStatus: 'unknown',
+        prefill: Boolean(prefill), prefillBrokerText: prefill?.brokerText || null, answers: prefill?.path ? { jalur: prefill.path } : {}, memberStatus: 'unknown',
       };
       isFirstMessage = dry && !(Array.isArray(transcript) && transcript.length);
     }
@@ -2861,7 +2863,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         memberKnown: s.memberStatus === 'created' || s.memberStatus === 'exists' || Boolean(stageRow?.stage) || Boolean(lookup.lookupFound),
       };
     };
-    const brokerSignup = memberWaFunnel.nextStep(view(state)).key === 'broker_signup';
+    const stepKey = memberWaFunnel.nextStep(view(state)).key;
+    const brokerSignup = stepKey === 'broker_signup';
+    const accountPath = ['broker_move', 'broker_move_tim', 'broker_check', 'broker_move_hubungkan'].includes(stepKey) ? memberWaFunnel.accountPath(view(state)) : null;
     let section = memberWaFunnel.contextSection(view(state));
     if (dry && !chatId) section += '\n- (Simulasi: jawaban member dibaca dari riwayat chat di atas; jangan menanyakan ulang yang sudah dijawab di riwayat.)';
     if (!hasConnectTool) section += '\n- Alat ajukan_connect belum aktif: untuk email login broker dan nomor akun, jawab "Siap kak, kami cek yah" dan teruskan ke tim.';
@@ -2941,7 +2945,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       }
       guides.push(memberCreate.GUIDE);
     }
-    return { section, tools, guides, brokerSignup };
+    return { section, tools, guides, brokerSignup, accountPath };
   }
 
   /**
@@ -3278,7 +3282,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         })];
       }
     }
-    if (waFunnel?.brokerSignup && memberStageRow) memberSection = memberFunnel.contextSection(memberStageRow, { brokerSignup: true });
+    if ((waFunnel?.brokerSignup || waFunnel?.accountPath) && memberStageRow) memberSection = memberFunnel.contextSection(memberStageRow, { brokerSignup: Boolean(waFunnel.brokerSignup), accountPath: waFunnel.accountPath || null });
     const memberFunnelActive = Boolean(waFunnel);
     // Departemen hanya dipakai pada chat nyata (ada chatId): simulator Coach
     // tidak boleh membangunkan anggota departemen sungguhan.
@@ -6396,7 +6400,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const stage = memberFunnel.stageForEvent(e.type, e.stage) || (step ? memberFunnel.STAGE_BY_STEP[step] : null);
     if (silent && !stage) return null;
     // Tahap WP yang lebih rinci dari tabel member_funnel (broker_signup + broker + broker_url) untuk funnel WA.
-    const wp = e.stage === 'broker_signup' ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url }) : null;
+    const wp = memberWaFunnel.ACCOUNT_PATH_STAGES.includes(e.stage) ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url }) : null;
     return {
       id: e.id,
       type: e.type,
@@ -6498,10 +6502,15 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
     const key = wp?.broker || memberWaFunnel.brokerKey(brokerText) || row?.broker || null;
     const bk = key ? memberWaFunnel.BROKERS[key] : null;
+    // Jalur sudah punya akun: tahap WP, atau kata member sendiri di teks prefill bila WP belum mengirimnya.
+    const accountPath = ['broker_move', 'broker_check'].includes(wp?.stage) ? wp.stage
+      : (wp?.stage === 'broker_signup' || !wp?.stage ? { other_ib: 'broker_move', unknown_ib: 'broker_check' }[row?.answers?.jalur] || null : null);
     return {
       chatCreated: row?.memberStatus === 'created',
       broker: bk?.name || '',
       url: wp?.broker_url || memberWaFunnel.goLink(key) || '',
+      brokerKey: key || null,
+      accountPath,
     };
   }
 

@@ -47,7 +47,7 @@ const PIPELINE_BY_STAGE = { signup: 'warm', processing: 'hot', connected: 'closi
 
 // Tahap WordPress yang tidak punya padanan sendiri di tabel member_funnel. broker_signup (4 Des 2026):
 // akun Bull Babe jadi, akun broker belum dibuat -> tetap 'signup' di sini; rinciannya disimpan funnel WA.
-const STAGE_ALIAS = { broker_signup: 'signup' };
+const STAGE_ALIAS = { broker_signup: 'signup', broker_move: 'signup', broker_check: 'signup' };
 const knownStage = (stage) => STAGES.includes(stage) || Object.hasOwn(STAGE_ALIAS, stage);
 
 function stageForEvent(type, explicit) {
@@ -165,10 +165,17 @@ function firstName(name) {
  * link /go/, lalu wizard Hubungkan broker), sama dengan balasan pertama Rosa; `broker` = nama broker, `url` = link /go/.
  * Hanya akun yang dibuat dari chat (password acak) yang masih diminta "Atur password".
  */
-function welcomeText({ step, name = '', language = 'id', intro = true, chatCreated = false, broker = '', url = '' } = {}) {
+function welcomeText({ step, name = '', language = 'id', intro = true, chatCreated = false, broker = '', url = '', brokerKey = null, accountPath = null } = {}) {
   if (!STEP_TEXT[step]) return '';
   const en = language === 'en';
   const lang = en ? 'en' : 'id';
+  if (step === 'password' && !chatCreated && (accountPath === 'broker_move' || accountPath === 'broker_check')) {
+    // Member bilang sudah punya akun broker: tanpa link daftar baru (jalur 10 Des 2026).
+    const b = broker || (en ? 'broker' : 'broker kamu');
+    return accountPath === 'broker_move'
+      ? memberWaFunnel.moveIbText({ lang, name, brokerKey, broker: b, variant: 'move' })
+      : memberWaFunnel.brokerCheckText({ lang, name, broker: b });
+  }
   if (step === 'password' && !chatCreated) {
     return memberWaFunnel.brokerSignupText({
       lang,
@@ -184,7 +191,7 @@ function welcomeText({ step, name = '', language = 'id', intro = true, chatCreat
 }
 
 /** Catatan internal untuk prompt. Kosong bila chat ini belum punya tahap member. */
-function contextSection(row, { now = new Date(), brokerSignup = false } = {}) {
+function contextSection(row, { now = new Date(), brokerSignup = false, accountPath = null } = {}) {
   if (!row?.stage || !STAGE_LABEL[row.stage]) return '';
   const when = (at) => {
     const t = at ? new Date(at) : null;
@@ -195,7 +202,7 @@ function contextSection(row, { now = new Date(), brokerSignup = false } = {}) {
   const lines = [
     '## STATUS MEMBER (catatan internal dari sistem member, jangan dikutip mentah ke customer)',
     // Pendaftar baru (broker_signup): label Processing menyesatkan, akun broker memang belum ada.
-    `Tahap member: ${brokerSignup ? 'Sign up (akun Bull Babe sudah jadi, akun broker belum dibuat)' : STAGE_LABEL[row.stage]}${when(row.stageAt) ? `, sejak ${when(row.stageAt)}` : ''}.`,
+    `Tahap member: ${brokerSignup ? 'Sign up (akun Bull Babe sudah jadi, akun broker belum dibuat)' : accountPath ? 'Sign up (akun Bull Babe sudah jadi; member sudah punya akun broker, IB-nya perlu dipindah atau dicek, bukan sedang dicek broker)' : STAGE_LABEL[row.stage]}${when(row.stageAt) ? `, sejak ${when(row.stageAt)}` : ''}.`,
   ];
   if (row.lastEvent && EVENT_LABEL[row.lastEvent]) {
     lines.push(`Kabar terakhir dari sistem: ${EVENT_LABEL[row.lastEvent]}${when(row.lastEventAt) ? ` (${when(row.lastEventAt)})` : ''}. Pesan otomatisnya sudah terkirim di chat ini; jangan diulang.`);
@@ -273,12 +280,13 @@ function shapeResult(body) {
   const r = m.rebate || {};
   const w = m.wd || {};
   const last = w.last && typeof w.last === 'object' ? w.last : null;
-  const stage = ['broker_signup', 'no_account', 'pending', 'connected', 'trading'].includes(m.stage) ? m.stage : null;
+  const stage = ['broker_signup', 'broker_move', 'broker_check', 'no_account', 'pending', 'connected', 'trading'].includes(m.stage) ? m.stage : null;
   const brokerUrl = typeof m.broker_url === 'string' && /^https:\/\/bullbabecapital\.com\/go\/[a-z0-9-]+\/$/.test(m.broker_url) ? m.broker_url : null;
   return {
     status: 'ok',
     ...(stage ? { tahap: stage } : {}),
     ...(stage === 'broker_signup' ? { arahan_tahap: 'Akun Bull Babe sudah jadi, akun broker belum dibuat. Jangan sebut Processing; langkahnya daftar akun broker lewat link daftar (satu link), lalu hubungkan.' } : {}),
+    ...(stage === 'broker_move' || stage === 'broker_check' ? { arahan_tahap: 'Member bilang sudah punya akun broker (masih di IB lain / tidak tahu IB-nya). Jangan sebut Processing dan jangan kirim link daftar baru; langkahnya pindah IB (atau cek IB dulu), lalu hubungkan.' } : {}),
     ...(brokerUrl ? { link_daftar_broker: brokerUrl } : {}),
     nama_depan: text(m.first_name, 40) || null,
     bergabung: text(m.joined, 10) || null,

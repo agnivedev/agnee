@@ -6,6 +6,7 @@ import { useConfirm } from '@/components/ui/confirm';
 import { Input, Textarea } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { AtSign, Check, Clock, Megaphone, RefreshCw, KeyRound, Link2, Mail, MessageCircle, Repeat, Shuffle, ShieldCheck, Tag, UserCheck, Users, UserRound, type LucideIcon } from 'lucide-react';
+import { TelegramPosts } from './TelegramPosts';
 import { Field, FieldGrid, Row, SavedBadge, SecretField, SelectField, SettingCard, StatusLine, TextField, useSavedFlag } from './parts';
 
 type Kind = 'tips' | 'ebook' | 'affiliate';
@@ -443,6 +444,8 @@ export function TelegramSection() {
           <StatusLine>{t('tg.queueEmpty')}</StatusLine>
         )}
       </SettingCard>
+
+      <TelegramPosts />
     </>
   );
 }

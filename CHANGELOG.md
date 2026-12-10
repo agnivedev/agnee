@@ -1,6 +1,15 @@
 ## [Unreleased]
 
 ### Added
+- **Posting grup Telegram terjadwal dengan persetujuan, belum deploy.** Per company: item dengan jam kirim tepat
+  (zona company), HTML Telegram (`parse_mode` HTML, angka dalam `<code>`), album foto (`sendMediaGroup`), templat yang
+  disetujui sekali, dan mode uji `dry_run` (bawaan bot baru; tidak memanggil Telegram). Setup trading (`kind: setup`)
+  selalu draft dan hanya bisa disetujui orang setelah Entry/SL/TP dan kalimat risiko terisi (dijaga juga CHECK DB).
+  Kata terlarang per company + larangan janji hasil bawaan menahan posting. Laju per grup (album dihitung per foto),
+  429 ikut `retry_after`, kedaluwarsa setup 2 jam. Bot boleh disambung tanpa webhook (`webhook:false`) untuk token yang
+  juga dibaca alat lain. Layar: Pengaturan > Kanal, kartu "Jadwal posting grup" dan "Templat". Migrasi 127. Skrip
+  `scripts/telegram-daily-plan.js` menyusun antrean harian dari rencana + katalog ebook. Tenant draft
+  `knowledge/clients/pustakaopit/` (Puspa, grup Pustaka Opit VIP). Detail: `docs/TELEGRAM.md`.
 - **Alert saldo Classai (cadangan AI).** Pemantau biaya kini juga membaca saldo Classai (`GET /v1/account`) tiap jam
   dan setiap kali cadangan dipakai (paling sering tiap 5 menit). Di bawah `CLASSAI_LOW_BALANCE_CREDITS` (bawaan 100 jt
   kredit = Rp15.000) atau tak terbaca 3 kali beruntun, kirim alert lewat kanal alert biaya (WA/email), diulang tiap 6 jam.

@@ -1,0 +1,47 @@
+{
+  "_catatan": "Templat posting grup Telegram Pustaka Opit VIP (dari PLAYBOOK-AGNEE-VIP-IB.md + FORMAT-SINYAL-VIP.md, 10 Des 2026). Dimuat ke Agnee lewat PUT /v1/telegram/templates/:key; persetujuan dilakukan supervisor di layar, bukan oleh skrip.",
+  "templates": [
+    {
+      "key": "setup_baru",
+      "kind": "setup",
+      "title": "Setup baru bZone",
+      "body": "🟡 <b>bZone Setup #{{NO}} · XAUUSD</b>\n{{HARI}}, {{TANGGAL}} · {{JAM}} WIB · TF {{TIMEFRAME}}\n\n{{ARAH_EMOJI}} <b>{{ARAH}}</b> {{TIPE_ORDER}}\n\nEntry : <code>{{ENTRY}}</code>\nSL    : <code>{{SL}}</code>\nTP1   : <code>{{TP1}}</code>\nTP2   : <code>{{TP2}}</code>\nTP3   : <code>{{TP3}}</code>\n\n📐 Risiko {{SL_PIPS}} pips · RR TP2 1:{{RR}}\n🧭 Alasan: {{ALASAN_SINGKAT}}\n⏳ Batal kalau belum kena entry sampai {{JAM_BATAL}} WIB\n\n💡 Akun kecil: hitung lot dari risiko 1% saldo, bukan dari target.\n📌 Setup ini dibuat di BK Valetax. Belum daftar lewat link tim? 👉 https://ma.valetax-indonesia.com/p/2738429\n<i>Edukasi, bukan saran investasi. Trading berisiko. Keputusan di tangan masing-masing.</i>"
+    },
+    {
+      "key": "update_hasil",
+      "kind": "recap",
+      "title": "Update hasil setup",
+      "body": "{{STATUS_EMOJI}} <b>Update bZone Setup #{{NO}}</b>\n{{STATUS}} · {{HASIL_PIPS}} pips\n{{CATATAN}}"
+    },
+    {
+      "key": "rekap_harian",
+      "kind": "recap",
+      "title": "Rekap harian",
+      "body": "📊 <b>Rekap bZone {{TANGGAL}}</b>\n\n#1 {{ARAH_1}} · {{HASIL_1}}\n#2 {{ARAH_2}} · {{HASIL_2}}\n#3 {{ARAH_3}} · {{HASIL_3}}\n\nTotal: {{TOTAL_PIPS}} pips · {{MENANG}} menang / {{KALAH}} kalah / {{BATAL}} batal\n<i>Hasil lalu tidak menjamin hasil berikutnya.</i>"
+    },
+    {
+      "key": "album_ebook",
+      "kind": "ebook",
+      "title": "Album ebook harian",
+      "body": "📚 <b>{{TEMA}}: {{N}} ebook, masing-masing Rp 9.900</b>\n\n{{#DAFTAR}}{{EMOJI}} {{JUDUL}} — {{MANFAAT}}\n👉 {{LINK}}\n{{/DAFTAR}}\nPDF langsung diunduh setelah bayar (QRIS)."
+    },
+    {
+      "key": "ajakan_ib",
+      "kind": "promo",
+      "title": "Cara daftar BK lewat link tim",
+      "body": "📌 <b>Cara daftar BK Valetax lewat link tim</b>\n\n1. Daftar 👉 https://ma.valetax-indonesia.com/p/2738429\n2. Verifikasi data di situs Valetax\n3. Buka akun MT5, deposit sesuai kemampuan\n4. Kirim <b>nomor akun trading</b> (bukan password) ke admin untuk dicek\n\nSetup harian dan live di VIP dibuat di Valetax, jadi harga, spread, dan jam server sama dengan yang kakak lihat.\n<i>Trading berisiko. Pakai dana yang siap hilang.</i>"
+    },
+    {
+      "key": "ea_dewa",
+      "kind": "promo",
+      "title": "EA bZone Gold Dewa 0.5",
+      "body": "🤖 <b>EA bZone Gold Dewa 0.5</b> · XAUUSD M5 · MT5\n\n• Entry hanya searah tren harian (D1)\n• Trading jam ramai 15-23 waktu server\n• Setiap posisi pakai SL &amp; TP, risiko 0,5% saldo per trade\n• Jalan khusus akun BK Valetax lewat link tim 👉 https://ma.valetax-indonesia.com/p/2738429\n\n💳 Rp 899rb/bulan · 3 bulan Rp 2.427.300 · 6 bulan Rp 4.584.900\nMinat? Balas \"EA\" atau DM admin.\n\n<i>Hasil uji historis Strategy Tester, bukan hasil live. Trading berisiko; hasil lalu tidak menjamin hasil berikutnya.</i>"
+    },
+    {
+      "key": "aturan_grup",
+      "kind": "info",
+      "title": "Aturan grup (pin)",
+      "body": "📌 <b>Aturan Pustaka Opit VIP</b>\n\n1. Grup ini untuk member yang <b>trading aktif di BK Valetax lewat link tim</b> 👉 https://ma.valetax-indonesia.com/p/2738429\n2. Sudah daftar? Kirim <b>nomor akun trading</b> (bukan password) ke admin untuk dicek.\n3. Member yang tidak terdaftar atau tidak trading {{HARI_TIDAK_AKTIF}} hari akan dikeluarkan, supaya kursi dipakai yang serius. Bisa masuk lagi kapan saja setelah aktif.\n4. Setup = bahan belajar, selalu pakai SL. Trading berisiko, keputusan di tangan masing-masing.\n5. Admin tidak pernah minta password, OTP, atau transfer ke rekening pribadi."
+    }
+  ]
+}

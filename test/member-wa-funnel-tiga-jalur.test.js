@@ -169,8 +169,9 @@ test('broker_check: balasan pertama minta email login broker dan nomor akun (buk
   assert.doesNotMatch(step.message, URL_RE);
   assert.doesNotMatch(step.message, /gagal|ditolak|Processing/i);
   assert.equal((step.message.match(/\?/g) || []).length, 1, 'satu permintaan');
-  assert.ok(step.guidance.some((g) => /cek_member/.test(g)));
-  assert.ok(step.guidance.some((g) => /ib_status=bull_babe/.test(g) && /ib_status=belum/.test(g) && /ib_status=tidak_bisa_dicek/.test(g)));
+  // 11 Des 2026: pengecekan diputuskan kode begitu data datang (lihat test/member-broker-check.test.js); model tak menjanjikan "kami cek".
+  assert.ok(step.guidance.some((g) => /Pengecekan IB dilakukan sistem/.test(g) && /jangan memanggil catat_funnel ib_status sendiri/.test(g)));
+  assert.ok(!step.guidance.some((g) => /ib_status=bull_babe/.test(g)), 'tak lagi menyuruh model mencatat ib_status');
 });
 
 test('broker_check: hasil cek bull_babe -> wizard Hubungkan; belum -> langkah pindah IB; tidak bisa dicek -> jujur lalu langkah pindah IB', () => {

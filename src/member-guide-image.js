@@ -27,6 +27,29 @@ function safeImageUrl(value) {
   return u.href;
 }
 
+/** Link halaman Transfer IB di portal broker (dari WP, tepercaya): https, ada host bertitik, tanpa kredensial/spasi. */
+function safeLinkUrl(value) {
+  if (typeof value !== 'string' || value.length > 300 || /[\s\u0000-\u001f]/.test(value.trim())) return null;
+  let u;
+  try { u = new URL(value.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || !u.hostname.includes('.') || u.username || u.password) return null;
+  return u.href;
+}
+
+const MAX_IMAGES = 3;
+
+/** Daftar URL gambar dari WP: guide_image_url (pertama) + guide_image_urls, lolos aturan host, tanpa dobel, maks 3. */
+function imageUrlsFrom(body = {}) {
+  const raw = [body.guide_image_url, ...(Array.isArray(body.guide_image_urls) ? body.guide_image_urls : [])];
+  const out = [];
+  for (const item of raw) {
+    const url = safeImageUrl(item);
+    if (url && !out.includes(url)) out.push(url);
+    if (out.length >= MAX_IMAGES) break;
+  }
+  return out;
+}
+
 async function readLimited(res, maxBytes) {
   const declared = Number(res.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new Error('too_large');
@@ -87,4 +110,4 @@ function captionText({ lang = 'id', broker = '' } = {}) {
     : `Ini contoh halaman pindah IB di portal ${broker}, Kak, biar lebih kebayang letaknya.`;
 }
 
-module.exports = { ALLOWED_HOST, MAX_BYTES, TIMEOUT_MS, safeImageUrl, downloadGuideImage, captionText };
+module.exports = { ALLOWED_HOST, MAX_BYTES, MAX_IMAGES, TIMEOUT_MS, safeImageUrl, safeLinkUrl, imageUrlsFrom, downloadGuideImage, captionText };

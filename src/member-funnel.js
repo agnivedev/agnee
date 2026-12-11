@@ -310,9 +310,15 @@ function shapeResult(body) {
     },
     halaman_member: text(m.app_url, 200) || null,
   };
-  // URL gambar panduan pindah IB untuk kode (bukan model): tidak enumerable, jadi tidak ikut ke hasil alat cek_member.
-  const guideImage = stage === 'broker_move' || stage === 'broker_check' ? memberGuideImage.safeImageUrl(m.guide_image_url) : null;
-  if (guideImage) Object.defineProperty(shaped, 'guideImageUrl', { value: guideImage, enumerable: false });
+  // URL gambar dan link panduan pindah IB untuk kode (bukan model): tidak enumerable, jadi tidak ikut ke hasil alat cek_member.
+  const onMove = stage === 'broker_move' || stage === 'broker_check';
+  const guideImages = onMove ? memberGuideImage.imageUrlsFrom(m) : [];
+  const guideLink = onMove ? memberGuideImage.safeLinkUrl(m.guide_link_url) : null;
+  if (guideImages.length) {
+    Object.defineProperty(shaped, 'guideImageUrl', { value: guideImages[0], enumerable: false });
+    Object.defineProperty(shaped, 'guideImageUrls', { value: guideImages, enumerable: false });
+  }
+  if (guideLink) Object.defineProperty(shaped, 'guideLinkUrl', { value: guideLink, enumerable: false });
   return shaped;
 }
 

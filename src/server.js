@@ -1551,17 +1551,29 @@ async function buildApp(overrides = {}) {
    * lampiran dengan keterangan, penanda "sudah dikirim" disimpan di funnel chat. Melempar bila gagal; pemanggil mencatat log.
    */
   async function sendRemoteGuideImage(companyId, message, key, item) {
-    const file = await memberGuideImage.downloadGuideImage(item.url);
-    const sent = await sendOutbound(companyId, message.from, item.caption, {
-      attachment: { data: file.data, mimetype: file.mimetype, filename: `pindah-ib-${item.brokerKey}.${file.mimetype.split('/')[1].replace('jpeg', 'jpg')}` },
-    });
+    let delivered = 0;
+    let lastError = null;
+    for (const [index, url] of (item.urls || []).entries()) {
+      try {
+        const file = await memberGuideImage.downloadGuideImage(url);
+        const caption = delivered === 0 ? item.caption : '';
+        const sent = await sendOutbound(companyId, message.from, caption, {
+          attachment: { data: file.data, mimetype: file.mimetype, filename: `pindah-ib-${item.brokerKey}-${index + 1}.${file.mimetype.split('/')[1].replace('jpeg', 'jpg')}` },
+        });
+        delivered += 1;
+        if (database.enabled && database.connected) {
+          await database.recordOutboundReply({
+            chatId: message.from, messageId: sent?.messageId || sent?.id?._serialized || null, author: 'ai', body: guideImages.outboundBody({ title: item.title, caption }), inReplyTo: message.body || null,
+          }, companyId).catch((error) => app.log.warn({ err: error }, 'Gambar pindah IB terkirim tapi tidak tercatat'));
+        }
+      } catch (error) {
+        lastError = error;
+        app.log.warn({ err: error?.message, companyId, chatId: message.from, index }, 'Gambar pindah IB tidak terkirim (teks balasan tetap terkirim)');
+      }
+    }
+    if (!delivered) { if (lastError) throw lastError; return; }
     guideOutbox.markSent(key, item.id);
     await item.onSent?.().catch((error) => app.log.warn({ err: error?.message }, 'Penanda gambar pindah IB tidak tersimpan'));
-    if (database.enabled && database.connected) {
-      await database.recordOutboundReply({
-        chatId: message.from, messageId: sent?.messageId || sent?.id?._serialized || null, author: 'ai', body: guideImages.outboundBody(item), inReplyTo: message.body || null,
-      }, companyId).catch((error) => app.log.warn({ err: error }, 'Gambar pindah IB terkirim tapi tidak tercatat'));
-    }
   }
 
   /**
@@ -2867,7 +2879,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         lookup.lookupFound = true;
         lookup.hasAccountNumber = (r.akun_broker || []).some((a) => a.akun);
         if (r.nama_depan) lookup.firstName = r.nama_depan;
-        if (r.tahap) lookup.wp = { stage: r.tahap, ...(r.link_daftar_broker ? { broker_url: r.link_daftar_broker } : {}), ...(r.guideImageUrl ? { guide_image_url: r.guideImageUrl } : {}) };
+        if (r.tahap) lookup.wp = { stage: r.tahap, ...(r.link_daftar_broker ? { broker_url: r.link_daftar_broker } : {}), ...(r.guideImageUrl ? { guide_image_url: r.guideImageUrl, guide_image_urls: r.guideImageUrls } : {}), ...(r.guideLinkUrl ? { guide_link_url: r.guideLinkUrl } : {}) };
       }
     }
     const connectSubmitted = chatId && database.pool
@@ -2877,8 +2889,10 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       : false;
     const view = (s) => {
       let wp = s.answers?.wp || lookup.wp || null;
-      // Tahap tersimpan bisa lebih lama dari cek_member: URL gambar panduan diambil dari yang ada.
-      if (wp && !wp.guide_image_url && lookup.wp?.guide_image_url) wp = { ...wp, guide_image_url: lookup.wp.guide_image_url };
+      // Tahap tersimpan bisa lebih lama dari cek_member: link/gambar panduan diambil dari yang ada.
+      if (wp && lookup.wp) {
+        for (const k of ['guide_image_url', 'guide_image_urls', 'guide_link_url']) if (!wp[k] && lookup.wp[k]) wp = { ...wp, [k]: lookup.wp[k] };
+      }
       return {
         ...s, ...lookup, wp, broker: s.broker || wp?.broker || null,
         memberStage: stageRow?.stage || null, hasPhone: dry ? true : Boolean(phone), connectSubmitted, isFirstMessage,
@@ -6435,7 +6449,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const stage = memberFunnel.stageForEvent(e.type, e.stage) || (step ? memberFunnel.STAGE_BY_STEP[step] : null);
     if (silent && !stage) return null;
     // Tahap WP yang lebih rinci dari tabel member_funnel (broker_signup + broker + broker_url) untuk funnel WA.
-    const wp = memberWaFunnel.ACCOUNT_PATH_STAGES.includes(e.stage) ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url, guide_image_url: e.guide_image_url }) : null;
+    const wp = memberWaFunnel.ACCOUNT_PATH_STAGES.includes(e.stage) ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url, guide_image_url: e.guide_image_url, guide_image_urls: e.guide_image_urls, guide_link_url: e.guide_link_url }) : null;
     return {
       id: e.id,
       type: e.type,

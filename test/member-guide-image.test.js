@@ -96,7 +96,7 @@ const base = { lang: 'id', broker: 'vantage', answers: { jalur: 'other_ib' }, ha
 
 test('guideImagePlan: langkah pindah IB + URL dari WP + belum pernah dikirim', () => {
   const plan = f.guideImagePlan(base);
-  assert.equal(plan.url, URL_OK);
+  assert.deepEqual(plan.urls, [URL_OK]);
   assert.equal(plan.id, 'ib-move:vantage');
   assert.match(plan.caption, /portal Vantage/);
   assert.match(f.contextSection(base), /gambar terpisah.*Jangan menyebut/);
@@ -121,4 +121,79 @@ test('guideImagePlan: tidak ada URL / sudah pernah dikirim / bukan langkah pinda
   // Pendaftar baru / sudah Connected.
   assert.equal(f.guideImagePlan({ ...base, wp: { stage: 'broker_signup', broker: 'vantage', guide_image_url: URL_OK }, answers: {} }), null);
   assert.equal(f.guideImagePlan({ ...base, memberStage: 'connected' }), null);
+});
+
+/* ── Link Transfer IB + beberapa gambar (11 Des 2026, temuan tes nomor XL) ── */
+
+const LINK = 'https://secure.vantagemarkets.com/profile/transfer-ib-affiliate';
+const IMG2 = 'https://bullbabecapital.com/wp-content/uploads/ib/vantage-2.jpg';
+const IMG3 = 'https://bullbabecapital.com/wp-content/uploads/ib/vantage-3.jpg';
+
+test('wpStageInfo: guide_link_url dan guide_image_urls (maks 3, tanpa dobel, hanya host situs)', () => {
+  const wp = f.wpStageInfo({ stage: 'broker_move', broker: 'Vantage', guide_link_url: LINK, guide_image_url: URL_OK, guide_image_urls: [URL_OK, IMG2, 'https://evil.com/x.jpg', IMG3, 'https://bullbabecapital.com/a4.jpg'] });
+  assert.equal(wp.guide_link_url, LINK);
+  assert.deepEqual(wp.guide_image_urls, [URL_OK, IMG2, IMG3]);
+  assert.equal(wp.guide_image_url, URL_OK);
+  assert.equal(f.wpStageInfo({ stage: 'broker_move', broker: 'Vantage', guide_link_url: 'http://x.com/a' }).guide_link_url, undefined);
+  assert.equal(f.wpStageInfo({ stage: 'broker_move', broker: 'Vantage', guide_link_url: 'javascript:alert(1)' }).guide_link_url, undefined);
+  assert.equal(f.wpStageInfo({ stage: 'broker_move', broker: 'Vantage', guide_link_url: '' }).guide_link_url, undefined);
+  assert.equal(f.wpStageInfo({ stage: 'broker_signup', broker: 'Vantage', guide_link_url: LINK }).guide_link_url, undefined);
+  // hanya guide_image_urls (tanpa guide_image_url) tetap dikenali
+  assert.equal(f.wpStageInfo({ stage: 'broker_check', broker: 'Vantage', guide_image_urls: [IMG2] }).guide_image_url, IMG2);
+});
+
+test('cek_member: link dan daftar gambar tidak tampil ke model', () => {
+  const s = mf.shapeResult({ ok: true, found: true, member: { stage: 'broker_move', guide_link_url: LINK, guide_image_url: URL_OK, guide_image_urls: [URL_OK, IMG2], accounts: [] } });
+  assert.equal(s.guideLinkUrl, LINK);
+  assert.deepEqual(s.guideImageUrls, [URL_OK, IMG2]);
+  assert.doesNotMatch(JSON.stringify(s), /vantagemarkets|uploads/);
+});
+
+for (const lang of ['id', 'en']) {
+  const st = (wp) => ({ ...base, lang, wp: { stage: 'broker_move', broker: 'vantage', ...wp } });
+  const msg = (wp) => f.nextStep(st(wp)).message;
+  const LINK_LINE = lang === 'en' ? `Open the Transfer IB page here: ${LINK}` : `Buka halaman Transfer IB di sini: ${LINK}`;
+  const BELOW = /di bawah|below/i;
+
+  test(`broker_move ${lang}: link + gambar = pesan memuat link, gambar menyusul (maks 3, keterangan di plan)`, () => {
+    const s = st({ guide_link_url: LINK, guide_image_url: URL_OK, guide_image_urls: [URL_OK, IMG2, IMG3] });
+    const text = f.nextStep(s).message;
+    assert.ok(text.includes(LINK_LINE), text);
+    assert.doesNotMatch(text, BELOW);
+    const plan = f.guideImagePlan(s);
+    assert.deepEqual(plan.urls, [URL_OK, IMG2, IMG3]);
+    assert.match(plan.caption, lang === 'en' ? /IB transfer page/ : /halaman pindah IB/);
+  });
+
+  test(`broker_move ${lang}: hanya link = link di teks, tanpa gambar`, () => {
+    const s = st({ guide_link_url: LINK });
+    const text = f.nextStep(s).message;
+    assert.ok(text.includes(LINK_LINE));
+    assert.doesNotMatch(text, BELOW);
+    assert.equal(f.guideImagePlan(s), null);
+  });
+
+  test(`broker_move ${lang}: tanpa link dan tanpa gambar = tanpa rujukan "di bawah", arahkan ke support/Rosa`, () => {
+    const s = st({});
+    const text = msg({});
+    assert.doesNotMatch(text, BELOW);
+    assert.doesNotMatch(text, /https?:\/\/secure/);
+    assert.match(text, lang === 'en' ? /reply here or ask Vantage support/ : /balas aku di sini atau tanya support Vantage/);
+    assert.equal(f.guideImagePlan(s), null);
+  });
+
+  test(`broker_move ${lang}: hanya gambar (tanpa link) = teks tanpa link, gambar menyusul`, () => {
+    const s = st({ guide_image_url: URL_OK });
+    const text = f.nextStep(s).message;
+    assert.doesNotMatch(text, BELOW);
+    assert.ok(f.guideImagePlan(s));
+  });
+}
+
+test('playbook umum.md: tidak ada rujukan "langkah di bawah" yang tak terpenuhi', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const playbook = fs.readFileSync(path.join(__dirname, '..', 'playbooks', 'bull-babe-capital', 'umum.md'), 'utf8');
+  assert.doesNotMatch(playbook, /lewat langkah di bawah/);
+  assert.match(playbook, /guide_link_url|link halaman Transfer IB/);
 });

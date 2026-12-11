@@ -1,6 +1,9 @@
 ## [Unreleased]
 
 ### Changed
+- Refactor tanpa perubahan perilaku: bagian generate + penjaga balasan otomatis (balasan pendek, eskalasi, kontrak keluaran, cari dulu, penjaga ketidakyakinan, kontrak integrasi, batas link) dipindah dari `composeAutoReply` ke satu fungsi `draftReply`. Langkah berikutnya: saran "/" dan `/v1/coach/simulate` memakai fungsi yang sama. Dikunci 8 tes karakterisasi baru (`test/auto-reply-characterization.test.js`) yang lulus sebelum dan sesudah ekstraksi.
+
+### Changed
 - Saran balasan "/" kini sejalur dengan balasan otomatis: balasan pendek customer ("oke", "ya") memakai instruksi yang sama (`shortReplyPrompt`, satu sumber untuk keduanya), dan jendela riwayat ke model 10 pesan (14 untuk KS/NERVA) dengan sisanya lewat ingatan DB, sama seperti AI biasa. Alat berefek samping tetap tidak diberikan.
 
 ### Fixed

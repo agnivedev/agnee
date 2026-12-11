@@ -4164,6 +4164,161 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       : `Customer membalas "${body}" lagi, dan kamu SUDAH berterima kasih di giliran sebelumnya.\n\nJangan berterima kasih lagi, jangan mengulang kalimat yang sudah kamu kirim, jangan bertanya apa pun, jangan menanyakan maksudnya, jangan menawarkan produk, jangan menyebut harga, jangan mengirim link.\n\nTulis paling banyak DUA kalimat pendek dengan persona kamu yang menambahkan satu keterangan BARU dan berguna tentang apa yang sudah disepakati — misalnya apa yang terjadi berikutnya atau apa yang bisa disiapkan. Ambil keterangannya dari playbook, jangan mengarang. Keluarkan HANYA kalimatnya.` };
   }
 
+  /**
+   * Satu jalur "buat draf balasan" untuk customer: balasan pendek, generate +
+   * eskalasi, kontrak keluaran, cari dulu, penjaga ketidakyakinan, kontrak
+   * integrasi, batas link. Konteks (ctx) dan riwayat disusun pemanggil.
+   *
+   * `live: true` = balasan otomatis sungguhan: kabar tunggu departemen dipaksa,
+   * jejak deflect dicatat, penjaga tidak dryRun. Selain itu (saran "/",
+   * simulator) tidak ada yang ditulis atau dikirim.
+   *
+   * Hasil: { text, short, failure } — failure 'no_output' (model tidak
+   * menghasilkan apa pun) atau 'contract' (isi aman tidak tersisa); text null.
+   */
+  async function draftReply({
+    companyId, chatId = null, ctx, customerText, history, purpose, modelChain,
+    shortReplyText = null, historyLimit = chatRecall.HISTORY_LIMIT, tools = ctx.tools,
+    escalationChain = config.aiEscalationChain, live = false,
+  }) {
+    const dryRun = !live;
+    // Funnel WA member: "iya"/"ok"/"belum" adalah jawaban atau persetujuan (daftar_member, ajukan_connect)
+    // yang hanya bisa diproses di jalur normal yang membawa alat. Jalur balasan pendek tidak membawa alat.
+    const jenisBalasanPendek = shortReplyText == null || ctx.memberFunnelActive ? 'none' : classifyShortReply(shortReplyText, history);
+
+    // Customer hanya mengiyakan sesuatu yang sudah selesai — jadwal call yang
+    // baru disepakati, misalnya. Balasannya adalah ucapan terima kasih, dan
+    // TIDAK PERNAH pertanyaan balik: di produksi CS menjawab "Oke" dengan
+    // "Maksudnya yang mana ya kak?", dan customer membalas "Saya krng paham".
+    // Ditanyai maksudnya padahal sudah jelas terbaca seperti diajak berdebat.
+    //
+    // Sopan santunnya diberikan sekali. Kalau "oke" sebelumnya sudah dibalas
+    // terima kasih, yang kedua tidak dibalas lagi — kalau tidak, dua pihak
+    // saling berterima kasih tanpa ujung.
+    if (jenisBalasanPendek === 'acknowledged') {
+      // Selalu dibalas. Yang berubah adalah isinya: ronde pertama ucapan terima
+      // kasih, ronde berikutnya sesuatu yang benar-benar baru. Berterima kasih
+      // dua kali dengan susunan berbeda terbaca seperti mesin kehabisan
+      // kalimat, dan mengulang kalimat yang sama persis lebih buruk lagi.
+      const { prompt: perintah, ronde } = shortReplyPrompt('acknowledged', shortReplyText, history);
+      const lanjutan = await llmService.generateReply(perintah,
+        { systemPrompt: ctx.systemPrompt, history, historyLimit, companyId, purpose, modelChain },
+      ).catch(() => null);
+      const teksLanjutan = stripLinks(lanjutan?.text || '');
+      app.log.info({ companyId, chatId, ronde }, 'Balasan pendek customer dibalas');
+      // Ronde pertama dipastikan memuat ucapan terima kasih supaya bisa dikenali
+      // sebagai penutup; ronde berikutnya justru tidak boleh, jadi hanya
+      // cadangannya yang dipakai kalau model gagal menulis apa pun.
+      const text = ronde === 0 ? ensureClosingIsRecognizable(teksLanjutan, PENUTUP_BAWAAN) : (teksLanjutan || LANJUTAN_BAWAAN);
+      return { text, short: 'acknowledged', failure: null };
+    }
+
+    // Balasan pendek tanpa rujukan yang jelas ("ya" setelah CS menyebut isi
+    // paket, bukan setelah bertanya) sebelumnya ditebak sebagai "setuju beli"
+    // dan dibalas link checkout. Tebakan yang salah memaksa customer mengulang
+    // dari awal, jadi tebakannya dihindari.
+    //
+    // Tapi CARA menghindarinya diganti. Sebelumnya CS bertanya "maksudnya yang
+    // mana ya kak?" — menaruh beban pada customer dan terbaca menantang. Yang
+    // dikirim sekarang adalah pengakuan singkat plus SATU langkah lanjutan yang
+    // konkret, jadi customer tinggal memilih, bukan menjelaskan dirinya.
+    // Promptnya sengaja pendek — aturan di prompt 52.000 karakter terbukti
+    // tidak dipatuhi konsisten.
+    if (jenisBalasanPendek === 'ambiguous') {
+      const clarification = await llmService.generateReply(
+        shortReplyPrompt('ambiguous', shortReplyText, history).prompt,
+        { systemPrompt: ctx.systemPrompt, history, historyLimit, companyId, purpose, modelChain },
+      ).catch(() => null);
+      const asked = stripLinks(clarification?.text || '');
+      if (asked) return { text: asked, short: 'ambiguous', failure: null };
+      // Klarifikasi gagal dibuat — lanjut ke jalur normal daripada diam.
+    }
+
+    const { result, enforced: enforcedByEscalation } = await generateWithEscalation({
+      customerText, ctx, companyId, chatId, history,
+      escalationChain,
+      genContext: {
+        systemPrompt: ctx.systemPrompt,
+        relevantFaqs: ctx.relevantFaqs,
+        leadState: ctx.leadState,
+        history,
+        historyLimit,
+        companyId,
+        purpose,
+        modelChain,
+        tools,
+      },
+    });
+    // Alat ask_department sudah jalan: customer HARUS dapat kabar tunggu. Dipaksa
+    // di sini, bukan dititipkan ke model, yang kadang menjawab tanpa menyebutnya.
+    if (live && ctx.departmentAsked?.length) {
+      const offHours = await offHoursHoldingFor({ ctx, companyId, customerText });
+      const holding = offHours ? withOffHours(result?.text, offHours) : departmentAsk.ensureHolding(result?.text);
+      if (!result?.text) return { text: holding, short: null, failure: null };
+      result.text = holding;
+    }
+    if (!result?.text) return { text: null, short: null, failure: 'no_output' };
+
+    // Aturan di system prompt saja tidak cukup. Diukur pada funnel Anya dengan
+    // prompt 52.000 karakter: model tetap menulis "risiko kakak nyaris nggak
+    // ada" dan mengarang "perbaikan signifikan di 60 hari pertama". Larangan
+    // yang terkubur di prompt panjang tidak dipatuhi konsisten, jadi kontraknya
+    // ditegakkan di sini — tepat sebelum pesan sampai ke customer.
+    const enforced = enforcedByEscalation || await enforceReplyContract(llmService, {
+      text: result.text,
+      systemPrompt: ctx.systemPrompt,
+      userMessage: customerText,
+      history,
+      priceSource: priceSourceOf(ctx, { userMessage: customerText, history, companyId, chatId }),
+      stockItems: ctx.stockItems,
+      expectations: replyExpectationsOf(ctx),
+    });
+    const searched = await searchBeforeGuard({
+      ctx, companyId, chatId, customerText, history, rawText: result.text, enforced,
+      toolCalls: result.toolCalls, ...(dryRun ? { dryRun: true } : {}),
+      genContext: {
+        systemPrompt: ctx.systemPrompt, relevantFaqs: ctx.relevantFaqs, leadState: ctx.leadState, history,
+        historyLimit, companyId, purpose, modelChain,
+      },
+    }).catch((error) => { app.log.warn({ err: error }, 'Cari dulu gagal; balasan lama dipakai'); return { rawText: result.text, enforced, search: null }; });
+    const guarded = await guardUncertainty({
+      ctx, companyId, chatId, customerText, history, rawText: searched.rawText, enforced: searched.enforced, ...(dryRun ? { dryRun: true } : {}),
+    });
+    // Kontrak integrasi (mati bawaan): event null = teks tidak disentuh.
+    const contracted = await guardContract({ ctx, companyId, chatId, customerText, history, text: guarded.text, ...(dryRun ? { dryRun: true } : {}) });
+    if (contracted.event) guarded.text = contracted.text;
+    if (live && guarded.text && canCall('recordAiBehaviorEvent') && deflection.detect(guarded.text).deflect) {
+      // F0: pengukuran saja, teks balasan tidak diubah.
+      database.recordAiBehaviorEvent({
+        chatId, kind: 'deflect', customerText, replyText: guarded.text,
+        detail: { departmentAsked: Boolean(ctx.departmentAsked?.length), guardAction: guarded.event?.action || null },
+      }, companyId).catch((error) => app.log.warn({ err: error }, 'Jejak deflection gagal dicatat'));
+    }
+    if (!guarded.text) {
+      // Tidak ada isi aman yang tersisa. Diam lebih baik daripada mengirim
+      // janji hasil; percakapan jatuh ke agent manusia.
+      app.log.warn({ companyId, chatId }, 'Balasan AI dibuang karena melanggar kontrak keluaran');
+      return { text: null, short: null, failure: 'contract' };
+    }
+    if (enforced?.rewritten || enforced?.stripped) {
+      app.log.warn({
+        companyId,
+        chatId,
+        rewritten: enforced.rewritten,
+        stripped: enforced.stripped,
+        warnings: enforced.warnings,
+      }, 'Balasan AI diperbaiki sebelum dikirim');
+    }
+    // Paling banyak dua link per balasan. Batasnya pernah satu, dan itu membuang
+    // link checkout dari balasan pembuka yang menawarkan dua jalan bernomor —
+    // penawaran Rp99.000 terkirim tanpa cara mengambilnya.
+    const tunggal = limitLinks(guarded.text);
+    if (tunggal.dropped) {
+      app.log.warn({ companyId, chatId, dropped: tunggal.dropped }, 'Link berlebih dibuang dari balasan sebelum dikirim');
+    }
+    return { text: tunggal.text, short: null, failure: null };
+  }
+
   async function composeAutoReply(message, companyId, meta = {}, seen = {}) {
     if (!config.llmEnabled) return null;
     if (message.from.endsWith('@g.us')) return null;
@@ -4325,151 +4480,18 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
 
     ctx.systemPrompt = staffContext.withStaffContext(ctx.systemPrompt, conversationHistory);
 
-    // Funnel WA member: "iya"/"ok"/"belum" adalah jawaban atau persetujuan (daftar_member, ajukan_connect)
-    // yang hanya bisa diproses di jalur normal yang membawa alat. Jalur balasan pendek tidak membawa alat.
-    const jenisBalasanPendek = ctx.memberFunnelActive ? 'none' : classifyShortReply(message.body, conversationHistory);
-
-    // Customer hanya mengiyakan sesuatu yang sudah selesai — jadwal call yang
-    // baru disepakati, misalnya. Balasannya adalah ucapan terima kasih, dan
-    // TIDAK PERNAH pertanyaan balik: di produksi CS menjawab "Oke" dengan
-    // "Maksudnya yang mana ya kak?", dan customer membalas "Saya krng paham".
-    // Ditanyai maksudnya padahal sudah jelas terbaca seperti diajak berdebat.
-    //
-    // Sopan santunnya diberikan sekali. Kalau "oke" sebelumnya sudah dibalas
-    // terima kasih, yang kedua tidak dibalas lagi — kalau tidak, dua pihak
-    // saling berterima kasih tanpa ujung.
-    if (jenisBalasanPendek === 'acknowledged') {
-      // Selalu dibalas. Yang berubah adalah isinya: ronde pertama ucapan terima
-      // kasih, ronde berikutnya sesuatu yang benar-benar baru. Berterima kasih
-      // dua kali dengan susunan berbeda terbaca seperti mesin kehabisan
-      // kalimat, dan mengulang kalimat yang sama persis lebih buruk lagi.
-      const { prompt: perintah, ronde } = shortReplyPrompt('acknowledged', message.body, conversationHistory);
-      const lanjutan = await llmService.generateReply(perintah,
-        { systemPrompt: ctx.systemPrompt, history: conversationHistory, historyLimit: chatRecall.HISTORY_LIMIT, companyId, purpose: 'auto_reply', modelChain: companyAi.modelChain },
-      ).catch(() => null);
-      const teksLanjutan = stripLinks(lanjutan?.text || '');
-      app.log.info({ companyId, chatId: message.from, ronde },
-        'Balasan pendek customer dibalas');
-      // Ronde pertama dipastikan memuat ucapan terima kasih supaya bisa dikenali
-      // sebagai penutup; ronde berikutnya justru tidak boleh, jadi hanya
-      // cadangannya yang dipakai kalau model gagal menulis apa pun.
-      if (ronde === 0) return ensureClosingIsRecognizable(teksLanjutan, PENUTUP_BAWAAN);
-      return teksLanjutan || LANJUTAN_BAWAAN;
-    }
-
-    // Balasan pendek tanpa rujukan yang jelas ("ya" setelah CS menyebut isi
-    // paket, bukan setelah bertanya) sebelumnya ditebak sebagai "setuju beli"
-    // dan dibalas link checkout. Tebakan yang salah memaksa customer mengulang
-    // dari awal, jadi tebakannya dihindari.
-    //
-    // Tapi CARA menghindarinya diganti. Sebelumnya CS bertanya "maksudnya yang
-    // mana ya kak?" — menaruh beban pada customer dan terbaca menantang. Yang
-    // dikirim sekarang adalah pengakuan singkat plus SATU langkah lanjutan yang
-    // konkret, jadi customer tinggal memilih, bukan menjelaskan dirinya.
-    // Promptnya sengaja pendek — aturan di prompt 52.000 karakter terbukti
-    // tidak dipatuhi konsisten.
-    if (jenisBalasanPendek === 'ambiguous') {
-      const clarification = await llmService.generateReply(
-        shortReplyPrompt('ambiguous', message.body, conversationHistory).prompt,
-        { systemPrompt: ctx.systemPrompt, history: conversationHistory, historyLimit: chatRecall.HISTORY_LIMIT, companyId, purpose: 'auto_reply', modelChain: companyAi.modelChain },
-      ).catch(() => null);
-      const asked = stripLinks(clarification?.text || '');
-      if (asked) return asked;
-      // Klarifikasi gagal dibuat — lanjut ke jalur normal daripada diam.
-    }
-
-    const { result, enforced: enforcedByEscalation } = await generateWithEscalation({
-      customerText, ctx, companyId, chatId: message.from, history: conversationHistory,
-      escalationChain: config.aiEscalationChain,
-      genContext: {
-        systemPrompt: ctx.systemPrompt,
-        relevantFaqs: ctx.relevantFaqs,
-        leadState: ctx.leadState,
-        history: conversationHistory,
-        historyLimit: chatRecall.HISTORY_LIMIT,
-        companyId,
-        purpose: 'auto_reply',
-        modelChain: companyAi.modelChain,
-        tools: ctx.tools,
-      },
+    const draft = await draftReply({
+      companyId, chatId: message.from, ctx, customerText, history: conversationHistory,
+      purpose: 'auto_reply', modelChain: companyAi.modelChain, shortReplyText: message.body, live: true,
     });
-    // Alat ask_department sudah jalan: customer HARUS dapat kabar tunggu. Dipaksa
-    // di sini, bukan dititipkan ke model, yang kadang menjawab tanpa menyebutnya.
-    if (ctx.departmentAsked?.length) {
-      const offHours = await offHoursHoldingFor({ ctx, companyId, customerText });
-      const holding = offHours ? withOffHours(result?.text, offHours) : departmentAsk.ensureHolding(result?.text);
-      if (!result?.text) return holding;
-      result.text = holding;
-    }
-    if (!result?.text) {
+    if (draft.failure === 'no_output') {
       // Semua model gagal (mis. saldo penyedia habis): tanpa ini customer
       // didiamkan dan tidak ada manusia yang tahu (ESBEJE 10–11 Nov).
       app.log.warn({ companyId, chatId: message.from }, 'AI tidak menghasilkan balasan; staf diberi tahu untuk membalas manual');
       notifyHandoff(companyId, message, '', { aiFailed: true })
         .catch((error) => app.log.warn({ err: error }, 'Pemberitahuan AI gagal membalas tidak terkirim'));
-      return null;
     }
-
-    // Aturan di system prompt saja tidak cukup. Diukur pada funnel Anya dengan
-    // prompt 52.000 karakter: model tetap menulis "risiko kakak nyaris nggak
-    // ada" dan mengarang "perbaikan signifikan di 60 hari pertama". Larangan
-    // yang terkubur di prompt panjang tidak dipatuhi konsisten, jadi kontraknya
-    // ditegakkan di sini — tepat sebelum pesan sampai ke customer.
-    const enforced = enforcedByEscalation || await enforceReplyContract(llmService, {
-      text: result.text,
-      systemPrompt: ctx.systemPrompt,
-      userMessage: customerText,
-      history: conversationHistory,
-      priceSource: priceSourceOf(ctx, { userMessage: customerText, history: conversationHistory, companyId, chatId: message.from }),
-      stockItems: ctx.stockItems,
-      expectations: replyExpectationsOf(ctx),
-    });
-    const searched = await searchBeforeGuard({
-      ctx, companyId, chatId: message.from, customerText, history: conversationHistory, rawText: result.text, enforced,
-      toolCalls: result.toolCalls,
-      genContext: {
-        systemPrompt: ctx.systemPrompt, relevantFaqs: ctx.relevantFaqs, leadState: ctx.leadState, history: conversationHistory,
-        historyLimit: chatRecall.HISTORY_LIMIT, companyId, purpose: 'auto_reply', modelChain: companyAi.modelChain,
-      },
-    }).catch((error) => { app.log.warn({ err: error }, 'Cari dulu gagal; balasan lama dipakai'); return { rawText: result.text, enforced, search: null }; });
-    const guarded = await guardUncertainty({
-      ctx, companyId, chatId: message.from, customerText, history: conversationHistory, rawText: searched.rawText, enforced: searched.enforced,
-    });
-    // Kontrak integrasi (mati bawaan): event null = teks tidak disentuh.
-    const contracted = await guardContract({ ctx, companyId, chatId: message.from, customerText, history: conversationHistory, text: guarded.text });
-    if (contracted.event) guarded.text = contracted.text;
-    if (guarded.text && canCall('recordAiBehaviorEvent') && deflection.detect(guarded.text).deflect) {
-      // F0: pengukuran saja, teks balasan tidak diubah.
-      database.recordAiBehaviorEvent({
-        chatId: message.from, kind: 'deflect', customerText, replyText: guarded.text,
-        detail: { departmentAsked: Boolean(ctx.departmentAsked?.length), guardAction: guarded.event?.action || null },
-      }, companyId).catch((error) => app.log.warn({ err: error }, 'Jejak deflection gagal dicatat'));
-    }
-    if (!guarded.text) {
-      // Tidak ada isi aman yang tersisa. Diam lebih baik daripada mengirim
-      // janji hasil; percakapan jatuh ke agent manusia.
-      app.log.warn({ companyId, chatId: message.from },
-        'Balasan AI dibuang karena melanggar kontrak keluaran');
-      return null;
-    }
-    if (enforced?.rewritten || enforced?.stripped) {
-      app.log.warn({
-        companyId,
-        chatId: message.from,
-        rewritten: enforced.rewritten,
-        stripped: enforced.stripped,
-        warnings: enforced.warnings,
-      }, 'Balasan AI diperbaiki sebelum dikirim');
-    }
-    // Paling banyak dua link per balasan. Batasnya pernah satu, dan itu membuang
-    // link checkout dari balasan pembuka yang menawarkan dua jalan bernomor —
-    // penawaran Rp99.000 terkirim tanpa cara mengambilnya.
-    const tunggal = limitLinks(guarded.text);
-    if (tunggal.dropped) {
-      app.log.warn({ companyId, chatId: message.from, dropped: tunggal.dropped },
-        'Link berlebih dibuang dari balasan sebelum dikirim');
-    }
-    return tunggal.text;
+    return draft.text;
   }
 
   // quarantineWhatsappProfile and createWhatsappClient moved to WhatsappManager

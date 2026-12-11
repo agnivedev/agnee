@@ -153,6 +153,21 @@ export function InboxPage() {
       const forHeader = !source || !primaryId || source === primaryId;
       const forDialog = Boolean(connectionId) && source === connectionId;
       if (forHeader) inbox.setWhatsapp(apply);
+      // Header menampilkan status per nomor: perbarui entri nomor yang
+      // mengirim event, terlepas dari apakah itu nomor utama.
+      if (source) {
+        inbox.setWhatsapp((current) => {
+          if (!current?.connections?.some((item) => item.connectionId === source)) return current;
+          return {
+            ...current,
+            connections: current.connections.map((item) =>
+              item.connectionId === source
+                ? { ...item, phase, ...(payload.account !== undefined ? { account: payload.account as string } : {}) }
+                : item,
+            ),
+          };
+        });
+      }
       if (forDialog) setDialogWhatsapp(apply);
       if (phase === 'waiting_for_qr' && payload.qrDataUrl && (connectionId ? forDialog : forHeader)) {
         setQrFromEvent(String(payload.qrDataUrl));

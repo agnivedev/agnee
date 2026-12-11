@@ -697,7 +697,24 @@ async function buildApp(overrides = {}) {
       const attached = await database.getWhatsappChatNumber(companyId, chatId).catch(() => null);
       if (attached) return attached;
     }
-    return primaryWaConn(companyId);
+    return primaryOrReadyWaConn(companyId);
+  }
+
+  /**
+   * Chat yang belum menempel ke nomor mana pun (belum ada baris di
+   * whatsapp_chat_numbers) tetap tampil di daftar chat, karena /v1/chats
+   * membaca SEMUA nomor yang ready. Dulu pembacaan satu chat jatuh ke nomor
+   * utama begitu saja; kalau nomor utama mati/disabled sementara nomor lain
+   * ready, daftar menampilkan chat tetapi membacanya gagal "WhatsApp is not
+   * ready". Di sini: nomor utama bila ready, kalau tidak nomor ready pertama,
+   * kalau tidak ada yang ready tetap nomor utama (supaya fase aslinya yang
+   * dilaporkan). Tidak menulis apa pun ke database.
+   */
+  async function primaryOrReadyWaConn(companyId) {
+    const rows = await listWaConns(companyId);
+    const utama = rows.find((row) => row.connectionKey === 'whatsapp-main') || rows[0];
+    if (!utama || waSiapKirim(utama.id)) return utama;
+    return rows.find((row) => row.id && waSiapKirim(row.id)) || utama;
   }
 
   /** Nomor ini benar-benar bisa mengirim sekarang? */
@@ -6948,7 +6965,26 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     const requested = request.query?.connectionId ? String(request.query.connectionId) : null;
     const conn = await resolveQrConn(companyId, requested);
     if (requested && !conn) return reply.code(404).send({ error: 'Nomor tidak ditemukan.' });
-    return { provider: 'whatsapp_web', connectionId: conn?.id || null, ...manager.publicState(conn?.id, config.demoMode) };
+    // Tanpa `connectionId`, ikut sertakan keadaan SEMUA nomor. Klien yang
+    // hanya membaca `phase` (mis. MCP whatsapp_status) dulu melihat nomor
+    // utama saja dan melaporkan "disabled" padahal nomor lain sudah ready.
+    let connections;
+    if (!requested) {
+      const rows = await listWaConns(companyId);
+      connections = rows.filter((row) => row?.id).map((row) => ({
+        connectionId: row.id,
+        label: row.label || null,
+        isPrimary: row.connectionKey === 'whatsapp-main',
+        isActive: row.isActive !== false,
+        ...manager.publicState(row.id, config.demoMode),
+      }));
+    }
+    return {
+      provider: 'whatsapp_web',
+      connectionId: conn?.id || null,
+      ...manager.publicState(conn?.id, config.demoMode),
+      ...(connections ? { connections } : {}),
+    };
   });
 
   app.get('/v1/events', async (request, reply) => {

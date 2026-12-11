@@ -48,8 +48,19 @@ export type Message = {
   revokedBody?: string | null;
 };
 
+export type WhatsappConnectionState = {
+  connectionId: string;
+  label?: string | null;
+  isPrimary?: boolean;
+  isActive?: boolean;
+  phase: string;
+  account?: string | null;
+};
+
 export type WhatsappStatus = {
   phase: string;
+  /** Keadaan SEMUA nomor company; hanya ada di status tanpa `connectionId`. */
+  connections?: WhatsappConnectionState[];
   /** Nomor yang dilaporkan status ini; null bila company belum punya nomor. */
   connectionId?: string | null;
   account?: string | null;

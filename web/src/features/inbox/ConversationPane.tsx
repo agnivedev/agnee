@@ -155,6 +155,26 @@ export function ConversationPane({
   }
 
   const ready = inbox.whatsapp?.phase === 'ready' || inbox.whatsapp?.phase === 'demo';
+  // Status per nomor: header dulu hanya mengikuti nomor utama, jadi nomor lain
+  // yang sudah tersambung (dan menjadi sumber chat) tetap tampak "Connect".
+  const numbers = (inbox.whatsapp?.connections || []).filter((item) => item.isActive !== false);
+  const numbersReady = numbers.filter((item) => item.phase === 'ready' || item.phase === 'demo');
+  const perNumber = numbers.length > 1;
+  const allReady = perNumber ? numbersReady.length === numbers.length : ready;
+  const connectionLabel = perNumber
+    ? numbersReady.length === numbers.length
+      ? t('wa.connected')
+      : numbersReady.length
+        ? t('wa.connectedCount', { n: numbersReady.length, total: numbers.length })
+        : t('wa.connectAction')
+    : ready
+      ? t('wa.connected')
+      : t('wa.connectAction');
+  const connectionTitle = perNumber
+    ? numbers
+        .map((item) => `${item.label || item.account || item.connectionId}: ${item.phase === 'ready' || item.phase === 'demo' ? t('wa.connected') : t('wa.connectAction')}`)
+        .join('\n')
+    : undefined;
 
   return (
     <section className="relative grid h-full min-h-0 min-w-0 grid-rows-[80px_auto_minmax(0,1fr)_auto] overflow-hidden bg-[#f3f2ec]">
@@ -184,10 +204,22 @@ export function ConversationPane({
             type="button"
             onClick={onOpenConnection}
             aria-label={t('conversation.connection')}
+            title={connectionTitle}
             className="ml-auto flex shrink-0 cursor-pointer items-center gap-[7px] rounded-full border border-border bg-white/60 px-2.5 py-2 text-[11px] sm:px-[11px]"
           >
-            <span className={cn('size-[7px] rounded-full', ready ? 'bg-green' : 'bg-[#d59b34]')} />
-            <strong className="hidden sm:inline">{ready ? t('wa.connected') : t('wa.connectAction')}</strong>
+            {perNumber ? (
+              <span className="flex items-center gap-[3px]">
+                {numbers.map((item) => (
+                  <span
+                    key={item.connectionId}
+                    className={cn('size-[7px] rounded-full', item.phase === 'ready' || item.phase === 'demo' ? 'bg-green' : 'bg-[#d59b34]')}
+                  />
+                ))}
+              </span>
+            ) : (
+              <span className={cn('size-[7px] rounded-full', allReady ? 'bg-green' : 'bg-[#d59b34]')} />
+            )}
+            <strong className="hidden sm:inline">{connectionLabel}</strong>
           </button>
         ) : null}
         <HeadIcon onClick={onToggleContext} label={t('conversation.context')} glyph="◫" className="ml-2 xl:hidden" />

@@ -24,6 +24,8 @@ const crypto = require('node:crypto');
  * Nomor WhatsApp selalu dari JID chat, tidak pernah dari argumen model.
  */
 
+const memberGuideImage = require('./member-guide-image.js');
+
 const TIMEOUT_MS = 8000;
 const ACCOUNT_PATH_MESSAGE_KEYS = ['broker_signup', 'broker_move', 'broker_move_tim', 'broker_check', 'broker_move_hubungkan'];
 
@@ -83,14 +85,16 @@ const CONNECT_VIDEO = 'https://youtu.be/EHt2E3863M4'; // video cara hubungkan ak
 const WP_STAGES = ['broker_signup', 'broker_move', 'broker_check', 'no_account', 'pending', 'connected', 'trading'];
 const ACCOUNT_PATH_STAGES = ['broker_signup', 'broker_move', 'broker_check'];
 
-/** Rapikan {stage, broker, broker_url} dari WP. broker_url hanya link /go/ resmi; selain itu dibuang. */
+/** Rapikan {stage, broker, broker_url, guide_image_url} dari WP. broker_url hanya link /go/ resmi; selain itu dibuang. */
 function wpStageInfo(body) {
   if (!body || typeof body !== 'object') return null;
   const stage = WP_STAGES.includes(body.stage) ? body.stage : null;
   if (!stage) return null;
   const broker = typeof body.broker === 'string' ? brokerKey(body.broker.slice(0, 40)) : null;
   const url = typeof body.broker_url === 'string' && GO_LINK_RE.test(body.broker_url) ? body.broker_url : null;
-  return { stage, ...(broker ? { broker } : {}), ...(url ? { broker_url: url } : {}) };
+  // Gambar panduan pindah IB hanya relevan di jalur sudah-punya-akun; URL di luar bullbabecapital.com dibuang.
+  const image = ['broker_move', 'broker_check'].includes(stage) ? memberGuideImage.safeImageUrl(body.guide_image_url) : null;
+  return { stage, ...(broker ? { broker } : {}), ...(url ? { broker_url: url } : {}), ...(image ? { guide_image_url: image } : {}) };
 }
 
 /* ── Prefill dan bahasa ──────────────────────────────────────────────── */
@@ -358,6 +362,21 @@ function moveDoneText({ lang = 'id', broker = '', already = false } = {}) {
   return `${already ? `Kabar baik Kak, akun ${broker} itu sudah terbaca di bawah IB Bull Babe.` : 'Mantap Kak!'} Tinggal 1 langkah: buka app dan ikuti wizard Hubungkan broker di ${app}. Siapin email login ${broker} dan nomor akun tradingnya ya (jangan password). Kalau bingung, ada videonya: ${video}`;
 }
 
+/**
+ * Gambar panduan pindah IB yang perlu dikirim bersama balasan giliran ini, atau null. Syaratnya: langkah sekarang
+ * = instruksi pindah IB (key broker_move, jalur ada), WP memberi guide_image_url, dan gambar broker ini belum pernah
+ * dikirim ke chat ini (answers.guide_image_sent = kunci broker yang sudah dikirim).
+ */
+function guideImagePlan(state = {}) {
+  const url = memberGuideImage.safeImageUrl(state.wp?.guide_image_url);
+  const key = state.broker;
+  const bk = key ? BROKERS[key] : null;
+  if (!url || !bk || state.answers?.guide_image_sent === key) return null;
+  if (!ACCOUNT_PATH_STAGES.includes(accountPath(state)) || nextStep(state).key !== 'broker_move') return null;
+  const lang = state.lang === 'en' ? 'en' : 'id';
+  return { url, brokerKey: key, id: `ib-move:${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name }) };
+}
+
 /** Langkah jalur sudah-punya-akun (broker_move / broker_check) sesuai jawaban yang sudah tercatat. */
 function existingAccountStep(path, state, { lang, bk, guidance }) {
   const a = state.answers || {};
@@ -547,6 +566,7 @@ function contextSection(state = {}) {
   if (step.message && ACCOUNT_PATH_MESSAGE_KEYS.includes(step.key)) {
     lines.push(`${state.isFirstMessage ? `Ini pesan pertama dari ${step.key === 'broker_signup' ? 'pendaftar baru' : 'pendaftar yang sudah punya akun broker'}. Kirim` : 'Bila pesan ini belum terkirim di chat ini, kirim'} pesan ini apa adanya (link dan baris persis, tanpa tambahan pertanyaan): "${step.message}"`);
   } else if (state.isFirstMessage && state.prefill) lines.push('Ini pesan pertama: sapa satu kalimat ("Halo Kak, Rosa dari Bull Babe 🐂"), sebut dia mau daftar akun broker itu, lalu ajukan pertanyaan berikutnya. Jangan langsung mengirim link.');
+  if (guideImagePlan(state)) lines.push('- Contoh halaman pindah IB dikirim otomatis sebagai gambar terpisah setelah balasan ini, lengkap dengan keterangannya. Jangan menyebut atau menjanjikan gambar itu dan jangan memanggil kirim_gambar untuk jalur pindah IB ini.');
   if (known.length) lines.push(`Jawaban yang sudah tercatat: ${known.join('; ')}. Jangan menanyakan ulang.`);
   if (state.memberKnown) lines.push('Nomor ini sudah terdaftar sebagai member: jangan membuat akun lagi; pakai cek_member untuk status dan lanjutkan dari tahap terakhirnya.');
   if (step.question) lines.push(`Pertanyaan berikutnya (SATU pertanyaan saja di pesan ini, kalimat boleh disesuaikan): "${step.question}"`);
@@ -699,7 +719,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, moveDoneText, brokerCheckText, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, moveDoneText, brokerCheckText, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

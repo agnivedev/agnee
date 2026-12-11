@@ -21,6 +21,7 @@
 
 const crypto = require('node:crypto');
 const memberWaFunnel = require('./member-wa-funnel.js');
+const memberGuideImage = require('./member-guide-image.js');
 
 const STAGES = ['signup', 'processing', 'connected', 'rebate', 'wd'];
 const rank = (stage) => STAGES.indexOf(stage);
@@ -282,7 +283,7 @@ function shapeResult(body) {
   const last = w.last && typeof w.last === 'object' ? w.last : null;
   const stage = ['broker_signup', 'broker_move', 'broker_check', 'no_account', 'pending', 'connected', 'trading'].includes(m.stage) ? m.stage : null;
   const brokerUrl = typeof m.broker_url === 'string' && /^https:\/\/bullbabecapital\.com\/go\/[a-z0-9-]+\/$/.test(m.broker_url) ? m.broker_url : null;
-  return {
+  const shaped = {
     status: 'ok',
     ...(stage ? { tahap: stage } : {}),
     ...(stage === 'broker_signup' ? { arahan_tahap: 'Akun Bull Babe sudah jadi, akun broker belum dibuat. Jangan sebut Processing; langkahnya daftar akun broker lewat link daftar (satu link), lalu hubungkan.' } : {}),
@@ -309,6 +310,10 @@ function shapeResult(body) {
     },
     halaman_member: text(m.app_url, 200) || null,
   };
+  // URL gambar panduan pindah IB untuk kode (bukan model): tidak enumerable, jadi tidak ikut ke hasil alat cek_member.
+  const guideImage = stage === 'broker_move' || stage === 'broker_check' ? memberGuideImage.safeImageUrl(m.guide_image_url) : null;
+  if (guideImage) Object.defineProperty(shaped, 'guideImageUrl', { value: guideImage, enumerable: false });
+  return shaped;
 }
 
 const ACCOUNT_STATUS = {

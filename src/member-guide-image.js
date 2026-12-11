@@ -155,7 +155,13 @@ async function deliverImages({ urls = [], caption = '', send, download = downloa
 }
 
 /** Keterangan singkat di bawah gambar, bahasa mengikuti chat. */
-function captionText({ lang = 'id', broker = '' } = {}) {
+function captionText({ lang = 'id', broker = '', similar = false } = {}) {
+  // similar: gambar dari portal satu keluarga; tampilan di portal broker ini bisa sedikit berbeda.
+  if (similar) {
+    return lang === 'en'
+      ? `Here is an example of the IB transfer page (same portal family, the ${broker} portal may look slightly different), so you can see where to find it.`
+      : `Ini contoh halaman pindah IB (portal satu keluarga, tampilan di ${broker} bisa sedikit berbeda), Kak, biar lebih kebayang letaknya.`;
+  }
   return lang === 'en'
     ? `Here is an example of the IB transfer page in the ${broker} portal, so you can see where to find it.`
     : `Ini contoh halaman pindah IB di portal ${broker}, Kak, biar lebih kebayang letaknya.`;

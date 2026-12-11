@@ -58,6 +58,8 @@ const GUIDE_ASSET_BASE = `${SITE}/wp-content/plugins/bull-babe-fx-elementor/asse
 const STATIC_GUIDES = {
   vantage: { link: 'https://secure.vtg-mkt-apac.com/profile/transfer-ib-affiliate', images: ['vantage.jpg', 'vantage-2.jpg'] },
   puprime: { link: 'https://myaccount.puprime.pro/profile/transfer-ib-affiliate', images: ['pu-prime.jpg'] },
+  // VT Markets (situs PR #133): gambar contoh dari portal satu keluarga, tampilannya bisa sedikit berbeda.
+  vtmarkets: { link: 'https://myaccount.idvtmarkets.com/profile/transfer-ib-affiliate', images: ['vt-markets.jpg', 'vt-markets-2.jpg'], similar: true },
 };
 
 /** Link Transfer IB dan daftar gambar untuk broker ini: kiriman WP bila ada, selain itu fallback statis. */
@@ -407,7 +409,7 @@ function guideImagePlan(state = {}) {
   if (!urls.length || !bk || state.answers?.guide_image_sent === key) return null;
   if (!ACCOUNT_PATH_STAGES.includes(accountPath(state)) || nextStep(state).key !== 'broker_move') return null;
   const lang = state.lang === 'en' ? 'en' : 'id';
-  return { urls, brokerKey: key, id: `ib-move:${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name }) };
+  return { urls, brokerKey: key, id: `ib-move:${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, similar: Boolean(STATIC_GUIDES[key]?.similar) }) };
 }
 
 /** Langkah jalur sudah-punya-akun (broker_move / broker_check) sesuai jawaban yang sudah tercatat. */

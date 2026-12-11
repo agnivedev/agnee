@@ -335,3 +335,46 @@ test('deliverImages: Chromium tanpa gambar -> langsung dokumen (tanpa menunggu t
 test('deliverImages: batas waktu bawaan per percobaan kirim 20 dtk', () => {
   assert.equal(gimg.SEND_TIMEOUT_MS, 20_000);
 });
+
+/* ── VT Markets (situs PR #133): link + 2 gambar, jalur 2 tanpa WP ── */
+
+const VT_LINK = 'https://myaccount.idvtmarkets.com/profile/transfer-ib-affiliate';
+const VT_BASE = 'https://bullbabecapital.com/wp-content/plugins/bull-babe-fx-elementor/assets/panduan-ib/';
+
+test('fallback statis VT Markets: link dan dua berkas persis seperti manifest situs; Ultima sengaja tanpa', () => {
+  assert.equal(f.STATIC_GUIDES.vtmarkets.link, VT_LINK);
+  assert.deepEqual(f.guideAssets({ broker: 'vtmarkets' }).images, [`${VT_BASE}vt-markets.jpg`, `${VT_BASE}vt-markets-2.jpg`]);
+  assert.deepEqual(f.guideAssets({ broker: 'ultima' }), { link: null, images: [] });
+});
+
+for (const [lang, linkLine, captionRe] of [
+  ['id', `Buka halaman Transfer IB di sini: ${VT_LINK}`, /contoh halaman pindah IB \(portal satu keluarga, tampilan di VT Markets bisa sedikit berbeda\)/],
+  ['en', `Open the Transfer IB page here: ${VT_LINK}`, /same portal family, the VT Markets portal may look slightly different/],
+]) {
+  test(`jalur 2 VT Markets tanpa WP (${lang}): teks + link + link app, dua gambar, keterangan "contoh portal serupa"`, () => {
+    const s = noWp({ lang, broker: 'vtmarkets' });
+    assert.equal(f.accountPath(s), 'broker_move');
+    const step = f.nextStep(s);
+    assert.equal(step.key, 'broker_move');
+    assert.ok(step.message.includes(linkLine), step.message);
+    assert.match(step.message, /app\.bullbabecapital\.com\/#connect/);
+    assert.match(step.message, /34904799/);
+    assert.doesNotMatch(step.message, /di bawah|below/i);
+    const plan = f.guideImagePlan(s);
+    assert.equal(plan.id, 'ib-move:vtmarkets');
+    assert.deepEqual(plan.urls, [`${VT_BASE}vt-markets.jpg`, `${VT_BASE}vt-markets-2.jpg`]);
+    assert.match(plan.caption, captionRe);
+  });
+}
+
+test('VT Markets: id WP "vt-markets" dipetakan ke kunci Agnee dan guide_* dari WP menang; penanda per broker', () => {
+  const wp = f.wpStageInfo({ stage: 'broker_move', broker: 'vt-markets', guide_link_url: VT_LINK, guide_image_urls: [`${VT_BASE}vt-markets.jpg`] });
+  assert.equal(wp.broker, 'vtmarkets');
+  const s = noWp({ broker: wp.broker, wp });
+  assert.deepEqual(f.guideImagePlan(s).urls, [`${VT_BASE}vt-markets.jpg`]);
+  // penanda Vantage tidak menghalangi VT Markets; penanda VT Markets menghalangi VT Markets saja
+  assert.ok(f.guideImagePlan(noWp({ broker: 'vtmarkets', answers: { jalur: 'other_ib', guide_image_sent: 'vantage' } })));
+  assert.equal(f.guideImagePlan(noWp({ broker: 'vtmarkets', answers: { jalur: 'other_ib', guide_image_sent: 'vtmarkets' } })), null);
+  // keterangan Vantage tetap yang lama (bukan "portal serupa")
+  assert.doesNotMatch(f.guideImagePlan(noWp()).caption, /satu keluarga/);
+});

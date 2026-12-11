@@ -16751,6 +16751,47 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     }
   });
 
+  /**
+   * Hapus percakapan dari WhatsApp Web milik nomor (chat.delete): hanya menghapus di sisi nomor itu,
+   * tanpa logout dan tanpa mengirim pesan. Dipakai untuk mereset kontak tes: tanpa ini daftar chat dan
+   * riwayat yang dibaca AI (dari sesi WA, bukan DB) tetap membawa pesan lama. Hanya supervisor,
+   * wajib `confirm: true`, dan wajib menyebut `connectionId` agar tidak salah nomor.
+   */
+  app.post('/v1/chats/:chatId/wa-delete', {
+    schema: {
+      params: { type: 'object', required: ['chatId'], properties: {
+        chatId: { type: 'string', minLength: 1, maxLength: 128 },
+      } },
+      body: { type: 'object', additionalProperties: false, required: ['confirm', 'connectionId'], properties: {
+        confirm: { type: 'boolean', const: true },
+        connectionId: { type: 'string', minLength: 1, maxLength: 64 },
+      } },
+    },
+  }, async (request, reply) => {
+    if (!isSupervisor(request.agneeSession)) return reply.code(403).send({ error: 'Hanya untuk supervisor.' });
+    const companyId = request.agneeSession.companyId;
+    const { chatId } = request.params;
+    const { connectionId } = request.body;
+    if (String(chatId).endsWith('@g.us')) return reply.code(400).send({ error: 'Grup tidak boleh dihapus lewat jalur ini.' });
+    const conns = await listWaConns(companyId);
+    const conn = conns.find((c) => String(c.id) === connectionId);
+    if (!conn) return reply.code(404).send({ error: 'Nomor tidak ditemukan di company ini.' });
+    const client = manager.getClient(conn.id);
+    const phase = manager.getState(conn.id).phase;
+    if (!client || phase !== 'ready') return reply.code(503).send({ error: 'WhatsApp is not ready', phase });
+    try {
+      const chat = await client.getChatById(chatId);
+      if (!chat) return reply.code(404).send({ error: 'Chat tidak ada di nomor ini.' });
+      const success = await chat.delete();
+      if (!success) return reply.code(409).send({ error: 'WhatsApp tidak menghapus chat.' });
+      await catatAudit(request, 'chat.wa_delete', { entityType: 'chat', entityId: chatId, metadata: { connectionId } });
+      return { success: true };
+    } catch (error) {
+      app.log.warn({ err: error, chatId, connectionId }, 'Gagal menghapus chat di WhatsApp');
+      return reply.code(500).send({ error: 'Failed to delete chat' });
+    }
+  });
+
   app.get('/v1/chats/:chatId/avatar', {
     schema: { params: { type: 'object', required: ['chatId'], properties: {
       chatId: { type: 'string', minLength: 1, maxLength: 128 },

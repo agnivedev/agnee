@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Added
+- **`POST /v1/chats/:chatId/wa-delete` (supervisor), belum deploy.** Menghapus satu chat dari WhatsApp Web sebuah nomor (`chat.delete`), tanpa logout dan tanpa kirim pesan. Wajib `confirm: true` dan `connectionId`; grup ditolak; tercatat di audit (`chat.wa_delete`). Dibuat untuk reset kontak tes (11 Des 2026): daftar chat dan riwayat AI dibaca dari sesi WA, bukan DB.
 - **Rosa: tiga jalur akun broker (belum punya / masih di IB lain / tidak tahu IB), belum deploy.** Keputusan Hanny 10 Des 2026.
   Tiga teks prefill (ID+EN, toleran huruf/spasi/koma) dikenali dengan `path` `new | other_ib | unknown_ib`; tahap WP baru
   `broker_move` dan `broker_check` ditangani seperti `broker_signup` (event senyap, `cek_member`, sambutan langkah password).

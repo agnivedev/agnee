@@ -163,3 +163,14 @@ test('pemulih nomor error menunggu memori tanpa menghabiskan jatah percobaan', a
   assert.deepEqual(restarted, ['xl']);
   assert.equal(r.attempt, 1, 'percobaan pertama, bukan ketiga');
 });
+
+test('WA_CHROMIUM_IMAGES=1: gambar dimuat lagi (kirim foto lewat WhatsApp Web butuh itu), flag hemat lain tetap', () => {
+  const { chromiumPhotosEnabled } = require('../src/whatsapp-manager.js');
+  assert.ok(chromiumArgs({}).includes('--blink-settings=imagesEnabled=false'));
+  assert.equal(chromiumPhotosEnabled({}), false);
+  const withImages = chromiumArgs({ WA_CHROMIUM_IMAGES: '1' });
+  assert.ok(!withImages.some((a) => /imagesEnabled/.test(a)));
+  assert.ok(withImages.includes('--renderer-process-limit=2'));
+  assert.equal(chromiumPhotosEnabled({ WA_CHROMIUM_IMAGES: '1' }), true);
+  assert.equal(chromiumPhotosEnabled({ WA_CHROMIUM_LEAN: '0' }), true);
+});

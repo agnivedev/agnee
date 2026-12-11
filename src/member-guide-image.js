@@ -103,7 +103,7 @@ async function downloadGuideImage(url, { fetchImpl = (...a) => fetch(...a), time
   }
 }
 
-const SEND_TIMEOUT_MS = 45_000;
+const SEND_TIMEOUT_MS = 20_000;
 
 function withTimeout(promise, ms, label) {
   let timer;
@@ -114,12 +114,13 @@ function withTimeout(promise, ms, label) {
 /**
  * Unduh lalu kirim gambar-gambar panduan satu per satu. Tes live 11 Des 2026: kirim gambar lewat WhatsApp Web
  * menggantung ~4 menit ("Runtime.callFunctionOn timed out") tanpa log apa pun sebelum itu, jadi tiap percobaan kirim
- * dibatasi waktu dan setiap langkah dicatat. Percobaan pertama = gambar biasa; bila gagal/timeout, sekali lagi sebagai
+ * dibatasi waktu dan setiap langkah dicatat. Percobaan pertama = foto biasa (dilewati bila Chromium tanpa gambar, lihat
+ * chromiumPhotosEnabled); bila gagal/timeout, sekali lagi sebagai
  * dokumen (jalur yang tidak memproses gambar di halaman WhatsApp Web, sama seperti PDF NERVA).
  *   send({ caption, attachment, asDocument }) -> Promise
  * @returns {Promise<{ delivered: number, failed: number }>}
  */
-async function deliverImages({ urls = [], caption = '', send, download = downloadGuideImage, log = {}, context = {}, sendTimeoutMs = SEND_TIMEOUT_MS, filenameBase = 'panduan-ib' }) {
+async function deliverImages({ urls = [], caption = '', send, download = downloadGuideImage, log = {}, context = {}, sendTimeoutMs = SEND_TIMEOUT_MS, filenameBase = 'panduan-ib', photosEnabled = true }) {
   const info = (msg, extra) => log.info?.({ ...context, ...extra }, msg);
   const warn = (msg, extra) => log.warn?.({ ...context, ...extra }, msg);
   let delivered = 0;
@@ -137,7 +138,8 @@ async function deliverImages({ urls = [], caption = '', send, download = downloa
     const attachment = { data: file.data, mimetype: file.mimetype, filename: `${filenameBase}-${index + 1}.${file.mimetype.split('/')[1].replace('jpeg', 'jpg')}` };
     const text = delivered === 0 ? caption : '';
     let ok = false;
-    for (const asDocument of [false, true]) {
+    for (const asDocument of photosEnabled ? [false, true] : [true]) {
+      if (!photosEnabled && asDocument) info('Gambar pindah IB: kirim sebagai foto dilewati (Chromium jalan tanpa memuat gambar; set WA_CHROMIUM_IMAGES=1), langsung sebagai dokumen', { index });
       try {
         await withTimeout(send({ caption: text, attachment, asDocument }), sendTimeoutMs, asDocument ? 'kirim dokumen' : 'kirim gambar');
         info(asDocument ? 'Gambar pindah IB: terkirim sebagai dokumen' : 'Gambar pindah IB: terkirim', { index });

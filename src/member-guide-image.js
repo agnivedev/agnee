@@ -103,6 +103,55 @@ async function downloadGuideImage(url, { fetchImpl = (...a) => fetch(...a), time
   }
 }
 
+const SEND_TIMEOUT_MS = 45_000;
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label}: timeout ${ms} ms`)), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Unduh lalu kirim gambar-gambar panduan satu per satu. Tes live 11 Des 2026: kirim gambar lewat WhatsApp Web
+ * menggantung ~4 menit ("Runtime.callFunctionOn timed out") tanpa log apa pun sebelum itu, jadi tiap percobaan kirim
+ * dibatasi waktu dan setiap langkah dicatat. Percobaan pertama = gambar biasa; bila gagal/timeout, sekali lagi sebagai
+ * dokumen (jalur yang tidak memproses gambar di halaman WhatsApp Web, sama seperti PDF NERVA).
+ *   send({ caption, attachment, asDocument }) -> Promise
+ * @returns {Promise<{ delivered: number, failed: number }>}
+ */
+async function deliverImages({ urls = [], caption = '', send, download = downloadGuideImage, log = {}, context = {}, sendTimeoutMs = SEND_TIMEOUT_MS, filenameBase = 'panduan-ib' }) {
+  const info = (msg, extra) => log.info?.({ ...context, ...extra }, msg);
+  const warn = (msg, extra) => log.warn?.({ ...context, ...extra }, msg);
+  let delivered = 0;
+  let failed = 0;
+  for (const [index, url] of urls.entries()) {
+    let file;
+    try {
+      file = await download(url);
+      info('Gambar pindah IB: diunduh', { index, bytes: file.bytes });
+    } catch (error) {
+      failed += 1;
+      warn('Gambar pindah IB: gagal diunduh (teks balasan tetap terkirim)', { index, err: error?.message });
+      continue;
+    }
+    const attachment = { data: file.data, mimetype: file.mimetype, filename: `${filenameBase}-${index + 1}.${file.mimetype.split('/')[1].replace('jpeg', 'jpg')}` };
+    const text = delivered === 0 ? caption : '';
+    let ok = false;
+    for (const asDocument of [false, true]) {
+      try {
+        await withTimeout(send({ caption: text, attachment, asDocument }), sendTimeoutMs, asDocument ? 'kirim dokumen' : 'kirim gambar');
+        info(asDocument ? 'Gambar pindah IB: terkirim sebagai dokumen' : 'Gambar pindah IB: terkirim', { index });
+        ok = true;
+        break;
+      } catch (error) {
+        warn(asDocument ? 'Gambar pindah IB: kirim sebagai dokumen juga gagal' : 'Gambar pindah IB: kirim gagal, dicoba sebagai dokumen', { index, err: error?.message });
+      }
+    }
+    if (ok) delivered += 1; else failed += 1;
+  }
+  return { delivered, failed };
+}
+
 /** Keterangan singkat di bawah gambar, bahasa mengikuti chat. */
 function captionText({ lang = 'id', broker = '' } = {}) {
   return lang === 'en'
@@ -110,4 +159,4 @@ function captionText({ lang = 'id', broker = '' } = {}) {
     : `Ini contoh halaman pindah IB di portal ${broker}, Kak, biar lebih kebayang letaknya.`;
 }
 
-module.exports = { ALLOWED_HOST, MAX_BYTES, MAX_IMAGES, TIMEOUT_MS, safeImageUrl, safeLinkUrl, imageUrlsFrom, downloadGuideImage, captionText };
+module.exports = { SEND_TIMEOUT_MS, deliverImages, ALLOWED_HOST, MAX_BYTES, MAX_IMAGES, TIMEOUT_MS, safeImageUrl, safeLinkUrl, imageUrlsFrom, downloadGuideImage, captionText };

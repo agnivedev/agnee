@@ -274,3 +274,51 @@ test('playbook: kalimat lama "ini jalur cepatnya ... Sudah, tapi di bawah IB lai
   assert.doesNotMatch(pb, /pilih 'Sudah, tapi di bawah IB lain'/);
   assert.match(pb, /app\.bullbabecapital\.com\/#connect/);
 });
+
+/* ── deliverImages: kirim dengan batas waktu + cadangan dokumen + log (tes live 11 Des: kirim gambar menggantung diam-diam) ── */
+
+const fakeDownload = async () => ({ mimetype: 'image/jpeg', data: JPG.toString('base64'), bytes: JPG.length });
+const logSink = () => { const lines = []; return { lines, info: (_c, m) => lines.push(['info', m]), warn: (_c, m) => lines.push(['warn', m]) }; };
+const hang = () => new Promise(() => {});
+
+test('deliverImages: dua gambar terkirim berurutan, keterangan hanya di gambar pertama', async () => {
+  const sent = [];
+  const log = logSink();
+  const r = await gimg.deliverImages({ urls: [URL_OK, IMG2], caption: 'KET', download: fakeDownload, log, send: async (x) => { sent.push(x); } });
+  assert.deepEqual(r, { delivered: 2, failed: 0 });
+  assert.deepEqual(sent.map((x) => x.caption), ['KET', '']);
+  assert.deepEqual(sent.map((x) => x.asDocument), [false, false]);
+  assert.match(sent[0].attachment.filename, /^panduan-ib-1\.jpg$/);
+  assert.ok(log.lines.some(([, m]) => /terkirim/.test(m)));
+});
+
+test('deliverImages: kirim menggantung -> timeout, lalu terkirim sebagai dokumen, dengan log jelas', async () => {
+  const calls = [];
+  const log = logSink();
+  const r = await gimg.deliverImages({
+    urls: [URL_OK], caption: 'KET', download: fakeDownload, log, sendTimeoutMs: 20,
+    send: async (x) => { calls.push(x.asDocument); if (!x.asDocument) await hang(); },
+  });
+  assert.deepEqual(calls, [false, true]);
+  assert.deepEqual(r, { delivered: 1, failed: 0 });
+  assert.ok(log.lines.some(([l, m]) => l === 'warn' && /dicoba sebagai dokumen/.test(m)));
+  assert.ok(log.lines.some(([, m]) => /terkirim sebagai dokumen/.test(m)));
+});
+
+test('deliverImages: gambar dan dokumen sama-sama gagal = failed, tanpa melempar; gagal unduh dilewati dan gambar lain lanjut', async () => {
+  const log = logSink();
+  const r1 = await gimg.deliverImages({ urls: [URL_OK], download: fakeDownload, log, send: async () => { throw new Error('WA down'); } });
+  assert.deepEqual(r1, { delivered: 0, failed: 1 });
+  assert.ok(log.lines.some(([, m]) => /juga gagal/.test(m)));
+  let n = 0;
+  const sent = [];
+  const log2 = logSink();
+  const r2 = await gimg.deliverImages({
+    urls: [URL_OK, IMG2], caption: 'KET', log: log2,
+    download: async () => { n += 1; if (n === 1) throw new Error('http_404'); return fakeDownload(); },
+    send: async (x) => { sent.push(x.caption); },
+  });
+  assert.deepEqual(r2, { delivered: 1, failed: 1 });
+  assert.deepEqual(sent, ['KET'], 'gambar pertama gagal diunduh: keterangan pindah ke gambar yang benar-benar terkirim');
+  assert.ok(log2.lines.some(([, m]) => /gagal diunduh/.test(m)));
+});

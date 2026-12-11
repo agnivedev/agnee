@@ -1551,29 +1551,27 @@ async function buildApp(overrides = {}) {
    * lampiran dengan keterangan, penanda "sudah dikirim" disimpan di funnel chat. Melempar bila gagal; pemanggil mencatat log.
    */
   async function sendRemoteGuideImage(companyId, message, key, item) {
-    let delivered = 0;
-    let lastError = null;
-    for (const [index, url] of (item.urls || []).entries()) {
-      try {
-        const file = await memberGuideImage.downloadGuideImage(url);
-        const caption = delivered === 0 ? item.caption : '';
-        const sent = await sendOutbound(companyId, message.from, caption, {
-          attachment: { data: file.data, mimetype: file.mimetype, filename: `pindah-ib-${item.brokerKey}-${index + 1}.${file.mimetype.split('/')[1].replace('jpeg', 'jpg')}` },
-        });
-        delivered += 1;
+    const context = { companyId, chatId: message.from, broker: item.brokerKey };
+    app.log.info({ ...context, count: (item.urls || []).length }, 'Gambar pindah IB: mulai kirim');
+    const { delivered, failed } = await memberGuideImage.deliverImages({
+      urls: item.urls, caption: item.caption, log: app.log, context, filenameBase: `pindah-ib-${item.brokerKey}`,
+      send: async ({ caption, attachment, asDocument }) => {
+        const sent = await sendOutbound(companyId, message.from, caption, { attachment, asDocument });
         if (database.enabled && database.connected) {
           await database.recordOutboundReply({
             chatId: message.from, messageId: sent?.messageId || sent?.id?._serialized || null, author: 'ai', body: guideImages.outboundBody({ title: item.title, caption }), inReplyTo: message.body || null,
           }, companyId).catch((error) => app.log.warn({ err: error }, 'Gambar pindah IB terkirim tapi tidak tercatat'));
         }
-      } catch (error) {
-        lastError = error;
-        app.log.warn({ err: error?.message, companyId, chatId: message.from, index }, 'Gambar pindah IB tidak terkirim (teks balasan tetap terkirim)');
-      }
+        return sent;
+      },
+    });
+    if (!delivered) {
+      app.log.warn({ ...context, failed }, 'Gambar pindah IB: tidak ada yang terkirim; penanda tidak dipasang, dicoba lagi di balasan berikutnya');
+      return;
     }
-    if (!delivered) { if (lastError) throw lastError; return; }
     guideOutbox.markSent(key, item.id);
     await item.onSent?.().catch((error) => app.log.warn({ err: error?.message }, 'Penanda gambar pindah IB tidak tersimpan'));
+    app.log.info({ ...context, delivered, failed }, 'Gambar pindah IB: selesai, penanda sekali-per-percakapan dipasang');
   }
 
   /**
@@ -2982,7 +2980,16 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       guides.push(memberCreate.GUIDE);
     }
     // Gambar panduan pindah IB (kiriman WP guide_image_url): hanya chat sungguhan; sekali per broker per chat.
-    const guideImage = live ? memberWaFunnel.guideImagePlan(view(state)) : null;
+    let guideImage = null;
+    if (live) {
+      const v = view(state);
+      guideImage = memberWaFunnel.guideImagePlan(v);
+      // Keputusan tercatat supaya "gambar tidak muncul" tidak diam (tes live 11 Des 2026).
+      if (guideImage) app.log.info({ companyId, chatId, broker: guideImage.brokerKey, count: guideImage.urls.length }, 'Gambar pindah IB: dijadwalkan setelah balasan');
+      else if (memberWaFunnel.nextStep(v).key === 'broker_move') {
+        app.log.info({ companyId, chatId, alasan: v.answers?.guide_image_sent === v.broker ? 'sudah_dikirim_di_percakapan_ini' : 'tanpa_gambar_untuk_broker_ini' }, 'Gambar pindah IB: dilewati');
+      }
+    }
     const markGuideImageSent = async (brokerKey) => {
       const cur = await store.get(companyId, chatId).catch(() => null);
       await store.patch(companyId, chatId, { answers: { ...(cur?.answers || {}), guide_image_sent: brokerKey } });
@@ -5251,7 +5258,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
           // PDF selalu dikirim sebagai dokumen: tanpa ini persiapan media WhatsApp
           // Web menganggap PDF dari NERVA tanpa filehash ("Data passed to getter
           // must include an id property") dan pengiriman gagal.
-          sendMediaAsDocument: sendOptions.attachment?.mimetype === 'application/pdf' || undefined,
+          sendMediaAsDocument: sendOptions.attachment?.mimetype === 'application/pdf' || sendOptions.asDocument || undefined,
           caption: sendOptions.attachment && content ? content : undefined,
           isCaptionByUser: Boolean(sendOptions.attachment && content),
         });

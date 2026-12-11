@@ -105,7 +105,7 @@ test('guideImagePlan: langkah pindah IB + URL dari WP + belum pernah dikirim', (
 });
 
 test('guideImagePlan: tidak ada URL / sudah pernah dikirim / bukan langkah pindah IB / broker tanpa jalur = null', () => {
-  assert.equal(f.guideImagePlan({ ...base, wp: { stage: 'broker_move', broker: 'vantage' } }), null);
+  assert.equal(f.guideImagePlan({ ...base, broker: 'valetax', wp: { stage: 'broker_move', broker: 'valetax' } }), null, 'tanpa kiriman WP dan tanpa fallback statis');
   assert.equal(f.guideImagePlan({ ...base, answers: { jalur: 'other_ib', guide_image_sent: 'vantage' } }), null);
   assert.equal(f.contextSection({ ...base, answers: { jalur: 'other_ib', guide_image_sent: 'vantage' } }).includes('gambar terpisah'), false);
   // Sudah pindah: langkah Hubungkan, tanpa gambar.
@@ -150,7 +150,8 @@ test('cek_member: link dan daftar gambar tidak tampil ke model', () => {
 });
 
 for (const lang of ['id', 'en']) {
-  const st = (wp) => ({ ...base, lang, wp: { stage: 'broker_move', broker: 'vantage', ...wp } });
+  // Valetax: jalur pindah tercatat tapi TANPA fallback statis (Vantage punya fallback, diuji terpisah di bawah).
+  const st = (wp) => ({ ...base, lang, broker: 'valetax', wp: { stage: 'broker_move', broker: 'valetax', ...wp } });
   const msg = (wp) => f.nextStep(st(wp)).message;
   const LINK_LINE = lang === 'en' ? `Open the Transfer IB page here: ${LINK}` : `Buka halaman Transfer IB di sini: ${LINK}`;
   const BELOW = /di bawah|below/i;
@@ -178,7 +179,7 @@ for (const lang of ['id', 'en']) {
     const text = msg({});
     assert.doesNotMatch(text, BELOW);
     assert.doesNotMatch(text, /https?:\/\/secure/);
-    assert.match(text, lang === 'en' ? /reply here or ask Vantage support/ : /balas aku di sini atau tanya support Vantage/);
+    assert.match(text, lang === 'en' ? /reply here or ask Valetax support/ : /balas aku di sini atau tanya support Valetax/);
     assert.equal(f.guideImagePlan(s), null);
   });
 
@@ -196,4 +197,80 @@ test('playbook umum.md: tidak ada rujukan "langkah di bawah" yang tak terpenuhi'
   const playbook = fs.readFileSync(path.join(__dirname, '..', 'playbooks', 'bull-babe-capital', 'umum.md'), 'utf8');
   assert.doesNotMatch(playbook, /lewat langkah di bawah/);
   assert.match(playbook, /guide_link_url|link halaman Transfer IB/);
+});
+
+/* ── Jalur 2/3 tidak bergantung WP (11 Des 2026, tes nomor XL, chat @lid) ── */
+
+const FALLBACK_LINK = 'https://secure.vtg-mkt-apac.com/profile/transfer-ib-affiliate';
+const FALLBACK_IMGS = [
+  'https://bullbabecapital.com/wp-content/plugins/bull-babe-fx-elementor/assets/panduan-ib/vantage.jpg',
+  'https://bullbabecapital.com/wp-content/plugins/bull-babe-fx-elementor/assets/panduan-ib/vantage-2.jpg',
+];
+// Persis keadaan chat uji: prefill dikenali, member tidak dikenal WP, nomor @lid tanpa nomor HP, tanpa wp.
+const noWp = (extra = {}) => ({ lang: 'id', broker: 'vantage', prefill: true, hasPhone: false, memberKnown: false, firstName: '', isFirstMessage: true, answers: { jalur: 'other_ib' }, ...extra });
+
+test('fallback statis: sama dengan manifest situs dan semua gambarnya lolos aturan host', () => {
+  assert.equal(f.STATIC_GUIDES.vantage.link, FALLBACK_LINK);
+  assert.deepEqual(f.guideAssets({ broker: 'vantage' }).images, FALLBACK_IMGS);
+  assert.ok(f.guideAssets({ broker: 'puprime' }).images.every((u) => gimg.safeImageUrl(u)));
+  assert.deepEqual(f.guideAssets({ broker: 'valetax' }), { link: null, images: [] });
+});
+
+for (const [lang, linkLine, appRe, captionRe] of [
+  ['id', `Buka halaman Transfer IB di sini: ${FALLBACK_LINK}`, /app\.bullbabecapital\.com\/#connect/, /halaman pindah IB di portal Vantage/],
+  ['en', `Open the Transfer IB page here: ${FALLBACK_LINK}`, /app\.bullbabecapital\.com\/#connect/, /IB transfer page in the Vantage portal/],
+]) {
+  test(`jalur 2 tanpa WP (${lang}): prefill saja memicu broker_move dengan teks + link + 2 gambar + link app`, () => {
+    const s = noWp({ lang });
+    assert.equal(f.accountPath(s), 'broker_move');
+    const step = f.nextStep(s);
+    assert.equal(step.key, 'broker_move');
+    assert.ok(step.message.includes(linkLine), step.message);
+    assert.match(step.message, appRe);
+    assert.doesNotMatch(step.message, /di bawah|below/i);
+    assert.doesNotMatch(step.message, /secure\.vantagemarkets/, 'satu alamat portal saja');
+    const plan = f.guideImagePlan(s);
+    assert.deepEqual(plan.urls, FALLBACK_IMGS);
+    assert.match(plan.caption, captionRe);
+    assert.match(f.contextSection(s), /Jangan memakai kalimat lama/);
+  });
+
+  test(`jalur 2 tanpa WP (${lang}): chat dengan riwayat sebelumnya (bukan pesan pertama) tetap broker_move`, () => {
+    const s = noWp({ lang, isFirstMessage: false, memberStatus: 'unknown' });
+    assert.equal(f.nextStep(s).key, 'broker_move');
+    assert.ok(f.guideImagePlan(s));
+  });
+
+  test(`jalur 3 tanpa WP (${lang}): broker_check minta email+nomor dulu, sesudah ib_status belum = langkah pindah dengan link+gambar`, () => {
+    const s = noWp({ lang, answers: { jalur: 'unknown_ib' } });
+    assert.equal(f.accountPath(s), 'broker_check');
+    assert.equal(f.nextStep(s).key, 'broker_check');
+    assert.equal(f.guideImagePlan(s), null);
+    const after = noWp({ lang, answers: { jalur: 'unknown_ib', ib_status: 'belum' } });
+    const step = f.nextStep(after);
+    assert.equal(step.key, 'broker_move');
+    assert.ok(step.message.includes(linkLine));
+    assert.match(step.message, appRe);
+    assert.deepEqual(f.guideImagePlan(after).urls, FALLBACK_IMGS);
+  });
+}
+
+test('data WP menang atas fallback statis; gambar sudah terkirim = tidak diulang', () => {
+  const s = noWp({ wp: { stage: 'broker_move', broker: 'vantage', guide_link_url: 'https://portal.example.com/ib', guide_image_urls: [URL_OK] } });
+  assert.match(f.nextStep(s).message, /portal\.example\.com\/ib/);
+  assert.deepEqual(f.guideImagePlan(s).urls, [URL_OK]);
+  assert.equal(f.guideImagePlan(noWp({ answers: { jalur: 'other_ib', guide_image_sent: 'vantage' } })), null);
+});
+
+test('jalur 2 tanpa WP: member sudah Connected tidak ditarik ke broker_move; pendaftar baru (new) tetap broker_signup/lama', () => {
+  assert.equal(f.accountPath(noWp({ memberStage: 'connected' })), null);
+  assert.notEqual(f.accountPath(noWp({ answers: { jalur: 'new' } })), 'broker_move');
+});
+
+test('playbook: kalimat lama "ini jalur cepatnya ... Sudah, tapi di bawah IB lain" tidak lagi dipakai tanpa link', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const pb = fs.readFileSync(path.join(__dirname, '..', 'playbooks', 'bull-babe-capital', 'umum.md'), 'utf8');
+  assert.doesNotMatch(pb, /pilih 'Sudah, tapi di bawah IB lain'/);
+  assert.match(pb, /app\.bullbabecapital\.com\/#connect/);
 });

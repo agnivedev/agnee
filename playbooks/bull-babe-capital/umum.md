@@ -149,7 +149,7 @@ Contoh gaya tim per tahap (tiru nadanya, sesuaikan nama dan broker; kirim sebaga
 Pakai Plan B bila member tidak mau menunggu, sudah punya akun di broker, atau Bull Babe belum bisa menyelesaikan registration otomatis. Semua lewat link IB Bull Babe, jadi rebate tercatat di Bull Babe. Link di bawah dikirim apa adanya; jangan diubah.
 
 Teks (pilih satu sesuai kondisi member):
-- Sudah punya akun broker di IB lain: "Siap, ini jalur cepatnya. Pindahkan IB akun Kakak ke Bull Babe lewat menu Transfer IB di portal broker (langkah persisnya ada di pesan siap kirim dari catatan funnel; jangan menulis rujukan ke langkah yang tidak kamu kirim). Akun trading dan balance tetap sama. Setelah itu buka app, Connect account, pilih 'Sudah, tapi di bawah IB lain', isi email login broker dan nomor akun trading."
+- Sudah punya akun broker di IB lain: "Siap, ini jalur cepatnya. Pindahkan IB akun Kakak ke Bull Babe lewat menu Transfer IB di portal broker (langkah persisnya ada di pesan siap kirim dari catatan funnel; jangan menulis rujukan ke langkah yang tidak kamu kirim). Akun trading dan balance tetap sama. Setelah itu buka https://app.bullbabecapital.com/#connect (wizard Hubungkan broker), lalu isi email login broker dan nomor akun trading."
 - Belum punya akun: "Siap, ini jalur cepatnya. Daftar langsung lewat link Bull Babe ini, pakai email yang sama dengan akun Bull Babe Kakak. Setelah itu buka app, Connect account, isi email dan nomor akun trading."
 - Sudah punya akun di IB Bull Babe: "Langsung ke app ya: Connect account, pilih 'Sudah, dan di bawah IB Bull Babe', isi email login broker dan nomor akun trading."
 

@@ -1,0 +1,113 @@
+'use strict';
+
+/*
+ * Gambar panduan pindah IB untuk Rosa (Bull Babe), permintaan Hanny 11 Des 2026.
+ *
+ * WordPress mengirim `guide_image_url` (gambar JPG di bullbabecapital.com) bersama tahap broker_move / broker_check.
+ * Agnee mengunduhnya sendiri (bukan URL dari model, bukan dari customer) lalu mengirimnya sebagai lampiran WhatsApp
+ * lewat jalur gambar panduan yang sudah ada (guideOutbox -> sendGuideImages). Batasan unduhan:
+ * hanya https://bullbabecapital.com, tanpa kredensial/port, maksimal 1 MB, timeout, jenis jpeg/png/webp (dicek di
+ * header DAN isi berkas), redirect hanya ke URL yang lolos aturan yang sama.
+ */
+
+const guideImages = require('./guide-images.js');
+
+const ALLOWED_HOST = 'bullbabecapital.com';
+const MAX_BYTES = 1024 * 1024;
+const TIMEOUT_MS = 8000;
+const MAX_REDIRECTS = 2;
+const ALLOWED_TYPES = /^image\/(jpeg|png|webp)$/;
+
+/** URL gambar yang lolos aturan (https, host persis bullbabecapital.com, tanpa kredensial/port), atau null. */
+function safeImageUrl(value) {
+  if (typeof value !== 'string' || value.length > 500) return null;
+  let u;
+  try { u = new URL(value.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || u.hostname !== ALLOWED_HOST || u.port || u.username || u.password) return null;
+  return u.href;
+}
+
+/** Link halaman Transfer IB di portal broker (dari WP, tepercaya): https, ada host bertitik, tanpa kredensial/spasi. */
+function safeLinkUrl(value) {
+  if (typeof value !== 'string' || value.length > 300 || /[\s\u0000-\u001f]/.test(value.trim())) return null;
+  let u;
+  try { u = new URL(value.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || !u.hostname.includes('.') || u.username || u.password) return null;
+  return u.href;
+}
+
+const MAX_IMAGES = 3;
+
+/** Daftar URL gambar dari WP: guide_image_url (pertama) + guide_image_urls, lolos aturan host, tanpa dobel, maks 3. */
+function imageUrlsFrom(body = {}) {
+  const raw = [body.guide_image_url, ...(Array.isArray(body.guide_image_urls) ? body.guide_image_urls : [])];
+  const out = [];
+  for (const item of raw) {
+    const url = safeImageUrl(item);
+    if (url && !out.includes(url)) out.push(url);
+    if (out.length >= MAX_IMAGES) break;
+  }
+  return out;
+}
+
+async function readLimited(res, maxBytes) {
+  const declared = Number(res.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('too_large');
+  if (!res.body?.getReader) {
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > maxBytes) throw new Error('too_large');
+    return buf;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > maxBytes) { await reader.cancel().catch(() => {}); throw new Error('too_large'); }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Unduh gambar panduan. Melempar Error bila gagal (pemanggil hanya mencatat log).
+ * @returns {Promise<{ mimetype: string, data: string, bytes: number }>} data = base64
+ */
+async function downloadGuideImage(url, { fetchImpl = (...a) => fetch(...a), timeoutMs = TIMEOUT_MS, maxBytes = MAX_BYTES } = {}) {
+  let current = safeImageUrl(url);
+  if (!current) throw new Error('url_tidak_diizinkan');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const res = await fetchImpl(current, { redirect: 'manual', signal: controller.signal, headers: { accept: 'image/jpeg,image/png,image/webp' } });
+      if (res.status >= 300 && res.status < 400) {
+        const next = safeImageUrl(new URL(res.headers.get('location') || '', current).href);
+        if (!next) throw new Error('redirect_tidak_diizinkan');
+        current = next;
+        continue;
+      }
+      if (res.status !== 200) throw new Error(`http_${res.status}`);
+      const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (!ALLOWED_TYPES.test(type)) throw new Error('jenis_tidak_diizinkan');
+      const buf = await readLimited(res, maxBytes);
+      const checked = guideImages.validateUpload({ mimeType: type, dataBase64: buf.toString('base64') });
+      if (!checked.ok) throw new Error('isi_bukan_gambar');
+      return { mimetype: checked.mimeType, data: checked.data.toString('base64'), bytes: checked.data.length };
+    }
+    throw new Error('terlalu_banyak_redirect');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Keterangan singkat di bawah gambar, bahasa mengikuti chat. */
+function captionText({ lang = 'id', broker = '' } = {}) {
+  return lang === 'en'
+    ? `Here is an example of the IB transfer page in the ${broker} portal, so you can see where to find it.`
+    : `Ini contoh halaman pindah IB di portal ${broker}, Kak, biar lebih kebayang letaknya.`;
+}
+
+module.exports = { ALLOWED_HOST, MAX_BYTES, MAX_IMAGES, TIMEOUT_MS, safeImageUrl, safeLinkUrl, imageUrlsFrom, downloadGuideImage, captionText };

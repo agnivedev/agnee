@@ -249,7 +249,9 @@ function guidanceFor(state) {
  */
 function accountPath(state = {}) {
   const rank = state.memberStage ? STAGE_RANK[state.memberStage] ?? -1 : -1;
-  if (rank >= STAGE_RANK.connected || state.connectSubmitted || state.hasAccountNumber) return null;
+  // Selama/sesudah cek IB diputuskan kode (cek_minta / ib_status), nomor akun di cek_member tidak lagi memutus jalur: akun Connected
+  // itulah hasil cek (bull_babe), akun pending ber-nomor tidak boleh membuang langkah pindah IB.
+  if (rank >= STAGE_RANK.connected || state.connectSubmitted || (state.hasAccountNumber && !state.answers?.ib_status && !state.answers?.cek_minta)) return null;
   if (state.memberStatus === 'created') return null;
   const wp = state.wp?.stage || null;
   if (wp === 'connected' || wp === 'trading') return null;
@@ -354,6 +356,82 @@ function brokerCheckText({ lang = 'id', name = '', broker = '' } = {}) {
   return `Halo Kak${first ? ` ${first}` : ''}, makasih udah kabarin. Biar aku bisa cek posisi akun ${broker} kamu, boleh kirim email login ${broker} dan nomor akun tradingnya? Cukup dua itu aja, jangan kirim password atau kode OTP ya.`;
 }
 
+/** Minta SATU data yang kurang (email atau nomor akun) di jalur broker_check, sekali saja. */
+function brokerCheckMissingText({ lang = 'id', broker = '', missing = 'akun' } = {}) {
+  if (lang === 'en') {
+    return missing === 'email'
+      ? `Thanks! One more thing so I can check your ${broker} account: the email you log in to ${broker} with (never your password or OTP).`
+      : `Thanks! One more thing so I can check your ${broker} account: your trading account number (never your password or OTP).`;
+  }
+  return missing === 'email'
+    ? `Makasih Kak! Tinggal satu lagi biar bisa kucek akun ${broker} kamu: email yang kamu pakai login ${broker} (jangan password atau kode OTP ya).`
+    : `Makasih Kak! Tinggal satu lagi biar bisa kucek akun ${broker} kamu: nomor akun tradingnya (jangan password atau kode OTP ya).`;
+}
+
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+/i;
+/**
+ * Data cek IB di satu pesan member: email login broker dan/atau nomor akun trading (5-10 digit berdiri sendiri; angka
+ * seperti nomor HP 62.../08... yang panjang dibuang). Hanya penanda: isi email tidak disimpan.
+ */
+function extractCheckData(text) {
+  const raw = String(text || '');
+  const email = EMAIL_RE.test(raw);
+  const rest = raw.replace(new RegExp(EMAIL_RE.source, 'gi'), ' ');
+  let account = null;
+  for (const m of rest.matchAll(/(?<![\d+])(\d{5,10})(?!\d)/g)) {
+    const d = m[1];
+    if (d.length >= 10 && /^(62|08)/.test(d)) continue;
+    account = d;
+    break;
+  }
+  return { email, account };
+}
+
+/**
+ * Keputusan jalur broker_check begitu pesan member memuat data (ditegakkan di kode, bukan diserahkan ke model):
+ * { answers, action } dengan action 'none' (tak ada data), 'ask' (tanya SATU data yang kurang, sekali saja), atau
+ * 'check' (cek sekarang). answers membawa penanda cek_email/cek_akun/cek_minta (tanpa isi data).
+ */
+function brokerCheckPlan({ answers = {}, text = '' } = {}) {
+  const d = extractCheckData(text);
+  if (!d.email && !d.account) return { answers, action: 'none', accountDigits: null };
+  const next = { ...answers };
+  if (d.email) next.cek_email = 'ada';
+  if (d.account) next.cek_akun = 'ada';
+  const hasEmail = next.cek_email === 'ada';
+  const hasAkun = next.cek_akun === 'ada';
+  if (hasEmail && hasAkun) return { answers: next, action: 'check', accountDigits: d.account };
+  if (answers.cek_minta) return { answers: next, action: 'check', accountDigits: d.account };
+  next.cek_minta = hasEmail ? 'akun' : 'email';
+  return { answers: next, action: 'ask', accountDigits: d.account };
+}
+
+const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Hasil cek_member -> ib_status. Connected untuk broker ini = di bawah IB Bull Babe. Member tidak ditemukan atau
+ * akun tidak Connected = 'belum'; lookup gagal / tidak tersedia / tidak pasti = 'tidak_bisa_dicek'. Bila member
+ * menyebut nomor akun, 4 digit terakhirnya harus cocok dengan akun Connected (nomor di hasil sudah disamarkan).
+ */
+function decideIbStatus(result, { brokerKey = null, accountDigits = null } = {}) {
+  if (!result || typeof result !== 'object') return 'tidak_bisa_dicek';
+  if (result.status === 'tidak_ditemukan') return 'belum';
+  if (result.status !== 'ok') return 'tidak_bisa_dicek';
+  const bk = brokerKey ? BROKERS[brokerKey] : null;
+  if (!bk) return 'tidak_bisa_dicek';
+  const want = new Set([normName(bk.name), normName(brokerKey)]);
+  const mine = (Array.isArray(result.akun_broker) ? result.akun_broker : []).filter((a) => want.has(normName(a?.broker)));
+  const connected = mine.filter((a) => /^connected/i.test(String(a?.status || '')));
+  if (!connected.length) return 'belum';
+  if (!accountDigits) return 'bull_babe';
+  const tail = String(accountDigits).slice(-4);
+  const ok = connected.some((a) => {
+    const d = String(a?.akun || '').replace(/\D/g, '');
+    return !d || d.slice(-4) === tail;
+  });
+  return ok ? 'bull_babe' : 'belum';
+}
+
 /**
  * Pesan langkah pindah IB. variant: 'move' (member bilang masih di IB lain), 'belum' (dicek, tidak terbaca di bawah
  * Bull Babe), 'tidak_bisa_dicek' (tidak bisa dicek). Jalur belum tercatat -> teruskan ke tim, tanpa mengarang.
@@ -424,7 +502,7 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
   const doneStep = (already) => ({
     key: 'broker_move_hubungkan',
     message: moveDoneText({ lang, broker: bk.name, already }),
-    guidance: [...common, `IB akun ${bk.name} ${already ? 'terbaca di bawah Bull Babe' : 'sudah dipindah'}. Langkah berikutnya SATU: wizard Hubungkan broker ${APP_CONNECT} (email login broker dan nomor akun trading diisi di sana). Kirim pesan di atas apa adanya bila belum terkirim. Bila member lebih suka lewat chat dan alat ajukan_connect aktif: minta email login broker dan nomor akun di chat lalu ajukan (kalau alatnya tidak ada: "Siap kak, kami cek yah" dan teruskan ke tim).`],
+    guidance: [...common, `IB akun ${bk.name} ${already ? 'terbaca di bawah Bull Babe' : 'sudah dipindah'}. Langkah berikutnya SATU: wizard Hubungkan broker ${APP_CONNECT} (email login broker dan nomor akun trading diisi di sana). Kirim pesan di atas apa adanya bila belum terkirim. Bila member lebih suka lewat chat dan alat ajukan_connect aktif: minta email login broker dan nomor akun di chat lalu ajukan (kalau alatnya tidak ada: arahkan ke wizard di app dan "Aku teruskan ke tim ya", jangan menjanjikan "kami cek" tanpa tindak lanjut).`],
     action: 'ajukan_connect',
   });
   const moveStep = (variant) => {
@@ -444,16 +522,21 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
     };
   };
   if (path === 'broker_move') return moveStep('move');
-  // broker_check: cek IB dulu.
+  // broker_check: cek IB dulu. Begitu pesan member memuat email dan/atau nomor akun, KODE yang memutuskan dan mengisi
+  // ib_status (memberWaFunnelContext); model tidak boleh menjanjikan "kami cek" lalu diam (tes live 11 Des 2026).
   if (!a.ib_status) {
+    const asked = a.cek_minta === 'email' || a.cek_minta === 'akun';
     return {
       key: 'broker_check',
-      message: brokerCheckText({ lang, name: state.firstName, broker: bk.name }),
+      message: asked
+        ? brokerCheckMissingText({ lang, broker: bk.name, missing: a.cek_minta })
+        : brokerCheckText({ lang, name: state.firstName, broker: bk.name }),
       guidance: [
         ...common,
-        `Member tidak tahu akun ${bk.name}-nya di bawah IB mana. Balasan pertama: minta email login broker dan nomor akun trading (pesan di atas, kirim apa adanya).`,
-        `Sesudah dua data itu datang: bila alat cek_member ada, panggil dan lihat daftar akun_broker untuk ${bk.name}. Akun itu muncul dengan status Connected (sudah terhubung) = di bawah IB Bull Babe, catat_funnel ib_status=bull_babe. Bila cek_member jalan tapi akun itu tidak ada atau belum Connected = catat ib_status=belum (katakan "dari yang bisa kucek", bukan "pasti di IB lain"). Bila alat tidak ada, chat @lid tanpa nomor, atau hasilnya tidak jelas = catat ib_status=tidak_bisa_dicek dan katakan jujur bahwa kamu belum bisa melihat IB-nya dari sini. Jangan menebak dari jawaban member soal IB broker.`,
-        'Jangan menebak sendiri IB akun dari nomor akun atau email.',
+        asked
+          ? `Member baru mengirim sebagian data. Balasan di tahap ini: minta SATU data yang kurang (pesan di atas, kirim apa adanya), sekali saja.`
+          : `Member tidak tahu akun ${bk.name}-nya di bawah IB mana. Balasan pertama: minta email login broker dan nomor akun trading (pesan di atas, kirim apa adanya).`,
+        `Pengecekan IB dilakukan sistem begitu email dan/atau nomor akun datang, lalu hasilnya langsung jadi langkah berikutnya di balasan yang sama. Jangan menulis janji menunda ("kami cek", "aku cek dulu") tanpa hasil, jangan memanggil catat_funnel ib_status sendiri, dan jangan menebak IB dari jawaban member soal IB broker, nomor akun, atau email.`,
       ],
     };
   }
@@ -540,7 +623,7 @@ function nextStep(state = {}) {
   }
   return {
     key: 'nomor_akun',
-    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Langkah berikutnya SATU: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (isi email login broker dan nomor akun trading di sana; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. Jangan meminta nomor akun dikirim ke chat. Hanya bila member sendiri minta dibantu lewat chat (atau wizard tidak bisa dipakai) dan alat ajukan_connect ada: minta email login broker dan nomor akun di sini lalu ajukan (kalau alatnya tidak ada: "Siap kak, kami cek yah" dan teruskan ke tim). Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
+    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Langkah berikutnya SATU: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (isi email login broker dan nomor akun trading di sana; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. Jangan meminta nomor akun dikirim ke chat. Hanya bila member sendiri minta dibantu lewat chat (atau wizard tidak bisa dipakai) dan alat ajukan_connect ada: minta email login broker dan nomor akun di sini lalu ajukan (kalau alatnya tidak ada: arahkan ke wizard di app dan "Aku teruskan ke tim ya", jangan menjanjikan "kami cek" tanpa tindak lanjut). Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
     action: 'ajukan_connect',
   };
 }
@@ -755,7 +838,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, moveDoneText, brokerCheckText, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

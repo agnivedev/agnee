@@ -2897,12 +2897,31 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         memberKnown: s.memberStatus === 'created' || s.memberStatus === 'exists' || Boolean(stageRow?.stage) || Boolean(lookup.lookupFound),
       };
     };
+    // Jalur broker_check (sudah punya akun, tidak tahu IB-nya): begitu pesan member memuat email dan/atau nomor akun,
+    // KODE yang memutuskan (11 Des 2026: AI menjawab "kami cek yah" lalu diam, tanpa cek dan tanpa ib_status).
+    // Cek lewat lookup cek_member yang sama (sinkron); hasilnya dicatat sebagai ib_status dan langkah berikutnya
+    // (pindah IB / hubungkan) langsung jadi arahan di balasan yang sama. Simulator: sama, tanpa tulis DB.
+    if ((live || dry) && text && state.broker && !state.answers?.ib_status && memberWaFunnel.accountPath({ ...view(state), hasAccountNumber: false }) === 'broker_check') {
+      const plan = memberWaFunnel.brokerCheckPlan({ answers: state.answers || {}, text });
+      if (plan.action !== 'none') {
+        const patchAnswers = { ...plan.answers };
+        if (plan.action === 'check') {
+          let result = null;
+          if (lookupMember && phone) result = await lookupMember().catch(() => null);
+          patchAnswers.ib_status = memberWaFunnel.decideIbStatus(result, { brokerKey: state.broker, accountDigits: plan.accountDigits });
+          app.log.info({ companyId, chatId, broker: state.broker, hasil: patchAnswers.ib_status, lookup: result?.status || 'tanpa_lookup' }, 'Cek IB jalur broker_check diputuskan di kode');
+        } else {
+          app.log.info({ companyId, chatId, broker: state.broker, diminta: plan.answers.cek_minta }, 'Cek IB jalur broker_check: minta satu data yang kurang');
+        }
+        state = live ? (await store.patch(companyId, chatId, { answers: patchAnswers })) : { ...state, answers: patchAnswers };
+      }
+    }
     const stepKey = memberWaFunnel.nextStep(view(state)).key;
     const brokerSignup = stepKey === 'broker_signup';
     const accountPath = ['broker_move', 'broker_move_tim', 'broker_check', 'broker_move_hubungkan'].includes(stepKey) ? memberWaFunnel.accountPath(view(state)) : null;
     let section = memberWaFunnel.contextSection(view(state));
     if (dry && !chatId) section += '\n- (Simulasi: jawaban member dibaca dari riwayat chat di atas; jangan menanyakan ulang yang sudah dijawab di riwayat.)';
-    if (!hasConnectTool) section += '\n- Alat ajukan_connect belum aktif: untuk email login broker dan nomor akun, jawab "Siap kak, kami cek yah" dan teruskan ke tim.';
+    if (!hasConnectTool) section += '\n- Alat ajukan_connect belum aktif: arahkan email login broker dan nomor akun ke wizard Hubungkan broker di app, atau "Aku teruskan ke tim ya". Jangan menjanjikan "kami cek" tanpa tindak lanjut.';
 
     const tools = [];
     const guides = [memberWaFunnel.GUIDE];

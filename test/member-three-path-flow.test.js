@@ -18,7 +18,7 @@ const skip = !DB_URL && 'DATABASE_URL tidak diset';
 const CHAT = '628123456790@c.us';
 const GO = /bullbabecapital\.com\/go\//;
 
-async function setup(t, { eventBody }) {
+async function setup(t, { eventBody, lookupBody = null }) {
   const db = new Database({ connectionString: DB_URL, logger: { info() {}, warn() {} } });
   await db.connect();
   const slug = `uji-3j-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -30,6 +30,7 @@ async function setup(t, { eventBody }) {
     const u = String(url);
     if (u.startsWith('https://bb.test/agnee/event')) return { status: 200, json: async () => eventBody };
     // Sign up di situs membuat baris akun pending tanpa nomor (tempat kosong).
+    if (u.startsWith('https://bb.test/agnee/member') && lookupBody) return { ok: true, status: 200, json: async () => lookupBody };
     if (u.startsWith('https://bb.test/agnee/member')) return { ok: true, status: 200, json: async () => ({ ok: true, found: true, member: { first_name: 'Tes', accounts: [{ broker: 'Vantage', status: 'pending', account: '' }], rebate: {}, wd: {} } }) };
     return realFetch(url, init);
   };
@@ -118,4 +119,16 @@ test('regresi jalur new: ID dan EN tetap template 2 langkah dengan link daftar',
   const a = await setup(t, { eventBody: { ok: true, status: 'recorded', member: true, stage: 'broker_signup', broker: 'Vantage', broker_url: 'https://bullbabecapital.com/go/vantage/' } });
   await a.send('saya mau mendaftar akun Vantage', 'N1');
   assert.match(funnelNote(a.prompts[0]), /Daftar akun Vantage lewat link ini \(pakai email yang sama\): https:\/\/bullbabecapital\.com\/go\/vantage\//);
+});
+
+test('11 Des (chat uji XL): member TIDAK dikenal WP + prefill jalur 2 -> tetap broker_move dengan link Transfer IB dan link app', { skip }, async (t) => {
+  const { prompts, send } = await setup(t, { eventBody: { ok: true, status: 'recorded', member: false }, lookupBody: { ok: true, found: false, reason: 'not_found' } });
+  await send('saya sudah punya akun Vantage, tapi masih di IB lain', 'M9');
+  const note = funnelNote(prompts[0]);
+  assert.match(note, /akun Vantage yang udah kamu punya tinggal dipindah ke IB Bull Babe/);
+  assert.match(note, /Buka halaman Transfer IB di sini: https:\/\/secure\.vtg-mkt-apac\.com\/profile\/transfer-ib-affiliate/);
+  assert.match(note, /app\.bullbabecapital\.com\/#connect/);
+  assert.match(note, /Jangan memakai kalimat lama/);
+  assert.match(note, /gambar terpisah/);
+  assert.doesNotMatch(note, GO);
 });

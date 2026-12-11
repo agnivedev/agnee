@@ -49,6 +49,28 @@ const BROKERS = {
 
 const SITE = 'https://bullbabecapital.com';
 
+/*
+ * Panduan pindah IB statis per broker, salinan manifest situs (bullbabe: plugin/bull-babe-fx-elementor/assets/panduan-ib/
+ * manifest.json, dicek 11 Des 2026). Dipakai bila WP tidak mengirim guide_link_url / guide_image_urls (member tak dikenali
+ * WP, nomor @lid belum terpetakan, WP belum ter-deploy). Data WP menang bila ada. Broker tanpa entri = tanpa link/gambar.
+ */
+const GUIDE_ASSET_BASE = `${SITE}/wp-content/plugins/bull-babe-fx-elementor/assets/panduan-ib/`;
+const STATIC_GUIDES = {
+  vantage: { link: 'https://secure.vtg-mkt-apac.com/profile/transfer-ib-affiliate', images: ['vantage.jpg', 'vantage-2.jpg'] },
+  puprime: { link: 'https://myaccount.puprime.pro/profile/transfer-ib-affiliate', images: ['pu-prime.jpg'] },
+};
+
+/** Link Transfer IB dan daftar gambar untuk broker ini: kiriman WP bila ada, selain itu fallback statis. */
+function guideAssets(state = {}) {
+  const wp = state.wp || {};
+  const fallback = STATIC_GUIDES[state.broker] || null;
+  const wpImages = memberGuideImage.imageUrlsFrom(wp);
+  return {
+    link: memberGuideImage.safeLinkUrl(wp.guide_link_url) || (fallback ? fallback.link : null),
+    images: wpImages.length ? wpImages : (fallback ? fallback.images.map((f) => GUIDE_ASSET_BASE + f).slice(0, memberGuideImage.MAX_IMAGES) : []),
+  };
+}
+
 function normBrokerText(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -234,7 +256,9 @@ function accountPath(state = {}) {
   // broker_signup, jadi menang atas tahap broker_signup yang telat.
   if (wp === 'broker_move' || wp === 'broker_check') return wp;
   const own = state.prefill ? { other_ib: 'broker_move', unknown_ib: 'broker_check' }[state.answers?.jalur] || null : null;
-  if (own && (wp === 'broker_signup' || wp === 'pending' || wp === 'no_account' || state.memberStatus === 'exists' || state.lookupFound || state.memberStage === 'signup')) return own;
+  // 11 Des 2026 (tes nomor XL, chat @lid): jalur ini TIDAK boleh bergantung pada WP mengenali member. Nomor @lid yang belum
+  // terpetakan, WP belum ter-deploy, atau member belum terdaftar membuat wp/lookup kosong; teks prefill saja sudah cukup.
+  if (own) return own;
   if (wp === 'broker_signup') return 'broker_signup';
   if (!state.prefill) return null;
   if (wp === 'pending' || wp === 'no_account') return 'broker_signup';
@@ -334,9 +358,10 @@ function brokerCheckText({ lang = 'id', name = '', broker = '' } = {}) {
  */
 function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = '', variant = 'move', guideLink = null } = {}) {
   const first = firstName(name);
-  const route = moveIbRoute(key, lang);
-  const en = lang === 'en';
   const link = memberGuideImage.safeLinkUrl(guideLink);
+  // Alamat portal di dalam teks jalur dibuang bila link resmi dari situs ada (hindari dua alamat berbeda dalam satu pesan).
+  const route = link ? moveIbRoute(key, lang)?.replace(/\s*\([a-z0-9.\/-]+\)/i, '') || null : moveIbRoute(key, lang);
+  const en = lang === 'en';
   if (!route) {
     return en
       ? `${variant === 'move' ? `Hi${first ? ` ${first}` : ''}, got it.` : 'Okay.'} I do not have a confirmed way to move the IB for ${broker} yet, so I will pass this to the team. Could you send the email you log in to ${broker} with and your trading account number (never your password or OTP) so they can help?`
@@ -349,7 +374,7 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
         ? `Thanks. I cannot see which IB that ${broker} account is under from here, so to be sure the step is to move it to Bull Babe (if it is already under Bull Babe, you can skip this).`
         : `Hi${first ? ` ${first}` : ''}, got it. Your existing ${broker} account just needs to be moved to the Bull Babe IB.`;
     const help = link ? `Open the Transfer IB page here: ${link}` : `If you get stuck on a step, reply here or ask ${broker} support.`;
-    return `${lead} Your trading account and balance stay the same. To do it, ${route}. ${help} Once it is done, let me know and I will take you to the next step.`;
+    return `${lead} Your trading account and balance stay the same. To do it, ${route}.\n\n${help}\n\nOnce it is done, open the app and follow the Connect broker wizard: ${APP_CONNECT.replace(/^https:\/\//, '')}, then let me know.`;
   }
   const lead = variant === 'belum'
     ? `Makasih Kak. Dari yang bisa kucek, akun ${broker} itu belum tercatat di bawah IB Bull Babe, jadi perlu dipindah dulu.`
@@ -357,7 +382,7 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
       ? `Makasih Kak. Aku belum bisa lihat akun ${broker} itu ada di bawah IB mana dari sini, jadi biar pasti langkahnya pindahin IB ke Bull Babe (kalau ternyata udah di Bull Babe, langkah ini boleh dilewati).`
       : `Siap Kak${first ? ` ${first}` : ''}, akun ${broker} yang udah kamu punya tinggal dipindah ke IB Bull Babe.`;
   const help = link ? `Buka halaman Transfer IB di sini: ${link}` : `Kalau bingung di salah satu langkah, balas aku di sini atau tanya support ${broker} ya.`;
-  return `${lead} Akun trading dan balance-nya tetap sama. Caranya: ${route}. ${help} Kalau udah selesai, kabari aku ya, nanti kulanjut ke langkah berikutnya.`;
+  return `${lead} Akun trading dan balance-nya tetap sama. Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT.replace(/^https:\/\//, '')}, lalu kabari aku ya.`;
 }
 
 /** Pesan sesudah IB dipindah (atau sudah terbaca di bawah Bull Babe): arahkan ke wizard Hubungkan broker. */
@@ -376,7 +401,7 @@ function moveDoneText({ lang = 'id', broker = '', already = false } = {}) {
  * dikirim ke chat ini (answers.guide_image_sent = kunci broker yang sudah dikirim).
  */
 function guideImagePlan(state = {}) {
-  const urls = memberGuideImage.imageUrlsFrom(state.wp || {});
+  const urls = guideAssets(state).images;
   const key = state.broker;
   const bk = key ? BROKERS[key] : null;
   if (!urls.length || !bk || state.answers?.guide_image_sent === key) return null;
@@ -405,14 +430,15 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
     const route = moveIbRoute(key, lang);
     return {
       key: route ? 'broker_move' : 'broker_move_tim',
-      message: moveIbText({ lang, name: state.firstName, brokerKey: key, broker: bk.name, variant, guideLink: state.wp?.guide_link_url }),
+      message: moveIbText({ lang, name: state.firstName, brokerKey: key, broker: bk.name, variant, guideLink: guideAssets(state).link }),
       guidance: [
         ...common,
         route
           ? `Balasan di tahap ini: langkah pindah IB ${bk.name} dari pesan di atas (kirim apa adanya, tanpa tambahan pertanyaan), diakhiri satu aksi: kabari kalau sudah dipindah. Sesudah member bilang sudah dipindah, panggil catat_funnel sudah_pindah_ib=sudah.`
           : `Jalur pindah IB ${bk.name} BELUM tercatat: katakan jujur bahwa kamu teruskan ke tim, minta email login broker dan nomor akun trading (bukan password) lewat pesan di atas, jangan mengarang jalur, jangan menawarkan link daftar baru kecuali member sendiri minta akun baru.`,
         'Kalau pesan itu sudah terkirim di chat ini, jangan kirim ulang: jawab pertanyaan member singkat dan arahkan ke langkah yang belum.',
-      ],
+        route ? 'Jangan memakai kalimat lama dari contoh Plan B ("ini jalur cepatnya ... pilih Sudah, tapi di bawah IB lain"): pesan di atas yang berlaku, lengkap dengan link Transfer IB dan link app.' : '',
+      ].filter(Boolean),
     };
   };
   if (path === 'broker_move') return moveStep('move');
@@ -727,7 +753,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, moveDoneText, brokerCheckText, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, moveDoneText, brokerCheckText, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

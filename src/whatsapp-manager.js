@@ -56,9 +56,17 @@ function chromiumArgs(env = process.env) {
     ...base,
     '--renderer-process-limit=2',
     '--disable-site-isolation-trials',
-    '--blink-settings=imagesEnabled=false',
+    // Tanpa muat gambar, `new Image()` dari blob/data URL tidak pernah memicu load/error (dibuktikan 11 Des 2026 di
+    // Chrome 146 headless), jadi WWebJS.processMediaData -> prepRawMedia().waitForPrep() untuk FOTO menggantung dan
+    // kirim JPG/PNG lewat WhatsApp Web macet; dokumen/PDF lolos. WA_CHROMIUM_IMAGES=1 menyalakan gambar (kirim foto jalan).
+    ...(env.WA_CHROMIUM_IMAGES === '1' ? [] : ['--blink-settings=imagesEnabled=false']),
     '--disk-cache-size=33554432',
   ];
+}
+
+/** Bisakah halaman WhatsApp Web menyiapkan FOTO untuk dikirim (gambar dimuat)? */
+function chromiumPhotosEnabled(env = process.env) {
+  return env.WA_CHROMIUM_LEAN === '0' || env.WA_CHROMIUM_IMAGES === '1';
 }
 
 function resolveBrowserExecutable() {
@@ -1395,4 +1403,4 @@ function pairingBusyBody(holder, companyId) {
   };
 }
 
-module.exports = { WhatsappManager, chromiumArgs, isNonConversationSender, isTransientRuntimeError, MAX_KEPT_SESSION_RETRIES, pairingBusyBody, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };
+module.exports = { WhatsappManager, chromiumArgs, chromiumPhotosEnabled, isNonConversationSender, isTransientRuntimeError, MAX_KEPT_SESSION_RETRIES, pairingBusyBody, isDeafProbe, canReattach, repairListeners, deafProbeInPage, maskCompanyName, resolveBrowserExecutable, normalizePairingPhone };

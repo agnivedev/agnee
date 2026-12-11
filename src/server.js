@@ -19,7 +19,7 @@ const promoNumbersLib = require('./promo-numbers');
 const fastifyStatic = require('@fastify/static');
 const fastifyMultipart = require('@fastify/multipart');
 const QRCode = require('qrcode');
-const { WhatsappManager, normalizePairingPhone, pairingBusyBody } = require('./whatsapp-manager.js');
+const { WhatsappManager, normalizePairingPhone, pairingBusyBody, chromiumPhotosEnabled } = require('./whatsapp-manager.js');
 const { putaranSla } = require('./sla');
 const broadcast = require('./broadcast');
 const leadImport = require('./lead-import');
@@ -1554,7 +1554,7 @@ async function buildApp(overrides = {}) {
     const context = { companyId, chatId: message.from, broker: item.brokerKey };
     app.log.info({ ...context, count: (item.urls || []).length }, 'Gambar pindah IB: mulai kirim');
     const { delivered, failed } = await memberGuideImage.deliverImages({
-      urls: item.urls, caption: item.caption, log: app.log, context, filenameBase: `pindah-ib-${item.brokerKey}`,
+      urls: item.urls, caption: item.caption, log: app.log, context, filenameBase: `pindah-ib-${item.brokerKey}`, photosEnabled: chromiumPhotosEnabled(),
       send: async ({ caption, attachment, asDocument }) => {
         const sent = await sendOutbound(companyId, message.from, caption, { attachment, asDocument });
         if (database.enabled && database.connected) {

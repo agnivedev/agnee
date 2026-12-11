@@ -322,3 +322,16 @@ test('deliverImages: gambar dan dokumen sama-sama gagal = failed, tanpa melempar
   assert.deepEqual(sent, ['KET'], 'gambar pertama gagal diunduh: keterangan pindah ke gambar yang benar-benar terkirim');
   assert.ok(log2.lines.some(([, m]) => /gagal diunduh/.test(m)));
 });
+
+test('deliverImages: Chromium tanpa gambar -> langsung dokumen (tanpa menunggu timeout foto), dengan log', async () => {
+  const calls = [];
+  const log = logSink();
+  const r = await gimg.deliverImages({ urls: [URL_OK], caption: 'KET', download: fakeDownload, log, photosEnabled: false, send: async (x) => { calls.push(x.asDocument); } });
+  assert.deepEqual(calls, [true]);
+  assert.deepEqual(r, { delivered: 1, failed: 0 });
+  assert.ok(log.lines.some(([, m]) => /dilewati.*WA_CHROMIUM_IMAGES/.test(m)));
+});
+
+test('deliverImages: batas waktu bawaan per percobaan kirim 20 dtk', () => {
+  assert.equal(gimg.SEND_TIMEOUT_MS, 20_000);
+});

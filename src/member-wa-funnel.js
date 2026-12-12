@@ -63,10 +63,18 @@ const STATIC_GUIDES = {
 };
 
 /*
- * Gambar "buka akun baru" per broker (jalur broker_signup). Fallback statis KOSONG sengaja: nama berkas menunggu PR
- * manifest situs (sesi ib-shot-situs); sampai itu ada, gambar hanya dari kiriman WP (guide_open_image_urls).
+ * Gambar "buka akun baru" per broker (jalur akun baru). Fallback statis dipakai bila WP tidak mengirim
+ * guide_open_image_urls (chat @lid belum terpetakan, member belum dikenal WP); kiriman WP tetap menang.
  */
-const STATIC_OPEN_GUIDES = {};
+const STATIC_OPEN_GUIDES = {
+  // Salinan manifest situs `open.images` (bullbabe PR #139, dicek 12 Des 2026); urutan persis manifest.
+  vantage: { images: ['vantage-buka.jpg', 'vantage-buka-2.jpg'] },
+  puprime: { images: ['pu-prime-buka.jpg', 'pu-prime-buka-2.jpg'] },
+  ultima: { images: ['ultima-buka.jpg', 'ultima-buka-2.jpg'] },
+  vtmarkets: { images: ['vt-markets-buka.jpg'] },
+  valetax: { images: ['valetax-buka.jpg', 'valetax-tetapkan.jpg'] },
+  exness: { images: ['exness-buka.jpg', 'exness-buka-2.jpg'] },
+};
 function openGuideImages(state = {}) {
   const wp = memberGuideImage.imageUrlsFrom({ guide_image_urls: state.wp?.guide_open_image_urls });
   if (wp.length) return wp;
@@ -504,7 +512,10 @@ function guideImagePlan(state = {}) {
   const bk = key ? BROKERS[key] : null;
   const lang = state.lang === 'en' ? 'en' : 'id';
   // Akun baru (broker_signup): contoh halaman buka akun, sekali per broker per chat, penanda terpisah (guide_open_sent).
-  if (bk && state.answers?.guide_open_sent !== key && accountPath(state) === 'broker_signup' && nextStep(state).key === 'broker_signup') {
+  // Langkah yang mengirim link daftar broker: broker_signup (WP mengenali member) atau daftar_broker (alur tanya-jawab,
+  // chat belum terpetakan ke WP): gambar buka akun ikut pesan yang membawa link itu.
+  const stepKey = bk && state.answers?.guide_open_sent !== key ? nextStep(state).key : null;
+  if (stepKey === 'broker_signup' || stepKey === 'daftar_broker') {
     const open = openGuideImages(state);
     if (open.length) return { urls: open, brokerKey: key, id: `ib-open:${key}`, kind: 'open', marker: 'guide_open_sent', filenameBase: `buka-akun-${key}`, title: `Buka akun ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, kind: 'open' }) };
   }

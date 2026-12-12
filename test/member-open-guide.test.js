@@ -41,17 +41,54 @@ test('broker_signup EN: keterangan English', () => {
   assert.match(f.guideImagePlan(signup({ lang: 'en' })).caption, /example of the account opening page in the Vantage portal/);
 });
 
-test('tanpa gambar WP dan tanpa fallback statis: tidak ada rencana (tidak menebak nama berkas)', () => {
-  const s = signup(); delete s.wp.guide_open_image_urls;
-  assert.equal(f.guideImagePlan(s), null);
-  assert.deepEqual(f.STATIC_OPEN_GUIDES, {});
+const MANIFEST_OPEN = {
+  vantage: ['vantage-buka.jpg', 'vantage-buka-2.jpg'], puprime: ['pu-prime-buka.jpg', 'pu-prime-buka-2.jpg'], ultima: ['ultima-buka.jpg', 'ultima-buka-2.jpg'],
+  vtmarkets: ['vt-markets-buka.jpg'], valetax: ['valetax-buka.jpg', 'valetax-tetapkan.jpg'], exness: ['exness-buka.jpg', 'exness-buka-2.jpg'],
+};
+const ASSET = 'https://bullbabecapital.com/wp-content/plugins/bull-babe-fx-elementor/assets/panduan-ib/';
+
+test('fallback statis = manifest situs #139 (open.images, urutan persis) dan semua URL lolos aturan host', () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(f.STATIC_OPEN_GUIDES).map(([k, v]) => [k, v.images])), MANIFEST_OPEN);
+  for (const key of Object.keys(MANIFEST_OPEN)) {
+    assert.ok(f.BROKERS[key], `kunci broker ${key} ada di BROKERS`);
+    assert.deepEqual(f.openGuideImages({ broker: key }), MANIFEST_OPEN[key].map((n) => ASSET + n));
+    assert.ok(f.openGuideImages({ broker: key }).every((u) => gimg.safeImageUrl(u)));
+  }
+});
+
+for (const key of Object.keys(MANIFEST_OPEN)) {
+  test(`${key}: WP kosong (chat tak terpetakan) -> fallback statis dipakai; WP menang bila mengirim; tidak dikirim ulang`, () => {
+    const noWp = signup({ broker: key, wp: { stage: 'broker_signup', broker: key, broker_url: `https://bullbabecapital.com/go/${key}/` } });
+    assert.equal(f.nextStep(noWp).key, 'broker_signup');
+    const plan = f.guideImagePlan(noWp);
+    assert.equal(plan.kind, 'open');
+    assert.deepEqual(plan.urls, MANIFEST_OPEN[key].map((n) => ASSET + n));
+    // WP menang
+    const withWp = signup({ broker: key, wp: { stage: 'broker_signup', broker: key, broker_url: `https://bullbabecapital.com/go/${key}/`, guide_open_image_urls: OPEN } });
+    assert.deepEqual(f.guideImagePlan(withWp).urls, OPEN);
+    // sudah dikirim
+    assert.equal(f.guideImagePlan({ ...noWp, answers: { guide_open_sent: key } }), null);
+  });
+}
+
+test('alur tanya-jawab (chat belum dikenal WP): gambar buka akun ikut langkah daftar_broker yang membawa link; sebelum itu tidak', () => {
+  const qa = (answers) => ({ lang: 'id', broker: 'valetax', prefill: true, hasPhone: true, memberKnown: true, memberStage: null, isFirstMessage: false, answers: { jalur: 'new', ...answers } });
+  const early = qa({});
+  assert.notEqual(f.nextStep(early).key, 'daftar_broker');
+  assert.equal(f.guideImagePlan(early), null, 'masih pertanyaan edukasi: belum ada link daftar, belum ada gambar');
+  const link = qa({ paham_rebate: 'sudah', broker_biasa: 'ada', frekuensi: 'harian', punya_akun: 'belum' });
+  const step = f.nextStep(link);
+  assert.ok(['daftar_broker', 'broker_signup'].includes(step.key), step.key);
+  assert.deepEqual(f.guideImagePlan(link).urls, MANIFEST_OPEN.valetax.map((n) => ASSET + n));
+  assert.equal(f.guideImagePlan({ ...link, answers: { ...link.answers, guide_open_sent: 'valetax' } }), null);
 });
 
 test('gambar buka akun tidak ikut di jalur pindah IB, dan gambar pindah IB tidak ikut di broker_signup', () => {
   const move = { lang: 'id', broker: 'vantage', prefill: true, hasPhone: true, memberKnown: true, firstName: 'Tes', answers: { jalur: 'other_ib' }, wp: { stage: 'broker_move', broker: 'vantage', guide_open_image_urls: OPEN } };
   assert.equal(f.guideImagePlan(move).kind, 'move');
   const s = signup({ wp: { stage: 'broker_signup', broker: 'vantage', broker_url: 'https://bullbabecapital.com/go/vantage/', guide_image_urls: OPEN } });
-  assert.equal(f.guideImagePlan(s), null);
+  assert.equal(f.guideImagePlan(s)?.kind, 'open', 'bukan kind move');
+  assert.notDeepEqual(f.guideImagePlan(s).urls, OPEN);
 });
 
 test('contextSection menyebut gambar buka akun dikirim otomatis (tanpa menjanjikannya)', () => {

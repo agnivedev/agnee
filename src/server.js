@@ -3005,8 +3005,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       guideImage = memberWaFunnel.guideImagePlan(v);
       // Keputusan tercatat supaya "gambar tidak muncul" tidak diam (tes live 11 Des 2026).
       if (guideImage) app.log.info({ companyId, chatId, broker: guideImage.brokerKey, count: guideImage.urls.length }, 'Gambar pindah IB: dijadwalkan setelah balasan');
-      else if (['broker_move', 'broker_signup'].includes(memberWaFunnel.nextStep(v).key)) {
-        const marker = memberWaFunnel.nextStep(v).key === 'broker_signup' ? 'guide_open_sent' : 'guide_image_sent';
+      else if (['broker_move', 'broker_signup', 'daftar_broker'].includes(memberWaFunnel.nextStep(v).key)) {
+        const marker = memberWaFunnel.nextStep(v).key !== 'broker_move' ? 'guide_open_sent' : 'guide_image_sent';
         app.log.info({ companyId, chatId, langkah: memberWaFunnel.nextStep(v).key, alasan: v.answers?.[marker] === v.broker ? 'sudah_dikirim_di_percakapan_ini' : 'tanpa_gambar_untuk_broker_ini' }, 'Gambar panduan funnel: dilewati');
       }
     }

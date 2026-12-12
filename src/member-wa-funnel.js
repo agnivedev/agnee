@@ -62,6 +62,18 @@ const STATIC_GUIDES = {
   vtmarkets: { link: 'https://myaccount.idvtmarkets.com/profile/transfer-ib-affiliate', images: ['vt-markets.jpg', 'vt-markets-2.jpg'], similar: true },
 };
 
+/*
+ * Gambar "buka akun baru" per broker (jalur broker_signup). Fallback statis KOSONG sengaja: nama berkas menunggu PR
+ * manifest situs (sesi ib-shot-situs); sampai itu ada, gambar hanya dari kiriman WP (guide_open_image_urls).
+ */
+const STATIC_OPEN_GUIDES = {};
+function openGuideImages(state = {}) {
+  const wp = memberGuideImage.imageUrlsFrom({ guide_image_urls: state.wp?.guide_open_image_urls });
+  if (wp.length) return wp;
+  const fb = STATIC_OPEN_GUIDES[state.broker] || null;
+  return fb ? fb.images.map((f) => GUIDE_ASSET_BASE + f).slice(0, memberGuideImage.MAX_IMAGES) : [];
+}
+
 /** Link Transfer IB dan daftar gambar untuk broker ini: kiriman WP bila ada, selain itu fallback statis. */
 function guideAssets(state = {}) {
   const wp = state.wp || {};
@@ -120,9 +132,12 @@ function wpStageInfo(body) {
   const move = ['broker_move', 'broker_check'].includes(stage);
   const images = move ? memberGuideImage.imageUrlsFrom(body) : [];
   const link = move ? memberGuideImage.safeLinkUrl(body.guide_link_url) : null;
+  // Gambar "buka akun baru" (12 Des 2026): hanya tahap broker_signup, kiriman WP guide_open_image_urls.
+  const open = stage === 'broker_signup' ? memberGuideImage.imageUrlsFrom({ guide_image_urls: body.guide_open_image_urls }) : [];
   return {
     stage, ...(broker ? { broker } : {}), ...(url ? { broker_url: url } : {}),
     ...(images.length ? { guide_image_url: images[0], guide_image_urls: images } : {}), ...(link ? { guide_link_url: link } : {}),
+    ...(open.length ? { guide_open_image_urls: open } : {}),
   };
 }
 
@@ -315,12 +330,14 @@ function brokerSignupText({ lang = 'id', name = '', broker = '', url = '' } = {}
 /*
  * Jalur pindah IB per broker. Disalin dari tabel Plan B di playbooks/bull-babe-capital/umum.md (test memastikan
  * kode IB-nya sama). null = jalur belum tercatat: Rosa meneruskan ke tim dan TIDAK mengarang jalurnya.
- * Valetax: "Tetapkan Akun" satu akun, bukan "Ganti Mitra" (itu memindahkan SEMUA akun member).
+ * Valetax (12 Des 2026): "Ganti Mitra" memindahkan seluruh aktivitas akun ke mitra baru. "Tetapkan Akun" = membuat akun trading BARU di
+ * bawah mitra lain (tombol "Buat akun"), jadi hanya untuk akun baru di bawah Bull Babe, bukan untuk pindah IB.
  */
 const MOVE_IB = {
   valetax: {
-    id: 'buka Pengaturan Akun > Mitra Saya, lalu pakai "Tetapkan Akun" untuk akun trading itu ke mitra Bull Babe (kode IB 7583914)',
-    en: 'open Account Settings > My Partner, then use "Assign Account" to put that trading account under the Bull Babe partner (IB code 7583914)',
+    id: 'buka Pengaturan Akun > Mitra Saya, lalu pakai "Ganti Mitra" ke mitra Bull Babe (kode IB 7583914). Perhatian: Ganti Mitra memindahkan seluruh aktivitas akunmu di Valetax ke mitra baru, bukan satu akun saja',
+    en: 'open Account Settings > My Partner, then use "Change Partner" to switch to the Bull Babe partner (IB code 7583914). Note: Change Partner moves all of your Valetax account activity to the new partner, not just one account',
+    sameAccount: false,
   },
   puprime: {
     id: 'buka Profile > Transfer IB/CPA, lalu pindahkan ke kode IB 27136264 (bisa sekali per 72 jam, posisi terbuka ditutup dulu)',
@@ -442,6 +459,8 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
   // Alamat portal di dalam teks jalur dibuang bila link resmi dari situs ada (hindari dua alamat berbeda dalam satu pesan).
   const route = link ? moveIbRoute(key, lang)?.replace(/\s*\([a-z0-9.\/-]+\)/i, '') || null : moveIbRoute(key, lang);
   const en = lang === 'en';
+  // Janji "akun dan balance tetap sama" tidak berlaku untuk broker yang jalurnya mengganti mitra seluruh akun (Valetax).
+  const samePhrase = (l) => (MOVE_IB[key]?.sameAccount === false ? '' : (l === 'en' ? 'Your trading account and balance stay the same. ' : 'Akun trading dan balance-nya tetap sama. '));
   if (!route) {
     return en
       ? `${variant === 'move' ? `Hi${first ? ` ${first}` : ''}, got it.` : 'Okay.'} I do not have a confirmed way to move the IB for ${broker} yet, so I will pass this to the team. Could you send the email you log in to ${broker} with and your trading account number (never your password or OTP) so they can help?`
@@ -454,7 +473,7 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
         ? `Thanks. I cannot see which IB that ${broker} account is under from here, so to be sure the step is to move it to Bull Babe (if it is already under Bull Babe, you can skip this).`
         : `Hi${first ? ` ${first}` : ''}, got it. Your existing ${broker} account just needs to be moved to the Bull Babe IB.`;
     const help = link ? `Open the Transfer IB page here: ${link}` : `If you get stuck on a step, reply here or ask ${broker} support.`;
-    return `${lead} Your trading account and balance stay the same. To do it, ${route}.\n\n${help}\n\nOnce it is done, open the app and follow the Connect broker wizard: ${APP_CONNECT.replace(/^https:\/\//, '')}, then let me know.`;
+    return `${lead} ${samePhrase('en')}To do it, ${route}.\n\n${help}\n\nOnce it is done, open the app and follow the Connect broker wizard: ${APP_CONNECT.replace(/^https:\/\//, '')}, then let me know.`;
   }
   const lead = variant === 'belum'
     ? `Makasih Kak. Dari yang bisa kucek, akun ${broker} itu belum tercatat di bawah IB Bull Babe, jadi perlu dipindah dulu.`
@@ -462,7 +481,7 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
       ? `Makasih Kak. Aku belum bisa lihat akun ${broker} itu ada di bawah IB mana dari sini, jadi biar pasti langkahnya pindahin IB ke Bull Babe (kalau ternyata udah di Bull Babe, langkah ini boleh dilewati).`
       : `Siap Kak${first ? ` ${first}` : ''}, akun ${broker} yang udah kamu punya tinggal dipindah ke IB Bull Babe.`;
   const help = link ? `Buka halaman Transfer IB di sini: ${link}` : `Kalau bingung di salah satu langkah, balas aku di sini atau tanya support ${broker} ya.`;
-  return `${lead} Akun trading dan balance-nya tetap sama. Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT.replace(/^https:\/\//, '')}, lalu kabari aku ya.`;
+  return `${lead} ${samePhrase('id')}Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT.replace(/^https:\/\//, '')}, lalu kabari aku ya.`;
 }
 
 /** Pesan sesudah IB dipindah (atau sudah terbaca di bawah Bull Babe): arahkan ke wizard Hubungkan broker. */
@@ -481,13 +500,18 @@ function moveDoneText({ lang = 'id', broker = '', already = false } = {}) {
  * dikirim ke chat ini (answers.guide_image_sent = kunci broker yang sudah dikirim).
  */
 function guideImagePlan(state = {}) {
-  const urls = guideAssets(state).images;
   const key = state.broker;
   const bk = key ? BROKERS[key] : null;
+  const lang = state.lang === 'en' ? 'en' : 'id';
+  // Akun baru (broker_signup): contoh halaman buka akun, sekali per broker per chat, penanda terpisah (guide_open_sent).
+  if (bk && state.answers?.guide_open_sent !== key && accountPath(state) === 'broker_signup' && nextStep(state).key === 'broker_signup') {
+    const open = openGuideImages(state);
+    if (open.length) return { urls: open, brokerKey: key, id: `ib-open:${key}`, kind: 'open', marker: 'guide_open_sent', filenameBase: `buka-akun-${key}`, title: `Buka akun ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, kind: 'open' }) };
+  }
+  const urls = guideAssets(state).images;
   if (!urls.length || !bk || state.answers?.guide_image_sent === key) return null;
   if (!ACCOUNT_PATH_STAGES.includes(accountPath(state)) || nextStep(state).key !== 'broker_move') return null;
-  const lang = state.lang === 'en' ? 'en' : 'id';
-  return { urls, brokerKey: key, id: `ib-move:${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, similar: Boolean(STATIC_GUIDES[key]?.similar) }) };
+  return { urls, brokerKey: key, id: `ib-move:${key}`, kind: 'move', marker: 'guide_image_sent', filenameBase: `pindah-ib-${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, similar: Boolean(STATIC_GUIDES[key]?.similar) }) };
 }
 
 /** Langkah jalur sudah-punya-akun (broker_move / broker_check) sesuai jawaban yang sudah tercatat. */
@@ -685,7 +709,7 @@ function contextSection(state = {}) {
   if (step.message && ACCOUNT_PATH_MESSAGE_KEYS.includes(step.key)) {
     lines.push(`${state.isFirstMessage ? `Ini pesan pertama dari ${step.key === 'broker_signup' ? 'pendaftar baru' : 'pendaftar yang sudah punya akun broker'}. Kirim` : 'Bila pesan ini belum terkirim di chat ini, kirim'} pesan ini apa adanya (link dan baris persis, tanpa tambahan pertanyaan): "${step.message}"`);
   } else if (state.isFirstMessage && state.prefill) lines.push('Ini pesan pertama: sapa satu kalimat ("Halo Kak, Rosa dari Bull Babe 🐂"), sebut dia mau daftar akun broker itu, lalu ajukan pertanyaan berikutnya. Jangan langsung mengirim link.');
-  if (guideImagePlan(state)) lines.push('- Contoh halaman pindah IB dikirim otomatis sebagai gambar terpisah sesudah pesan ini (keterangan ada di gambar pertama). Jangan menyebut atau menjanjikan gambar itu dan jangan memanggil kirim_gambar untuk jalur pindah IB ini.');
+  { const gp = guideImagePlan(state); if (gp) lines.push(`- Contoh halaman ${gp.kind === 'open' ? 'buka akun baru' : 'pindah IB'} dikirim otomatis sebagai gambar terpisah sesudah pesan ini (keterangan ada di gambar pertama). Jangan menyebut atau menjanjikan gambar itu dan jangan memanggil kirim_gambar untuk jalur ini.`); }
   if (known.length) lines.push(`Jawaban yang sudah tercatat: ${known.join('; ')}. Jangan menanyakan ulang.`);
   if (state.memberKnown) lines.push('Nomor ini sudah terdaftar sebagai member: jangan membuat akun lagi; pakai cek_member untuk status dan lanjutkan dari tahap terakhirnya.');
   if (step.question) lines.push(`Pertanyaan berikutnya (SATU pertanyaan saja di pesan ini, kalimat boleh disesuaikan): "${step.question}"`);
@@ -838,7 +862,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

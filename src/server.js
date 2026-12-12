@@ -1554,7 +1554,7 @@ async function buildApp(overrides = {}) {
     const context = { companyId, chatId: message.from, broker: item.brokerKey };
     app.log.info({ ...context, count: (item.urls || []).length }, 'Gambar pindah IB: mulai kirim');
     const { delivered, failed } = await memberGuideImage.deliverImages({
-      urls: item.urls, caption: item.caption, log: app.log, context, filenameBase: `pindah-ib-${item.brokerKey}`, photosEnabled: chromiumPhotosEnabled(),
+      urls: item.urls, caption: item.caption, log: app.log, context, filenameBase: item.filenameBase || `pindah-ib-${item.brokerKey}`, photosEnabled: chromiumPhotosEnabled(),
       send: async ({ caption, attachment, asDocument }) => {
         const sent = await sendOutbound(companyId, message.from, caption, { attachment, asDocument });
         if (database.enabled && database.connected) {
@@ -2877,7 +2877,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         lookup.lookupFound = true;
         lookup.hasAccountNumber = (r.akun_broker || []).some((a) => a.akun);
         if (r.nama_depan) lookup.firstName = r.nama_depan;
-        if (r.tahap) lookup.wp = { stage: r.tahap, ...(r.link_daftar_broker ? { broker_url: r.link_daftar_broker } : {}), ...(r.guideImageUrl ? { guide_image_url: r.guideImageUrl, guide_image_urls: r.guideImageUrls } : {}), ...(r.guideLinkUrl ? { guide_link_url: r.guideLinkUrl } : {}) };
+        if (r.tahap) lookup.wp = { stage: r.tahap, ...(r.link_daftar_broker ? { broker_url: r.link_daftar_broker } : {}), ...(r.guideImageUrl ? { guide_image_url: r.guideImageUrl, guide_image_urls: r.guideImageUrls } : {}), ...(r.guideLinkUrl ? { guide_link_url: r.guideLinkUrl } : {}), ...(r.guideOpenImageUrls ? { guide_open_image_urls: r.guideOpenImageUrls } : {}) };
       }
     }
     const connectSubmitted = chatId && database.pool
@@ -2889,7 +2889,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       let wp = s.answers?.wp || lookup.wp || null;
       // Tahap tersimpan bisa lebih lama dari cek_member: link/gambar panduan diambil dari yang ada.
       if (wp && lookup.wp) {
-        for (const k of ['guide_image_url', 'guide_image_urls', 'guide_link_url']) if (!wp[k] && lookup.wp[k]) wp = { ...wp, [k]: lookup.wp[k] };
+        for (const k of ['guide_image_url', 'guide_image_urls', 'guide_link_url', 'guide_open_image_urls']) if (!wp[k] && lookup.wp[k]) wp = { ...wp, [k]: lookup.wp[k] };
       }
       return {
         ...s, ...lookup, wp, broker: s.broker || wp?.broker || null,
@@ -3005,13 +3005,14 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       guideImage = memberWaFunnel.guideImagePlan(v);
       // Keputusan tercatat supaya "gambar tidak muncul" tidak diam (tes live 11 Des 2026).
       if (guideImage) app.log.info({ companyId, chatId, broker: guideImage.brokerKey, count: guideImage.urls.length }, 'Gambar pindah IB: dijadwalkan setelah balasan');
-      else if (memberWaFunnel.nextStep(v).key === 'broker_move') {
-        app.log.info({ companyId, chatId, alasan: v.answers?.guide_image_sent === v.broker ? 'sudah_dikirim_di_percakapan_ini' : 'tanpa_gambar_untuk_broker_ini' }, 'Gambar pindah IB: dilewati');
+      else if (['broker_move', 'broker_signup'].includes(memberWaFunnel.nextStep(v).key)) {
+        const marker = memberWaFunnel.nextStep(v).key === 'broker_signup' ? 'guide_open_sent' : 'guide_image_sent';
+        app.log.info({ companyId, chatId, langkah: memberWaFunnel.nextStep(v).key, alasan: v.answers?.[marker] === v.broker ? 'sudah_dikirim_di_percakapan_ini' : 'tanpa_gambar_untuk_broker_ini' }, 'Gambar panduan funnel: dilewati');
       }
     }
-    const markGuideImageSent = async (brokerKey) => {
+    const markGuideImageSent = async (brokerKey, marker = 'guide_image_sent') => {
       const cur = await store.get(companyId, chatId).catch(() => null);
-      await store.patch(companyId, chatId, { answers: { ...(cur?.answers || {}), guide_image_sent: brokerKey } });
+      await store.patch(companyId, chatId, { answers: { ...(cur?.answers || {}), [marker]: brokerKey } });
     };
     return { section, tools, guides, brokerSignup, accountPath, guideImage, markGuideImageSent };
   }
@@ -3337,7 +3338,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     if (waFunnel?.guideImage && mediaOutbox && chatId) {
       const plan = waFunnel.guideImage;
       if (!guideOutbox.recentlySent(`${companyId}:${chatId}`, plan.id)) {
-        guideOutbox.add(`${companyId}:${chatId}`, { ...plan, remote: true, onSent: () => waFunnel.markGuideImageSent(plan.brokerKey) });
+        guideOutbox.add(`${companyId}:${chatId}`, { ...plan, remote: true, onSent: () => waFunnel.markGuideImageSent(plan.brokerKey, plan.marker) });
       }
     }
     if (!ops && !ks && dbLive && (mediaOutbox || guidePreview) && canCall('listGuideImages')) {
@@ -6475,7 +6476,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const stage = memberFunnel.stageForEvent(e.type, e.stage) || (step ? memberFunnel.STAGE_BY_STEP[step] : null);
     if (silent && !stage) return null;
     // Tahap WP yang lebih rinci dari tabel member_funnel (broker_signup + broker + broker_url) untuk funnel WA.
-    const wp = memberWaFunnel.ACCOUNT_PATH_STAGES.includes(e.stage) ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url, guide_image_url: e.guide_image_url, guide_image_urls: e.guide_image_urls, guide_link_url: e.guide_link_url }) : null;
+    const wp = memberWaFunnel.ACCOUNT_PATH_STAGES.includes(e.stage) ? memberWaFunnel.wpStageInfo({ stage: e.stage, broker: e.broker, broker_url: e.broker_url, guide_image_url: e.guide_image_url, guide_image_urls: e.guide_image_urls, guide_link_url: e.guide_link_url, guide_open_image_urls: e.guide_open_image_urls }) : null;
     return {
       id: e.id,
       type: e.type,

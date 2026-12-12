@@ -119,7 +119,8 @@ test('guideImagePlan: tidak ada URL / sudah pernah dikirim / bukan langkah pinda
   // Broker tanpa jalur pindah tercatat (Exness): diteruskan ke tim, tanpa gambar.
   assert.equal(f.guideImagePlan({ ...base, broker: 'exness', wp: { ...base.wp, broker: 'exness' } }), null);
   // Pendaftar baru / sudah Connected.
-  assert.equal(f.guideImagePlan({ ...base, wp: { stage: 'broker_signup', broker: 'vantage', guide_image_url: URL_OK }, answers: {} }), null);
+  // (gambar PINDAH IB tidak ikut di broker_signup; gambar buka akun punya rencana sendiri: test/member-open-guide.test.js)
+  assert.notEqual(f.guideImagePlan({ ...base, wp: { stage: 'broker_signup', broker: 'vantage', guide_image_url: URL_OK }, answers: {} })?.kind, 'move');
   assert.equal(f.guideImagePlan({ ...base, memberStage: 'connected' }), null);
 });
 

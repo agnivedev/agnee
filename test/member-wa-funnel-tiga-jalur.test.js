@@ -118,9 +118,10 @@ test('broker_move: tiap broker yang jalurnya tercatat memakai kode IB-nya; kode 
     assert.ok(playbook.includes(code), `${key}: kode ${code} harus ada di playbook`);
   }
   assert.deepEqual(Object.keys(f.MOVE_IB).sort(), Object.keys(expected).sort());
-  // Valetax: Tetapkan Akun, bukan Ganti Mitra (memindahkan SEMUA akun).
-  assert.match(f.nextStep(other({ broker: 'valetax', wp: { stage: 'broker_move' } })).message, /Tetapkan Akun/);
-  assert.doesNotMatch(f.nextStep(other({ broker: 'valetax', wp: { stage: 'broker_move' } })).message, /Ganti Mitra/);
+  // Valetax (12 Des 2026): Ganti Mitra; Tetapkan Akun = akun trading baru di bawah mitra lain, bukan pindah IB.
+  const vx = f.nextStep(other({ broker: 'valetax', wp: { stage: 'broker_move' } })).message;
+  assert.match(vx, /Ganti Mitra/);
+  assert.doesNotMatch(vx, /Tetapkan Akun/);
 });
 
 test('broker_move: jalur belum tercatat (Exness, HFM, KVB, Dupoin, Mahadana) -> jujur, teruskan ke tim, tanpa mengarang dan tanpa link daftar', () => {

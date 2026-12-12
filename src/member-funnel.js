@@ -319,6 +319,8 @@ function shapeResult(body) {
     Object.defineProperty(shaped, 'guideImageUrls', { value: guideImages, enumerable: false });
   }
   if (guideLink) Object.defineProperty(shaped, 'guideLinkUrl', { value: guideLink, enumerable: false });
+  const openImages = stage === 'broker_signup' ? memberGuideImage.imageUrlsFrom({ guide_image_urls: m.guide_open_image_urls }) : [];
+  if (openImages.length) Object.defineProperty(shaped, 'guideOpenImageUrls', { value: openImages, enumerable: false });
   return shaped;
 }
 

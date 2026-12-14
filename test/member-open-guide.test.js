@@ -152,3 +152,30 @@ test('Valetax pindah IB tanpa data WP: link Mitra Saya + valetax.jpg lewat fallb
   // sekali per chat
   assert.equal(f.guideImagePlan({ ...state, answers: { ...state.answers, guide_image_sent: 'valetax' } }), null);
 });
+
+// Retest …2800 14 Des 2026 (setelah #32): broker tersangkut di PU Prime (pesan "belum punya akun PU Prime" lebih dulu), lalu
+// "saya sudah punya akun Valetax, tapi masih di IB lain" dijawab tanpa link/gambar Valetax dan "jelaskan detail" membahas PU Prime.
+test('member menekan tombol broker lain di chat yang sama: broker pindah, jawaban Valetax membawa link + gambar (chat @lid tanpa WP)', () => {
+  const row = { broker: 'puprime', answers: { jalur: 'new', ib_status: 'belum', cek_minta: 'email', sudah_pindah_ib: 'sudah' } };
+  const prefill = f.detectPrefill('saya sudah punya akun Valetax, tapi masih di IB lain');
+  assert.equal(prefill.broker, 'valetax');
+  const pick = f.brokerFromPrefill(row, prefill);
+  assert.deepEqual(pick, { broker: 'valetax', switched: true });
+  // jawaban per-broker lama dibuang, jalur mengikuti teks
+  const answers = { ...row.answers, jalur: prefill.path };
+  for (const k of f.PER_BROKER_ANSWERS) delete answers[k];
+  const state = { lang: 'id', broker: pick.broker, prefill: true, hasPhone: false, memberKnown: false, isFirstMessage: false, answers };
+  const step = f.nextStep(state);
+  assert.equal(step.key, 'broker_move');
+  assert.match(step.message, /Ganti Mitra/);
+  assert.match(step.message, /https:\/\/ma\.valetax-indonesia\.com\/user\/settings\/partner/);
+  assert.deepEqual(f.guideImagePlan(state).urls, [`${ASSET}valetax.jpg`]);
+});
+
+test('brokerFromPrefill: broker dari WP/form tidak pernah ditimpa; broker kosong diisi; sama = tetap', () => {
+  const p = (broker) => ({ broker, path: 'other_ib' });
+  assert.deepEqual(f.brokerFromPrefill({ broker: 'vantage', answers: { wp: { broker: 'vantage', stage: 'broker_move' } } }, p('hfm')), { broker: 'vantage', switched: false });
+  assert.deepEqual(f.brokerFromPrefill({ broker: null, answers: {} }, p('hfm')), { broker: 'hfm', switched: false });
+  assert.deepEqual(f.brokerFromPrefill({ broker: 'hfm', answers: {} }, p('hfm')), { broker: 'hfm', switched: false });
+  assert.deepEqual(f.brokerFromPrefill({ broker: 'hfm', answers: {} }, null), { broker: 'hfm', switched: false });
+});

@@ -50,6 +50,40 @@ function imageUrlsFrom(body = {}) {
   return out;
 }
 
+const BROKER_TOPICS = ['account_number', 'kyc', 'deposit'];
+const APP_TOPICS = ['withdraw', 'broker', 'friends', 'ganti_akun', 'connect'];
+
+function topicImages(list) {
+  return imageUrlsFrom({ guide_image_urls: Array.isArray(list) ? list : [] });
+}
+
+/**
+ * Link dan gambar per topik dari WP (PR situs #140, 14 Des 2026), dirapikan untuk kode (bukan model):
+ * per broker {account_number, kyc, deposit}: guide_<T>_link_url + guide_<T>_image_urls; guide_portal_url;
+ * menu app Bull Babe: guide_app_url + guide_app_<menu>_image_urls. Nilai kosong/tidak lolos aturan dibuang;
+ * hasil null bila semuanya kosong (WP kosong = tidak ada gambar dan tidak ada link, tanpa tebakan).
+ */
+function topicsFrom(body = {}) {
+  if (!body || typeof body !== 'object') return null;
+  const out = {};
+  const portal = safeLinkUrl(body.guide_portal_url);
+  if (portal) out.portal_url = portal;
+  for (const t of BROKER_TOPICS) {
+    const link = safeLinkUrl(body[`guide_${t}_link_url`]);
+    const images = topicImages(body[`guide_${t}_image_urls`]);
+    if (link || images.length) out[t] = { ...(link ? { link } : {}), ...(images.length ? { images } : {}) };
+  }
+  const app = {};
+  const appUrl = safeLinkUrl(body.guide_app_url);
+  if (appUrl) app.url = appUrl;
+  for (const t of APP_TOPICS) {
+    const images = topicImages(body[`guide_app_${t}_image_urls`]);
+    if (images.length) app[t] = images;
+  }
+  if (Object.keys(app).length) out.app = app;
+  return Object.keys(out).length ? out : null;
+}
+
 async function readLimited(res, maxBytes) {
   const declared = Number(res.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw new Error('too_large');
@@ -172,4 +206,22 @@ function captionText({ lang = 'id', broker = '', similar = false, kind = 'move' 
     : `Ini contoh halaman pindah IB di portal ${broker}, Kak, biar lebih kebayang letaknya.`;
 }
 
-module.exports = { SEND_TIMEOUT_MS, deliverImages, ALLOWED_HOST, MAX_BYTES, MAX_IMAGES, TIMEOUT_MS, safeImageUrl, safeLinkUrl, imageUrlsFrom, downloadGuideImage, captionText };
+const TOPIC_LABEL = {
+  account_number: { id: 'tempat melihat nomor akun trading', en: 'where to find your trading account number' },
+  kyc: { id: 'halaman verifikasi identitas (KYC)', en: 'the identity verification (KYC) page' },
+  deposit: { id: 'halaman deposit', en: 'the deposit page' },
+  withdraw: { id: 'menu Withdraw di app', en: 'the Withdraw menu in the app' },
+  broker: { id: 'menu Broker di app', en: 'the Broker menu in the app' },
+  friends: { id: 'menu Friends di app', en: 'the Friends menu in the app' },
+  ganti_akun: { id: 'tombol Ganti akun di app', en: 'the Change account button in the app' },
+  connect: { id: 'halaman Connect account di app', en: 'the Connect account page in the app' },
+};
+
+/** Keterangan gambar topik: jujur bahwa ini contoh tampilan, bukan halaman pribadi member. */
+function topicCaption({ lang = 'id', topic, broker = '' } = {}) {
+  const label = (TOPIC_LABEL[topic] || { id: topic, en: topic })[lang === 'en' ? 'en' : 'id'];
+  const where = BROKER_TOPICS.includes(topic) && broker ? (lang === 'en' ? ` (${broker} portal)` : ` (portal ${broker})`) : '';
+  return lang === 'en' ? `Example of ${label}${where}, so you can see where to look.` : `Contoh ${label}${where}, Kak, biar lebih kebayang letaknya.`;
+}
+
+module.exports = { SEND_TIMEOUT_MS, deliverImages, ALLOWED_HOST, MAX_BYTES, MAX_IMAGES, TIMEOUT_MS, safeImageUrl, safeLinkUrl, topicCaption, TOPIC_LABEL, imageUrlsFrom, topicsFrom, BROKER_TOPICS, APP_TOPICS, downloadGuideImage, captionText };

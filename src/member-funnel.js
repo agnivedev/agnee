@@ -321,6 +321,8 @@ function shapeResult(body) {
   if (guideLink) Object.defineProperty(shaped, 'guideLinkUrl', { value: guideLink, enumerable: false });
   const openImages = stage === 'broker_signup' ? memberGuideImage.imageUrlsFrom({ guide_image_urls: m.guide_open_image_urls }) : [];
   if (openImages.length) Object.defineProperty(shaped, 'guideOpenImageUrls', { value: openImages, enumerable: false });
+  const topics = memberGuideImage.topicsFrom(m);
+  if (topics) Object.defineProperty(shaped, 'guideTopics', { value: topics, enumerable: false });
   return shaped;
 }
 

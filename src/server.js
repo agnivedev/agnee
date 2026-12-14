@@ -6222,14 +6222,25 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     try {
       if (config.demoMode || !database.pool) return { sent: false, reason: 'not_applicable' };
       const st = memberWaFunnelStore.createStore(database.pool);
-      const keyGuess = lead.broker ? memberWaFunnel.brokerKey(lead.broker) : null;
-      const { row } = await st.ensure(companyId, chatId, { broker: keyGuess, lang: lead.language });
-      const plan = memberWaFunnel.welcomeOpenGuidePlan(lead, row?.answers || {});
+      const plan = memberWaFunnel.welcomeOpenGuidePlan(lead, {});
       if (plan.skip) {
         app.log.info({ companyId, chatId, alasan: plan.skip }, 'Foto buka akun sambutan: dilewati');
         return { sent: false, reason: plan.skip };
       }
       const key = plan.key;
+      // Alamat chat yang sama: nomor@c.us dan chat @lid yang dipetakan ke nomor itu (jalur AI memakai @lid).
+      const phone = String(chatId).split('@')[0].replace(/\D/g, '');
+      const lids = phone
+        ? await database.pool.query(
+          "SELECT lid FROM lid_phone_map WHERE company_id = $1 AND regexp_replace(phone, '\\D', '', 'g') = $2", [companyId, phone],
+        ).then((r) => r.rows.map((x) => (String(x.lid).includes('@') ? String(x.lid) : `${x.lid}@lid`))).catch(() => [])
+        : [];
+      const aliasIds = [chatId, ...lids];
+      const claimed = await memberWaFunnel.claimOpenGuide(st, companyId, aliasIds, key, { broker: key, lang: lead.language });
+      if (!claimed) {
+        app.log.info({ companyId, chatId, alasan: 'already_sent' }, 'Foto buka akun sambutan: dilewati');
+        return { sent: false, reason: 'already_sent' };
+      }
       const context = { companyId, chatId, broker: key };
       const { delivered, failed } = await memberGuideImage.deliverImages({
         urls: plan.urls, log: app.log, context, filenameBase: `buka-akun-${key}`, photosEnabled: chromiumPhotosEnabled(),
@@ -6243,12 +6254,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         },
       });
       if (!delivered) {
-        app.log.warn({ ...context, failed }, 'Foto buka akun sambutan: tidak ada yang terkirim; penanda tidak dipasang');
+        await memberWaFunnel.releaseOpenGuide(st, companyId, aliasIds, key);
+        app.log.warn({ ...context, failed }, 'Foto buka akun sambutan: tidak ada yang terkirim; penanda dilepas');
         return { sent: false, reason: 'send_failed' };
       }
-      const cur = await st.get(companyId, chatId);
-      await st.patch(companyId, chatId, { answers: { ...(cur?.answers || {}), guide_open_sent: key } });
-      app.log.info({ ...context, delivered, failed }, 'Foto buka akun sambutan: terkirim, penanda dipasang');
+      app.log.info({ ...context, delivered, failed }, 'Foto buka akun sambutan: terkirim, penanda terpasang di semua alamat chat');
       return { sent: true, delivered };
     } catch (error) {
       app.log.warn({ err: error?.message, companyId, chatId }, 'Foto buka akun sambutan gagal (sambutan teks sudah terkirim)');

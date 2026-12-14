@@ -767,6 +767,37 @@ function welcomeOpenGuidePlan(lead = {}, answers = {}) {
   return { key, urls, caption: memberGuideImage.captionText({ lang, kind: 'welcome_open', broker: BROKERS[key].name, appLink: APP_CONNECT }) };
 }
 
+/**
+ * Penanda bersama gambar buka akun (answers.guide_open_sent) lintas alamat chat yang sama: lead webhook memakai
+ * nomor@c.us, sedangkan AI memakai chat @lid yang sama (UAT T2 14 Des 2026: penanda di baris c.us tak terbaca jalur AI,
+ * foto terkirim dua kali). chatIds = semua alamat chat orang ini (c.us + @lid). Penanda dipasang SEBELUM kirim (klaim)
+ * dan dilepas bila tak ada foto yang terkirim, supaya balasan AI yang menyusul beberapa detik kemudian sudah melihatnya.
+ * Mengembalikan true bila klaim berhasil (belum ada penanda untuk broker ini di alamat mana pun).
+ */
+async function claimOpenGuide(store, companyId, chatIds, key, init = {}) {
+  const ids = [...new Set(chatIds.filter(Boolean))];
+  for (const id of ids) {
+    const row = await store.get(companyId, id);
+    if (row?.answers?.guide_open_sent === key) return false;
+  }
+  for (const id of ids) {
+    await store.ensure(companyId, id, init);
+    const row = await store.get(companyId, id);
+    await store.patch(companyId, id, { answers: { ...(row?.answers || {}), guide_open_sent: key } });
+  }
+  return true;
+}
+
+async function releaseOpenGuide(store, companyId, chatIds, key) {
+  for (const id of [...new Set(chatIds.filter(Boolean))]) {
+    const row = await store.get(companyId, id);
+    if (row?.answers?.guide_open_sent !== key) continue;
+    const answers = { ...row.answers };
+    delete answers.guide_open_sent;
+    await store.patch(companyId, id, { answers });
+  }
+}
+
 /** Langkah jalur sudah-punya-akun (broker_move / broker_check) sesuai jawaban yang sudah tercatat. */
 function existingAccountStep(path, state, { lang, bk, guidance }) {
   const a = state.answers || {};
@@ -1175,7 +1206,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectFreeMove, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, claimOpenGuide, releaseOpenGuide, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   requiredGuideLink, ensureGuideLink, brokerFromChat, brokerFromPrefill, PER_BROKER_ANSWERS, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

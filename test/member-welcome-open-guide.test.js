@@ -49,3 +49,36 @@ test('foto dari WP (guide_open_image_urls di payload lead) menang atas fallback;
   const plan = f.welcomeOpenGuidePlan(lead({ guide_open_image_urls: [wp, 'https://evil.example/a.jpg'] }));
   assert.deepEqual(plan.urls, [wp]);
 });
+
+const memberStore = require('../src/member-wa-funnel-store.js');
+
+test('penanda bersama lintas alamat chat: klaim di c.us terbaca jalur AI di @lid (guideImagePlan) dan sebaliknya', async () => {
+  const st = memberStore.createMemoryStore();
+  const CUS = '6281234@c.us';
+  const LID = '276213792813094@lid';
+  await st.ensure('co', LID, { broker: 'valetax' }); // baris chat @lid yang dipakai AI sudah ada
+  assert.equal(await f.claimOpenGuide(st, 'co', [CUS, LID], 'valetax', { broker: 'valetax' }), true);
+  for (const id of [CUS, LID]) assert.equal((await st.get('co', id)).answers.guide_open_sent, 'valetax', id);
+  // jalur AI: state baris @lid sekarang tidak merencanakan foto buka akun lagi
+  const aiState = { lang: 'id', broker: 'valetax', hasPhone: true, prefill: true, memberKnown: true, firstName: 'Tes', answers: (await st.get('co', LID)).answers, wp: { stage: 'broker_signup', broker: 'valetax' } };
+  assert.equal(f.guideImagePlan(aiState), null);
+  // sebelum klaim, AI memang akan mengirimnya (kontrol)
+  assert.ok(f.guideImagePlan({ ...aiState, answers: {} }));
+  // klaim kedua (welcome ulang) ditolak; broker lain boleh
+  assert.equal(await f.claimOpenGuide(st, 'co', [CUS, LID], 'valetax'), false);
+  assert.equal(await f.claimOpenGuide(st, 'co', [CUS, LID], 'puprime'), true);
+});
+
+test('sebaliknya: AI sudah mengirim (penanda di baris @lid) -> sambutan tidak klaim; gagal kirim = penanda dilepas', async () => {
+  const st = memberStore.createMemoryStore();
+  const CUS = '6281234@c.us';
+  const LID = '276213792813094@lid';
+  await st.ensure('co', LID, {});
+  await st.patch('co', LID, { answers: { guide_open_sent: 'vantage' } });
+  assert.equal(await f.claimOpenGuide(st, 'co', [CUS, LID], 'vantage'), false);
+  assert.equal(await f.claimOpenGuide(st, 'co', [CUS, LID], 'exness'), true);
+  await f.releaseOpenGuide(st, 'co', [CUS, LID], 'exness');
+  assert.equal((await st.get('co', CUS)).answers.guide_open_sent, undefined);
+  assert.equal((await st.get('co', LID)).answers.guide_open_sent, undefined, 'penanda satu nilai (broker terakhir), sama dengan jalur AI');
+  assert.equal(await f.claimOpenGuide(st, 'co', [CUS, LID], 'exness'), true, 'bisa dicoba lagi setelah dilepas');
+});

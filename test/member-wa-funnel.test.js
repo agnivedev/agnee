@@ -254,7 +254,7 @@ test('broker_signup: WP bilang broker_signup -> balasan pertama template T1 (lin
   assert.equal(step.message, [
     'Halo Kak Tes, akun Bull Babe kamu sudah jadi. Tinggal 2 langkah:',
     '1. Daftar akun Valetax lewat link ini (pakai email yang sama): https://bullbabecapital.com/go/valetax/',
-    '2. Buka app dan ikuti wizard Hubungkan broker: app.bullbabecapital.com/#connect',
+    `2. Buka web app dan ikuti wizard Hubungkan broker: ${f.appLink('id')}`,
     '',
     'Kalau bingung, ada videonya: youtu.be/EHt2E3863M4',
     'Langkah lengkapnya juga kami kirim ke email kamu. Masih ada pertanyaan?',
@@ -276,7 +276,7 @@ test('broker_signup EN: padanan Inggris, nama depan tanpa "Kak"', () => {
   assert.equal(step.message, [
     'Hi, your Bull Babe account is ready. Two steps left:',
     '1. Open your PU Prime account with this link (same email): https://bullbabecapital.com/go/pu-prime/',
-    '2. Open the app and follow the Connect broker wizard: app.bullbabecapital.com/#connect',
+    `2. Open the web app and follow the Connect broker wizard: ${f.appLink('en')}`,
     '',
     'Stuck? Watch the video: youtu.be/EHt2E3863M4',
     'We also sent the full steps to your email. Any questions?',
@@ -345,7 +345,7 @@ test('sendEventDetail: tahap dari respons WP dibaca; sendEvent tetap boolean', a
 });
 
 test('GUIDE: urutan sebelum connect berakhir di wizard Hubungkan broker, nomor akun tidak diminta lewat chat', () => {
-  assert.match(f.GUIDE, /wizard Hubungkan broker app\.bullbabecapital\.com\/#connect/);
+  assert.match(f.GUIDE, /wizard Hubungkan broker https:\/\/app\.bullbabecapital\.com\/#connect/);
   assert.match(f.GUIDE, /Nomor akun trading TIDAK diminta lewat chat/);
   assert.doesNotMatch(f.GUIDE, /→ email login broker \+ nomor akun \(ajukan_connect\)/);
 });

@@ -117,16 +117,16 @@ const STEP_TEXT = {
   // Hanya untuk akun yang dibuat dari chat (member-create, password acak). Pendaftar dari form membuat password
   // sendiri sebelum OTP (bullbabe PR #113, 6 Des 2026), jadi sambutan langkah ini untuk mereka = template T1 (welcomeText).
   password: {
-    id: `Langkah berikutnya: buka email dari kami lalu tekan "Atur password", kemudian Login di ${APP}.`,
-    en: `Next step: open our email and tap "Set password", then Login at ${APP}.`,
+    id: `Langkah berikutnya: buka email dari kami lalu tekan "Atur password", kemudian Login di ${memberWaFunnel.appLink('id', memberWaFunnel.APP_LOGIN)}`,
+    en: `Next step: open our email and tap "Set password", then Login at ${memberWaFunnel.appLink('en', memberWaFunnel.APP_LOGIN)}`,
   },
   broker: {
-    id: 'Langkah berikutnya: pilih broker di app. Kalau Kakak sudah punya akun broker, balas chat ini dan aku bantu arahkan; kalau belum punya, aku kirim link daftarnya.',
-    en: 'Next step: pick your broker in the app. If you already have a broker account, reply here and I will guide you; if not, I will send you the sign-up link.',
+    id: `Langkah berikutnya: pilih broker di web app ${memberWaFunnel.appLink('id')} Kalau Kakak sudah punya akun broker, balas chat ini dan aku bantu arahkan; kalau belum punya, aku kirim link daftarnya.`,
+    en: `Next step: pick your broker in the web app ${memberWaFunnel.appLink('en')} If you already have a broker account, reply here and I will guide you; if not, I will send you the sign-up link.`,
   },
   connect: {
-    id: 'Langkah berikutnya: Connect account di app. Isi email login broker dan nomor akun trading Kakak. Password broker tidak perlu dan jangan dikirim ke siapa pun.',
-    en: 'Next step: Connect account in the app. Enter your broker login email and trading account number. We never need your broker password, so never share it.',
+    id: `Langkah berikutnya: Connect account di web app ${memberWaFunnel.appLink('id')} Isi email login broker dan nomor akun trading Kakak. Password broker tidak perlu dan jangan dikirim ke siapa pun.`,
+    en: `Next step: Connect account in the web app ${memberWaFunnel.appLink('en')} Enter your broker login email and trading account number. We never need your broker password, so never share it.`,
   },
   processing: {
     id: 'Akun broker Kakak sudah kami terima dan sedang kami cek. Kami kabari begitu statusnya Connected. Kakak tidak perlu melakukan apa pun dulu.',

@@ -118,6 +118,26 @@ function goLink(key) {
 
 const GO_LINK_RE = /^https:\/\/bullbabecapital\.com\/go\/[a-z0-9-]+\/$/;
 const APP_CONNECT = 'https://app.bullbabecapital.com/#connect';
+/*
+ * Aturan 14 Des 2026 (Hanny): tiap kali Rosa menyebut "app", "Connect account" atau "wizard Hubungkan broker", link
+ * APP_CONNECT WAJIB ada di pesan yang sama, dengan penjelasan singkat bahwa itu WEB app yang dibuka di browser
+ * (bukan aplikasi yang diunduh). Tes 14 Des: balasan "buka app lalu Connect account" tanpa link membuat orang mengira
+ * itu aplikasi mobile.
+ */
+const APP_NOTE = {
+  id: '(web app yang dibuka di browser seperti Chrome/Safari, login pakai email Bull Babe; bukan aplikasi yang diunduh dari App Store/Play Store)',
+  en: '(a web app you open in your browser, like Chrome or Safari, and log in with your Bull Babe email; not an app to download from the App Store or Play Store)',
+};
+const APP_LOGIN = 'https://app.bullbabecapital.com';
+const appLink = (lang = 'id', url = APP_CONNECT) => `${url} ${APP_NOTE[lang === 'en' ? 'en' : 'id']}`;
+const APP_MENTION_RE = /\bapp\b|wizard Hubungkan broker|Connect (?:account|broker)/i;
+/** Teks (pesan atau arahan) yang menyebut app/Connect/wizard tapi tanpa link + "browser": tambahkan link dan penjelasan. */
+function withAppLink(text, lang = 'id') {
+  const t = String(text ?? '');
+  if (!t || !APP_MENTION_RE.test(t)) return t;
+  if (t.includes(APP_CONNECT) && /browser/i.test(t)) return t;
+  return `${t}${t.includes(APP_CONNECT) ? '' : ` Link: ${APP_CONNECT}`} ${APP_NOTE[lang === 'en' ? 'en' : 'id']}`.replace(/\s+$/, '');
+}
 const CONNECT_VIDEO = 'https://youtu.be/EHt2E3863M4'; // video cara hubungkan akun (YouTube Bull Babe, 4 langkah)
 
 /* ── Tahap dari WordPress (kontrak 4 Des 2026) ───────────────────────── */
@@ -313,13 +333,13 @@ function brokerSignupUrl(state = {}) {
  */
 function brokerSignupText({ lang = 'id', name = '', broker = '', url = '' } = {}) {
   const first = String(name || '').trim().split(/\s+/)[0].slice(0, 40);
-  const app = APP_CONNECT.replace(/^https:\/\//, '');
+  const app = appLink(lang);
   const video = CONNECT_VIDEO.replace(/^https:\/\//, '');
   if (lang === 'en') {
     return [
       `Hi${first ? ` ${first}` : ''}, your Bull Babe account is ready. Two steps left:`,
       `1. Open your ${broker} account with this link (same email): ${url}`,
-      `2. Open the app and follow the Connect broker wizard: ${app}`,
+      `2. Open the web app and follow the Connect broker wizard: ${app}`,
       '',
       `Stuck? Watch the video: ${video}`,
       'We also sent the full steps to your email. Any questions?',
@@ -328,7 +348,7 @@ function brokerSignupText({ lang = 'id', name = '', broker = '', url = '' } = {}
   return [
     `Halo Kak${first ? ` ${first}` : ''}, akun Bull Babe kamu sudah jadi. Tinggal 2 langkah:`,
     `1. Daftar akun ${broker} lewat link ini (pakai email yang sama): ${url}`,
-    `2. Buka app dan ikuti wizard Hubungkan broker: ${app}`,
+    `2. Buka web app dan ikuti wizard Hubungkan broker: ${app}`,
     '',
     `Kalau bingung, ada videonya: ${video}`,
     'Langkah lengkapnya juga kami kirim ke email kamu. Masih ada pertanyaan?',
@@ -481,7 +501,7 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
         ? `Thanks. I cannot see which IB that ${broker} account is under from here, so to be sure the step is to move it to Bull Babe (if it is already under Bull Babe, you can skip this).`
         : `Hi${first ? ` ${first}` : ''}, got it. Your existing ${broker} account just needs to be moved to the Bull Babe IB.`;
     const help = link ? `Open the Transfer IB page here: ${link}` : `If you get stuck on a step, reply here or ask ${broker} support.`;
-    return `${lead} ${samePhrase('en')}To do it, ${route}.\n\n${help}\n\nOnce it is done, open the app and follow the Connect broker wizard: ${APP_CONNECT.replace(/^https:\/\//, '')}, then let me know.`;
+    return `${lead} ${samePhrase('en')}To do it, ${route}.\n\n${help}\n\nOnce it is done, open the web app and follow the Connect broker wizard: ${appLink('en')} Then let me know.`;
   }
   const lead = variant === 'belum'
     ? `Makasih Kak. Dari yang bisa kucek, akun ${broker} itu belum tercatat di bawah IB Bull Babe, jadi perlu dipindah dulu.`
@@ -489,17 +509,17 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
       ? `Makasih Kak. Aku belum bisa lihat akun ${broker} itu ada di bawah IB mana dari sini, jadi biar pasti langkahnya pindahin IB ke Bull Babe (kalau ternyata udah di Bull Babe, langkah ini boleh dilewati).`
       : `Siap Kak${first ? ` ${first}` : ''}, akun ${broker} yang udah kamu punya tinggal dipindah ke IB Bull Babe.`;
   const help = link ? `Buka halaman Transfer IB di sini: ${link}` : `Kalau bingung di salah satu langkah, balas aku di sini atau tanya support ${broker} ya.`;
-  return `${lead} ${samePhrase('id')}Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT.replace(/^https:\/\//, '')}, lalu kabari aku ya.`;
+  return `${lead} ${samePhrase('id')}Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, buka web app dan ikuti wizard Hubungkan broker di ${appLink('id')} Lalu kabari aku ya.`;
 }
 
 /** Pesan sesudah IB dipindah (atau sudah terbaca di bawah Bull Babe): arahkan ke wizard Hubungkan broker. */
 function moveDoneText({ lang = 'id', broker = '', already = false } = {}) {
-  const app = APP_CONNECT.replace(/^https:\/\//, '');
+  const app = appLink(lang);
   const video = CONNECT_VIDEO.replace(/^https:\/\//, '');
   if (lang === 'en') {
-    return `${already ? `Good news, that ${broker} account already shows under the Bull Babe IB.` : 'Great!'} One step left: open the app and follow the Connect broker wizard: ${app}. Have the email you log in to ${broker} with and your trading account number ready (never your password). Stuck? Watch the video: ${video}`;
+    return `${already ? `Good news, that ${broker} account already shows under the Bull Babe IB.` : 'Great!'} One step left: open the web app and follow the Connect broker wizard: ${app} Have the email you log in to ${broker} with and your trading account number ready (never your password). Stuck? Watch the video: ${video}`;
   }
-  return `${already ? `Kabar baik Kak, akun ${broker} itu sudah terbaca di bawah IB Bull Babe.` : 'Mantap Kak!'} Tinggal 1 langkah: buka app dan ikuti wizard Hubungkan broker di ${app}. Siapin email login ${broker} dan nomor akun tradingnya ya (jangan password). Kalau bingung, ada videonya: ${video}`;
+  return `${already ? `Kabar baik Kak, akun ${broker} itu sudah terbaca di bawah IB Bull Babe.` : 'Mantap Kak!'} Tinggal 1 langkah: buka web app dan ikuti wizard Hubungkan broker di ${app} Siapin email login ${broker} dan nomor akun tradingnya ya (jangan password). Kalau bingung, ada videonya: ${video}`;
 }
 
 /**
@@ -585,6 +605,13 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
  */
 function nextStep(state = {}) {
   const lang = state.lang === 'en' ? 'en' : 'id';
+  const step = nextStepRaw(state);
+  if (step.message) step.message = withAppLink(step.message, lang);
+  if (Array.isArray(step.guidance)) step.guidance = step.guidance.map((g) => withAppLink(g, lang));
+  return step;
+}
+function nextStepRaw(state = {}) {
+  const lang = state.lang === 'en' ? 'en' : 'id';
   const a = state.answers || {};
   const bk = state.broker ? BROKERS[state.broker] : null;
   const vars = { broker: bk?.name || (lang === 'en' ? 'the broker' : 'broker itu') };
@@ -653,7 +680,7 @@ function nextStep(state = {}) {
   if (a.punya_akun === 'belum') {
     return {
       key: 'daftar_broker',
-      guidance: [...guidance, `Pesan ini berisi SATU link saja: ${goLink(state.broker) || '(broker ini belum punya link, teruskan ke tim)'}, dengan satu kalimat "daftar pakai email yang sama dengan akun Bull Babe", lalu satu aksi: "kalau sudah jadi, kabari aku ya, nanti aku tunjukkan cara hubungkannya di app". Jangan meminta nomor akun trading dikirim ke chat. Jangan menempelkan langkah panjang atau link lain; langkah rinci dari playbook hanya bila member bertanya. Bila member bilang sudah selesai daftar, catat punya_akun=sudah.`],
+      guidance: [...guidance, `Pesan ini berisi SATU link saja: ${goLink(state.broker) || '(broker ini belum punya link, teruskan ke tim)'}, dengan satu kalimat "daftar pakai email yang sama dengan akun Bull Babe", lalu satu aksi: "kalau sudah jadi, kabari aku ya, nanti aku tunjukkan cara hubungkannya". Jangan meminta nomor akun trading dikirim ke chat. Jangan menempelkan langkah panjang atau link lain; langkah rinci dari playbook hanya bila member bertanya. Bila member bilang sudah selesai daftar, catat punya_akun=sudah.`],
     };
   }
   return {
@@ -730,6 +757,7 @@ function contextSection(state = {}) {
   lines.push(step.key === 'broker_signup'
     ? '- Pesan template pendaftar baru di atas adalah pengecualian aturan satu link per pesan. Pesan lain tetap SATU langkah per pesan: satu link ATAU satu pertanyaan.'
     : '- SATU langkah per pesan: satu link ATAU satu pertanyaan, paling banyak dua pilihan. Jangan mengirim beberapa link atau daftar opsi sekaligus. Tiap pesan berakhir dengan satu aksi jelas untuk member.');
+  lines.push(`- ATURAN LINK APP: setiap kali kamu menyebut "app", "Connect account" atau "wizard Hubungkan broker", WAJIB sertakan link ${APP_CONNECT} di pesan yang sama dan jelaskan singkat bahwa itu web app yang dibuka di browser (Chrome/Safari, login pakai email Bull Babe), bukan aplikasi yang diunduh. Jangan bilang "buka app" tanpa link dan jangan menyebut "download" atau "install".`);
   lines.push('- Semua dijawab AI 24 jam; jangan menulis pesan "di luar jam kerja". Tanpa sinyal, entry, saran lot/modal, janji profit, kata "gagal"/"ditolak", dan jangan pernah minta password/OTP broker.');
   return lines.join('\n');
 }
@@ -862,18 +890,19 @@ function preConnectComplete(state) {
 const GUIDE = [
   '## FUNNEL PENDAFTARAN LEWAT CHAT (alat catat_funnel)',
   '- Ikuti "Pertanyaan berikutnya" di catatan funnel: satu pertanyaan per pesan, casual. Jawaban member dicatat dengan catat_funnel, lalu ikuti arahan yang kembali.',
-  '- Urutan sebelum connect: paham rebate? → biasa trading di broker apa? → sudah punya akun broker pilihan? → seberapa sering trading? → email untuk akun Bull Babe (daftar_member) → link daftar atau panduan pindah IB → hubungkan akun di wizard Hubungkan broker app.bullbabecapital.com/#connect (video youtu.be/EHt2E3863M4).',
+  `- ATURAN LINK APP: setiap kali menyebut "app", "Connect account" atau "wizard Hubungkan broker", sertakan ${APP_CONNECT} di pesan yang sama dan jelaskan singkat bahwa itu web app yang dibuka di browser (Chrome/Safari, login pakai email Bull Babe), bukan aplikasi yang diunduh dari App Store/Play Store. Jangan bilang "buka app" tanpa link; jangan sebut "download" atau "install".`,
+  `- Urutan sebelum connect: paham rebate? → biasa trading di broker apa? → sudah punya akun broker pilihan? → seberapa sering trading? → email untuk akun Bull Babe (daftar_member) → link daftar atau panduan pindah IB → hubungkan akun di wizard Hubungkan broker ${APP_CONNECT} (video youtu.be/EHt2E3863M4).`,
   '- Nomor akun trading TIDAK diminta lewat chat (kecuali broker terpandu tim yang arahannya menyebut lain). ajukan_connect hanya cadangan bila member sendiri minta dibantu lewat chat atau wizard tidak bisa dipakai.',
   '- Sesudah Connected: sudah deposit? → sudah buka posisi pertama? Deposit dilaporkan member sendiri: catat sudah_deposit=sudah bila member bilang sudah deposit (termasuk balasan "SUDAH DEPOSIT").',
   '- Jangan menanyakan ulang yang sudah tercatat. Kalau member menjawab beberapa sekaligus, catat semuanya dan lompat ke pertanyaan yang belum.',
   '- Tiga jalur akun broker dari tombol situs: belum punya akun (broker_signup, template 2 langkah), sudah punya tapi masih di IB lain (broker_move: langkah pindah IB broker itu, lalu wizard Hubungkan broker), sudah punya tapi tidak tahu IB-nya (broker_check: minta email login broker dan nomor akun, cek lewat cek_member, lalu wizard Hubungkan bila sudah di bawah Bull Babe atau langkah pindah IB bila belum / tidak bisa dicek). Dua jalur terakhir tidak pernah memakai link daftar baru. Jangan pernah minta password atau OTP broker.',
   '- Pengecualian: pendaftar baru yang akun Bull Babe-nya sudah jadi lewat situs (langkah broker signup di catatan funnel) TIDAK melewati tanya-jawab. Balasan pertama langsung template 2 langkah (link daftar broker, wizard Hubungkan broker, video); pertanyaan dijawab sesudahnya.',
-].join('\n');
+].map((g) => withAppLink(g, 'id')).join('\n');
 
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

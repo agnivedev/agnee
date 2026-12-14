@@ -106,7 +106,7 @@ test('sambutan password: pendaftar form dapat template T1 (link /go/ + wizard), 
   const form = mf.welcomeText({ step: 'password', name: 'Budi Santoso', broker: 'Valetax', url: 'https://bullbabecapital.com/go/valetax/' });
   assert.match(form, /^Halo Kak Budi, akun Bull Babe kamu sudah jadi\. Tinggal 2 langkah:/);
   assert.match(form, /1\. Daftar akun Valetax lewat link ini \(pakai email yang sama\): https:\/\/bullbabecapital\.com\/go\/valetax\//);
-  assert.match(form, /2\. Buka app dan ikuti wizard Hubungkan broker: app\.bullbabecapital\.com\/#connect/);
+  assert.match(form, /2\. Buka web app dan ikuti wizard Hubungkan broker: https:\/\/app\.bullbabecapital\.com\/#connect \(web app yang dibuka di browser/);
   assert.match(form, /youtu\.be\/EHt2E3863M4/);
   assert.doesNotMatch(form, /Atur password|gagal|ditolak/i);
   // Broker tak dikenal / tanpa link: tetap 2 langkah, link ke daftar broker di situs.
@@ -114,7 +114,7 @@ test('sambutan password: pendaftar form dapat template T1 (link /go/ + wizard), 
   assert.match(noLink, /Daftar akun broker pilihan kamu lewat link ini \(pakai email yang sama\): https:\/\/bullbabecapital\.com\/#broker/);
   const en = mf.welcomeText({ step: 'password', name: 'Budi', language: 'en', broker: 'Exness', url: 'https://bullbabecapital.com/go/exness/' });
   assert.match(en, /^Hi Budi, your Bull Babe account is ready\. Two steps left:/);
-  assert.match(en, /Connect broker wizard: app\.bullbabecapital\.com\/#connect/);
+  assert.match(en, /Connect broker wizard: https:\/\/app\.bullbabecapital\.com\/#connect \(a web app you open in your browser/);
   // Akun dari chat (member-create, password acak): tetap Atur password.
   const chat = mf.welcomeText({ step: 'password', name: 'Budi Santoso', chatCreated: true });
   assert.match(chat, /^Halo Kak Budi, aku Rosa dari Bull Babe Capital\./);
@@ -297,7 +297,7 @@ test('event step password: akun dari chat (member-create) tetap Atur password; a
   assert.equal((await legacy(form.server, stepBody('password'))).json().sent, true);
   const [fromForm] = await form.sentTo(CHAT);
   assert.match(fromForm.body, /Daftar akun Exness lewat link ini \(pakai email yang sama\): https:\/\/bullbabecapital\.com\/go\/exness\//);
-  assert.match(fromForm.body, /wizard Hubungkan broker: app\.bullbabecapital\.com\/#connect/);
+  assert.match(fromForm.body, /wizard Hubungkan broker: https:\/\/app\.bullbabecapital\.com\/#connect/);
   assert.doesNotMatch(fromForm.body, /Atur password/);
 });
 

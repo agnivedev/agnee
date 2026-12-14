@@ -557,6 +557,37 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
   return `${lead} ${samePhrase('id')}Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, buka web app dan ikuti wizard Hubungkan broker di ${appLink('id')} Lalu kabari aku ya.`;
 }
 
+const MOVE_TALK = /\b(?:pindah\w*|dipindah\w*|transfer\s+ib|move\s*ib|ganti\s+mitra|mitra\s+saya|change\s+partner|my\s+partner|support|moved?)\b/i;
+
+/**
+ * Link panduan pindah IB yang HARUS ikut balasan giliran ini: langkah sekarang = instruksi pindah IB dan ada link
+ * (WP atau fallback statis). Model kadang menulis ulang pesan tanpa link (balasan VT Markets, retest …2800 14 Des 2026).
+ * Hasil { link, line } atau null.
+ */
+function requiredGuideLink(state = {}) {
+  const key = state.broker;
+  if (!key || !BROKERS[key]) return null;
+  const lang = state.lang === 'en' ? 'en' : 'id';
+  if (!ACCOUNT_PATH_STAGES.includes(accountPath(state)) || nextStep(state).key !== 'broker_move') return null;
+  const link = memberGuideImage.safeLinkUrl(guideAssets(state).link);
+  if (!link) return null;
+  const label = MOVE_IB[key]?.linkLabel?.[lang] || (lang === 'en' ? 'Transfer IB page' : 'halaman Transfer IB');
+  return { link, line: lang === 'en' ? `Open the ${label} here: ${link}` : `Buka ${label} di sini: ${link}` };
+}
+
+/**
+ * Pagar: balasan yang menjelaskan langkah pindah IB tetapi tanpa link panduan diberi satu baris link. Tidak menambah bila
+ * link sudah ada di balasan, sudah pernah dikirim di percakapan ini, atau balasan bukan soal pindah IB.
+ */
+function ensureGuideLink({ text, required, history = [] } = {}) {
+  const out = String(text || '');
+  if (!required?.link || !out.trim()) return { text: out, added: false };
+  if (out.includes(required.link)) return { text: out, added: false };
+  if ((history || []).some((h) => h?.role === 'assistant' && String(h?.content ?? '').includes(required.link))) return { text: out, added: false };
+  if (!MOVE_TALK.test(out)) return { text: out, added: false };
+  return { text: `${out.trimEnd()}\n\n${required.line}`, added: true };
+}
+
 /** Pesan sesudah IB dipindah (atau sudah terbaca di bawah Bull Babe): arahkan ke wizard Hubungkan broker. */
 function moveDoneText({ lang = 'id', broker = '', already = false } = {}) {
   const app = appLink(lang);
@@ -1068,5 +1099,5 @@ module.exports = {
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
   WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
-  brokerFromChat, brokerFromPrefill, PER_BROKER_ANSWERS, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
+  requiredGuideLink, ensureGuideLink, brokerFromChat, brokerFromPrefill, PER_BROKER_ANSWERS, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

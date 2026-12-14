@@ -3036,7 +3036,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       } else answers[marker] = brokerKey;
       await store.patch(companyId, chatId, { answers });
     };
-    return { section, tools, guides, brokerSignup, accountPath, guideImage, topicPlans, markGuideImageSent };
+    return { section, tools, guides, brokerSignup, accountPath, guideImage, topicPlans, markGuideImageSent, requiredLink: memberWaFunnel.requiredGuideLink(view(state)) };
   }
 
   /**
@@ -3588,6 +3588,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       strictPrices,
       priceSourcePrompt,
       departmentAsked,
+      requiredGuideLink: waFunnel?.requiredLink || null,
       departmentNames: guardDepartmentNames,
       // Pertanyaan departemen yang masih terbuka untuk chat ini: "saya teruskan ke tim" bukan janji kosong.
       openDepartmentQuestion: guardDepartmentNames.length && chatId ? await hasOpenDepartmentQuestion(companyId, chatId) : false,
@@ -4278,6 +4279,15 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const out = customerReplyFinal.finalizeReply({ text: leak.text, history, departmentNames, openQuestion: open, customerText });
     if (out.dropped.length) {
       app.log.warn({ companyId, chatId, dropped: out.dropped.map((d) => d.code) }, 'Kalimat dibuang dari balasan sebelum dikirim');
+    }
+    // Link panduan pindah IB harus ikut bila balasan menjelaskan langkahnya (model kadang menulis ulang tanpa link).
+    if (out.text && ctx?.requiredGuideLink) {
+      const linked = memberWaFunnel.ensureGuideLink({ text: out.text, required: ctx.requiredGuideLink, history });
+      if (linked.added) {
+        app.log.warn({ companyId, chatId }, 'Link panduan pindah IB ditambahkan ke balasan (model menulis ulang tanpa link)');
+        out.text = linked.text;
+        out.dropped.push({ code: 'guide_link_added', sentence: '' });
+      }
     }
     return { text: out.text, dropped: [...leak.dropped, ...out.dropped] };
   }

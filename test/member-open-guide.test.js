@@ -179,3 +179,24 @@ test('brokerFromPrefill: broker dari WP/form tidak pernah ditimpa; broker kosong
   assert.deepEqual(f.brokerFromPrefill({ broker: 'hfm', answers: {} }, p('hfm')), { broker: 'hfm', switched: false });
   assert.deepEqual(f.brokerFromPrefill({ broker: 'hfm', answers: {} }, null), { broker: 'hfm', switched: false });
 });
+
+// Balasan VT Markets (retest …2800): model menulis ulang langkah pindah IB tanpa link, padahal link tersedia.
+test('ensureGuideLink: balasan pindah IB tanpa link diberi satu baris link; selain itu tak disentuh', () => {
+  const state = { lang: 'id', broker: 'vtmarkets', prefill: true, hasPhone: false, memberKnown: false, isFirstMessage: false, answers: { jalur: 'other_ib' } };
+  const required = f.requiredGuideLink(state);
+  assert.equal(required.link, 'https://myaccount.idvtmarkets.com/profile/transfer-ib-affiliate');
+  assert.match(required.line, /^Buka halaman Transfer IB di sini: https:/);
+  const model = 'Siap kak, kalau akun VT Markets-nya sudah ada dan masih di IB lain, tinggal pindahkan lewat *Profile > Transfer IB/CPA* lalu isi kode IB *34904799*.';
+  const fixed = f.ensureGuideLink({ text: model, required });
+  assert.equal(fixed.added, true);
+  assert.ok(fixed.text.startsWith(model) && fixed.text.endsWith(required.link));
+  // sudah ada link / sudah pernah dikirim / bukan soal pindah IB
+  assert.equal(f.ensureGuideLink({ text: `${model} ${required.link}`, required }).added, false);
+  assert.equal(f.ensureGuideLink({ text: model, required, history: [{ role: 'assistant', content: `Buka: ${required.link}` }] }).added, false);
+  assert.equal(f.ensureGuideLink({ text: 'Rebate dibayar tiap Jumat ya kak.', required }).added, false);
+  assert.equal(f.ensureGuideLink({ text: model, required: null }).added, false);
+  // Valetax memakai label Mitra Saya; langkah bukan pindah IB = tanpa link wajib
+  assert.match(f.requiredGuideLink({ ...state, broker: 'valetax' }).line, /halaman Mitra Saya \(Ganti Mitra\)/);
+  assert.equal(f.requiredGuideLink({ ...state, answers: { jalur: 'new' } }), null);
+  assert.equal(f.requiredGuideLink({ ...state, broker: 'mahadana' }), null);
+});

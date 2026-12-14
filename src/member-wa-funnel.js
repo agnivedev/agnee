@@ -130,6 +130,8 @@ const APP_NOTE = {
 };
 const APP_LOGIN = 'https://app.bullbabecapital.com';
 const appLink = (lang = 'id', url = APP_CONNECT) => `${url} ${APP_NOTE[lang === 'en' ? 'en' : 'id']}`;
+// Aturan umum (14 Des 2026, Hanny): instruksi Rosa selalu disertai link dan/atau gambar bila ada; tanpa itu jujur + tim.
+const LINK_RULE_ID = 'ATURAN LINK DAN GAMBAR: (a) setiap langkah yang menyuruh member ke suatu halaman (dashboard Bull Babe, portal broker, daftar, Transfer IB, deposit, KYC, cari nomor akun) memuat URL langsung ke halaman itu bila URL-nya ada; jangan hanya menyebut nama halaman atau menu. (b) Bila ada gambar panduan untuk langkah itu, sebut satu kalimat singkat bahwa contoh gambarnya menyusul (bukan "di bawah"). (c) Bila tidak ada link atau gambar untuk langkah itu, katakan apa adanya dan tawarkan "Aku teruskan ke tim ya"; jangan mengarang URL. (d) Hanya pakai link yang tertulis di catatan funnel, playbook, atau kiriman sistem (link /go/, Transfer IB, link #connect, video); jangan menebak URL portal broker.';
 const APP_MENTION_RE = /\bapp\b|wizard Hubungkan broker|Connect (?:account|broker)/i;
 /** Teks (pesan atau arahan) yang menyebut app/Connect/wizard tapi tanpa link + "browser": tambahkan link dan penjelasan. */
 function withAppLink(text, lang = 'id') {
@@ -747,7 +749,7 @@ function contextSection(state = {}) {
   if (step.message && ACCOUNT_PATH_MESSAGE_KEYS.includes(step.key)) {
     lines.push(`${state.isFirstMessage ? `Ini pesan pertama dari ${step.key === 'broker_signup' ? 'pendaftar baru' : 'pendaftar yang sudah punya akun broker'}. Kirim` : 'Bila pesan ini belum terkirim di chat ini, kirim'} pesan ini apa adanya (link dan baris persis, tanpa tambahan pertanyaan): "${step.message}"`);
   } else if (state.isFirstMessage && state.prefill) lines.push('Ini pesan pertama: sapa satu kalimat ("Halo Kak, Rosa dari Bull Babe 🐂"), sebut dia mau daftar akun broker itu, lalu ajukan pertanyaan berikutnya. Jangan langsung mengirim link.');
-  { const gp = guideImagePlan(state); if (gp) lines.push(`- Contoh halaman ${gp.kind === 'open' ? 'buka akun baru' : 'pindah IB'} dikirim otomatis sebagai gambar terpisah sesudah pesan ini (keterangan ada di gambar pertama). Jangan menyebut atau menjanjikan gambar itu dan jangan memanggil kirim_gambar untuk jalur ini.`); }
+  { const gp = guideImagePlan(state); if (gp) lines.push(`- Contoh halaman ${gp.kind === 'open' ? 'buka akun baru' : 'pindah IB'} dikirim otomatis sebagai gambar terpisah sesudah pesan ini (keterangan ada di gambar pertama). Sebut satu kalimat singkat bahwa contoh gambarnya menyusul (jangan "di bawah"), dan jangan memanggil kirim_gambar untuk jalur ini.`); }
   if (known.length) lines.push(`Jawaban yang sudah tercatat: ${known.join('; ')}. Jangan menanyakan ulang.`);
   if (state.memberKnown) lines.push('Nomor ini sudah terdaftar sebagai member: jangan membuat akun lagi; pakai cek_member untuk status dan lanjutkan dari tahap terakhirnya.');
   if (step.question) lines.push(`Pertanyaan berikutnya (SATU pertanyaan saja di pesan ini, kalimat boleh disesuaikan): "${step.question}"`);
@@ -758,6 +760,7 @@ function contextSection(state = {}) {
     ? '- Pesan template pendaftar baru di atas adalah pengecualian aturan satu link per pesan. Pesan lain tetap SATU langkah per pesan: satu link ATAU satu pertanyaan.'
     : '- SATU langkah per pesan: satu link ATAU satu pertanyaan, paling banyak dua pilihan. Jangan mengirim beberapa link atau daftar opsi sekaligus. Tiap pesan berakhir dengan satu aksi jelas untuk member.');
   lines.push(`- ATURAN LINK APP: setiap kali kamu menyebut "app", "Connect account" atau "wizard Hubungkan broker", WAJIB sertakan link ${APP_CONNECT} di pesan yang sama dan jelaskan singkat bahwa itu web app yang dibuka di browser (Chrome/Safari, login pakai email Bull Babe), bukan aplikasi yang diunduh. Jangan bilang "buka app" tanpa link dan jangan menyebut "download" atau "install".`);
+  lines.push(`- ${LINK_RULE_ID}`);
   lines.push('- Semua dijawab AI 24 jam; jangan menulis pesan "di luar jam kerja". Tanpa sinyal, entry, saran lot/modal, janji profit, kata "gagal"/"ditolak", dan jangan pernah minta password/OTP broker.');
   return lines.join('\n');
 }
@@ -891,6 +894,7 @@ const GUIDE = [
   '## FUNNEL PENDAFTARAN LEWAT CHAT (alat catat_funnel)',
   '- Ikuti "Pertanyaan berikutnya" di catatan funnel: satu pertanyaan per pesan, casual. Jawaban member dicatat dengan catat_funnel, lalu ikuti arahan yang kembali.',
   `- ATURAN LINK APP: setiap kali menyebut "app", "Connect account" atau "wizard Hubungkan broker", sertakan ${APP_CONNECT} di pesan yang sama dan jelaskan singkat bahwa itu web app yang dibuka di browser (Chrome/Safari, login pakai email Bull Babe), bukan aplikasi yang diunduh dari App Store/Play Store. Jangan bilang "buka app" tanpa link; jangan sebut "download" atau "install".`,
+  `- ${LINK_RULE_ID}`,
   `- Urutan sebelum connect: paham rebate? → biasa trading di broker apa? → sudah punya akun broker pilihan? → seberapa sering trading? → email untuk akun Bull Babe (daftar_member) → link daftar atau panduan pindah IB → hubungkan akun di wizard Hubungkan broker ${APP_CONNECT} (video youtu.be/EHt2E3863M4).`,
   '- Nomor akun trading TIDAK diminta lewat chat (kecuali broker terpandu tim yang arahannya menyebut lain). ajukan_connect hanya cadangan bila member sendiri minta dibantu lewat chat atau wizard tidak bisa dipakai.',
   '- Sesudah Connected: sudah deposit? → sudah buka posisi pertama? Deposit dilaporkan member sendiri: catat sudah_deposit=sudah bila member bilang sudah deposit (termasuk balasan "SUDAH DEPOSIT").',
@@ -902,7 +906,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

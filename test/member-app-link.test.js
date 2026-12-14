@@ -113,3 +113,17 @@ test('playbook Bull Babe: aturan link app ada, dan contoh kalimat "buka app"/Con
     }
   }
 });
+
+test('aturan umum link dan gambar (14 Des): ada di konteks, GUIDE, dan playbook; gambar disebut "menyusul", tanpa tebak URL', () => {
+  assert.match(f.LINK_RULE_ID, /URL langsung ke halaman itu/);
+  assert.match(f.LINK_RULE_ID, /Aku teruskan ke tim ya/);
+  assert.match(f.LINK_RULE_ID, /jangan menebak URL portal broker/);
+  const sec = f.contextSection({ lang: 'id', broker: 'vantage', prefill: true, hasPhone: true, memberKnown: true, answers: { jalur: 'other_ib' } });
+  assert.ok(sec.includes('ATURAN LINK DAN GAMBAR'));
+  assert.match(sec, /contoh gambarnya menyusul \(jangan "di bawah"\)/);
+  assert.ok(f.GUIDE.includes('ATURAN LINK DAN GAMBAR'));
+  const md = fs.readFileSync(path.join(__dirname, '../playbooks/bull-babe-capital/umum.md'), 'utf8');
+  assert.match(md, /ATURAN LINK DAN GAMBAR \(14 Des 2026\)/);
+  assert.match(md, /jangan mengarang URL/);
+  assert.match(md, /English: same rules/);
+});

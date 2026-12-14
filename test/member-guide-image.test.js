@@ -99,7 +99,7 @@ test('guideImagePlan: langkah pindah IB + URL dari WP + belum pernah dikirim', (
   assert.deepEqual(plan.urls, [URL_OK]);
   assert.equal(plan.id, 'ib-move:vantage');
   assert.match(plan.caption, /portal Vantage/);
-  assert.match(f.contextSection(base), /gambar terpisah.*Jangan menyebut/);
+  assert.match(f.contextSection(base), /gambar terpisah.*contoh gambarnya menyusul/);
   const en = f.guideImagePlan({ ...base, lang: 'en' });
   assert.match(en.caption, /IB transfer page/);
 });

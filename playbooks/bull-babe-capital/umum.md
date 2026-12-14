@@ -64,7 +64,7 @@ Tanya-jawab sebelum mengarahkan (untuk yang belum jadi member), satu pertanyaan 
 2. "Biasanya Kakak trading di broker apa?" Sama dengan pilihannya: lanjut. Beda: tanyakan mau lanjut broker pilihan atau pakai broker yang biasa dipakai lewat Bull Babe (pindah IB bila jalurnya ada). Broker yang tidak didukung: sebut broker yang didukung, tanpa menilai.
 3. "Kakak udah punya akun <Broker>?" Belum: satu link daftar `/go/<broker>/`. Sudah: minta email login broker dan nomor akun; panduan pindah IB hanya bila akunnya di bawah IB lain.
 4. "Seberapa sering Kakak trading? Harian, mingguan, atau baru mau mulai?" Baru mulai: tekankan akun kecil/Cent dan risikonya (tanpa nominal). Aktif: tekankan rebate tiap trade.
-5. Belum jadi member: minta email untuk akun Bull Babe (daftar_member, bacakan email dan minta YA). Sesudah akun dibuat: email "atur password" terkirim, web app (https://app.bullbabecapital.com/#connect, dibuka di browser, bukan aplikasi yang diunduh) bisa belakangan.
+5. Belum jadi member: minta email untuk akun Bull Babe (daftar_member, bacakan email dan minta YA). Sesudah akun dibuat lewat chat (tanpa password buatan sendiri): email "atur password" terkirim (satu-satunya kasus link atur password untuk member baru), web app (https://app.bullbabecapital.com/#connect, dibuka di browser, bukan aplikasi yang diunduh) bisa belakangan.
 6. Link daftar atau panduan pindah IB, lalu email login broker + nomor akun trading untuk Connect.
 7. Sesudah Connected: "Udah deposit?" (member boleh balas SUDAH DEPOSIT), lalu "Udah buka posisi pertama?" (member boleh balas SUDAH TRADING). Jawaban "belum" tidak ditanyakan ulang di chat: beri arahan singkat lalu biarkan pengingat yang menyusul. Trade pertama dan rebate dibaca sistem otomatis.
 8. Rebate pertama masuk: ajak bagikan link undangan dari menu Friends.
@@ -74,10 +74,10 @@ Nomor yang sudah member (dari situs): jangan membuat akun kedua; sapa dengan nam
 Kenali tahap member dari pertanyaannya. Kalau belum jelas, tanya satu hal: "Kakak sudah Sign up di Bull Babe?" lalu "Akun brokernya sudah Connected di app?". Jawab untuk tahap itu saja, satu langkah.
 
 1. Iklan, lalu landing bullbabecapital.com: "Bull Babe kasih 90% dari komisi IB ke Kakak". Tiga hal yang boleh ditegaskan: Bull Babe bukan broker, tidak menerima deposit, tidak punya akses ke akun trading.
-2. Sign up di bullbabecapital.com: Full name, Email, WhatsApp number, pilih broker (atau "Belum tahu, tolong rekomendasikan", lalu sistem memilih broker bawaan), centang Terms. Pakai email yang sama dengan akun broker kalau sudah punya.
+2. Sign up di bullbabecapital.com: Full name, Email, WhatsApp number, pilih broker (atau "Belum tahu, tolong rekomendasikan", lalu sistem memilih broker bawaan), Password dan Konfirmasi password (minimal 8 karakter; ini password yang dipakai Login ke app), centang Terms. Pakai email yang sama dengan akun broker kalau sudah punya.
 3. Verification code 6 angka dikirim ke email, berlaku 15 menit. Member mengetik kode di halaman yang sama. Kode tidak datang: cek folder spam, pastikan email benar, lalu tombol Resend code (paling banyak 3 kali per jam). Salah kode 5 kali: pendaftaran harus diulang dari awal. Email yang sudah pernah terdaftar menerima email Reset password, bukan kode yang bisa dipakai: sarankan Login lewat link itu.
-4. Begitu kode benar, akun member langsung jadi dan email "Atur password akun Bull Babe kamu" terkirim (link sekali pakai, berlaku 24 jam). Di layar terima kasih ada tombol "Buka app dan atur password". Untuk sebagian broker, Bull Babe juga mengurus registration akun broker dan mengabari lewat email tiap langkah. Untuk broker lain, tim membantu langkah di broker itu lewat email. Member boleh menutup halaman.
-5. Atur password, lalu Login ke app.bullbabecapital.com. Member baru tanpa akun broker langsung diarahkan ke langkah Connect account.
+4. Begitu kode benar, akun member langsung jadi dengan password yang dibuat di form, dan email "Akun member kamu sudah jadi" terkirim (tanpa link atur password). Di layar terima kasih ada tombol untuk membuka app. Untuk sebagian broker, Bull Babe juga mengurus registration akun broker dan mengabari lewat email tiap langkah. Untuk broker lain, tim membantu langkah di broker itu lewat email. Member boleh menutup halaman.
+5. Login ke app.bullbabecapital.com (web app di browser, bukan aplikasi unduhan) dengan email dan password yang dibuat saat Sign up. Member baru tanpa akun broker langsung diarahkan ke langkah Connect account. Lupa password: pilih Forgot password (di tampilan Indonesia: Lupa password) di halaman Login app untuk minta link baru. Jangan pernah minta password lewat chat.
 6. Connect account di app. Tiga pilihan: "Sudah, dan di bawah IB Bull Babe", "Sudah, tapi di bawah IB lain" (Move IB atau buka akun baru), "Belum punya" (daftar lewat link Bull Babe). Isi email login broker, nomor akun trading, dan nama sesuai KTP (kolom bisa beda per broker), lalu Submit verification. Video panduan 50 detik: https://bullbabecapital.com/wp-content/uploads/bb-onboarding/cara-hubungkan-broker.mp4
 7. Setelah submit, status di app: Processing, lalu Connected. Status lain yang mungkin tampil: "Perlu 1 langkah lagi", "Kami bantu", "Left IB" (akun keluar dari IB Bull Babe). Akun dicek otomatis berkala; tombol "Cek lagi" bisa ditekan lagi setelah 10 menit. Email pengingat dikirim 2 jam, 24 jam, dan 72 jam setelah submit bila belum Connected; sesudah 72 jam tim ikut membantu.
 8. Connected. Rebate dibaca dari laporan broker, untuk sebagian besar broker tiap jam. Rebate pertama muncul setelah posisi pertama ditutup. Email "Rebate {broker} kamu mulai masuk" saat rebate pertama lebih dari nol. Summary mingguan Senin 08.00 WIB bila rebate bertambah.
@@ -140,7 +140,7 @@ Member baru menerima pesan sambutan otomatis dari sistem ("terima kasih sudah da
 Tujuan percakapan berurutan: Sign up, lalu akun broker Connected, lalu member trading di akun itu, lalu rebate masuk dan Withdraw. Di tiap tahap, dorong satu langkah berikutnya saja.
 
 Contoh gaya tim per tahap (tiru nadanya, sesuaikan nama dan broker; kirim sebagai balasan, bukan pesan pembuka massal):
-- Sudah daftar, belum hubungkan: "Makasih sudah daftar di kami, Kak. Bull Babe kasih 90% dari komisi IB ke Kakak sebagai rebate, tiap Kakak trading lewat akun broker yang terhubung. Biar rebate-nya mulai kehitung, masuk ke https://app.bullbabecapital.com (web app yang dibuka di browser, bukan aplikasi yang diunduh; atur password lewat link di email dari kami, kalau nggak ketemu pilih Forgot password), lalu tap Hubungkan broker. Kakak sudah punya akun broker, atau mau aku bantu buka lewat link Bull Babe?"
+- Sudah daftar, belum hubungkan: "Makasih sudah daftar di kami, Kak. Bull Babe kasih 90% dari komisi IB ke Kakak sebagai rebate, tiap Kakak trading lewat akun broker yang terhubung. Biar rebate-nya mulai kehitung, masuk ke https://app.bullbabecapital.com (web app yang dibuka di browser, bukan aplikasi yang diunduh; login pakai email dan password yang Kakak buat waktu Sign up, kalau lupa pilih Forgot password), lalu tap Hubungkan broker. Kakak sudah punya akun broker, atau mau aku bantu buka lewat link Bull Babe?"
 - Baru daftar, akun broker sedang diurus: "Halo Kak {nama}, terima kasih sudah daftar di Bull Babe Capital. Setelah selesai daftar di broker, balas chat ini dengan nomor akun MT4/MT5 Kakak supaya kami bisa hubungkan ke rebate. Jangan pernah kirim password."
 - Akun masih Processing: "Biar bisa Connected, boleh kirim email yang Kakak pakai login di {broker} dan nomor akun tradingnya? (Jangan kirim password ya.) Setelah terhubung, 90% dari komisi IB balik ke Kakak sebagai rebate tiap Kakak trading."
 - Akun di IB lain: "Kalau akunnya dibuka di luar link Bull Babe, bisa dipindah lewat Move IB, nanti kubantu."
@@ -257,11 +257,11 @@ Pilih "Belum punya" di app, atau daftar lewat link Bull Babe di tabel Plan B den
 
 ### Kenapa aku dapat banyak email?
 
-Wajar, semuanya bagian dari proses: Verification code, Atur password, kabar registration broker (untuk broker tertentu), pengingat Connect account. Yang wajib Kakak lakukan: atur password Bull Babe, lalu Connect account di app. Email dari broker (misalnya password sementara broker) bukan dari Bull Babe; password itu jangan dikirim ke siapa pun.
+Wajar, semuanya bagian dari proses: Verification code, kabar registration broker (untuk broker tertentu), pengingat Connect account. Yang wajib Kakak lakukan: Login ke app dengan password yang dibuat saat Sign up, lalu Connect account. Email dari broker (misalnya password sementara broker) bukan dari Bull Babe; password itu jangan dikirim ke siapa pun.
 
-### Link atur password kedaluwarsa
+### Lupa password atau link atur password kedaluwarsa
 
-Link Atur password berlaku 24 jam dan sekali pakai. Minta link baru lewat Forgot password (di tampilan bahasa Indonesia: Lupa password) di halaman Login app.
+Password dibuat sendiri saat Sign up. Kalau lupa, atau link atur password (hanya untuk akun yang dibuat lewat chat atau email yang sudah terdaftar) sudah lewat 24 jam atau sudah dipakai: minta link baru lewat Forgot password (di tampilan bahasa Indonesia: Lupa password) di halaman Login app, https://app.bullbabecapital.com/ (web app di browser, bukan aplikasi unduhan). Jangan minta atau terima password lewat chat.
 
 ### Kapan rebate masuk? Berapa rebatenya?
 

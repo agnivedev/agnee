@@ -2,6 +2,14 @@
 
 ### Fixed
 - **Rosa, pindah IB Valetax: tidak lagi menulis "Tetapkan Akun" + "akun dan balance tetap sama" (tes WA 14 Des).** Pesan siap kirim sudah benar (Ganti Mitra); modelnya menulis ulang memakai kalimat umum tabel/contoh Plan B. Kini: kalimat "balance tetap sama" di playbook dikecualikan untuk Valetax, guidance funnel melarangnya, dan `customer-reply-final` mengganti "Tetapkan Akun" jadi "Ganti Mitra" pada jawaban pindah IB serta membuang janji akun/balance sama bila menu Mitra Saya disebut.
+- **Rosa tidak lagi mengiyakan telepon atau berjanji "teruskan ke tim" saat customer minta ditelepon (S9, 14 Des 2026).**
+  Customer: "atau telepon saya aja"; Rosa: "Bisa, Kak ... saya teruskan konteks ini ke tim terkait agar Anda tidak perlu mengulang".
+  Akar: tidak ada jalur telepon, dan model memparafrase baris playbook "aku teruskan ke tim ya" tanpa pagar. Baru `src/call-request-guard.js`
+  (generik, bukan per company): aturan prompt giliran itu + pagar akhir di `customer-reply-final` yang membuang kalimat iya-telepon / janji
+  dihubungi / klaim meneruskan ke tim, diganti kalimat jujur "belum bisa telepon, bantuan lewat chat WhatsApp ini".
+- **Valetax pindah IB kini membawa link Mitra Saya + gambar Ganti Mitra walau WP tidak mengirimnya (S1, 14 Des 2026).**
+  `STATIC_GUIDES` (fallback statis untuk chat @lid yang belum terpetakan ke WP) tidak punya entri `valetax`. Ditambah
+  (link `ma.valetax-indonesia.com/user/settings/partner`, `valetax.jpg`) dan label link Valetax jadi "halaman Mitra Saya (Ganti Mitra)", bukan "Transfer IB".
 - **Event `chat_started` tidak lagi menimpa broker pilihan form (kasus #900097: Valetax di form, tercatat HFM karena teks chat).**
   `chatStartedData` hanya mengirim broker dari WP (`answers.wp.broker`); broker tebakan teks chat tidak dikirim. Teks chat
   hanya mengisi broker bila kosong (`brokerFromChat`), dan broker dari WP menang atas isian dari chat (`rememberWpStage`).

@@ -135,3 +135,20 @@ test('funnel broker_move: guidance Valetax melarang Tetapkan Akun + janji balanc
   assert.doesNotMatch(vx.message, /Tetapkan Akun|tetap sama/);
   assert.match(mk('vantage').message, /tetap sama/);
 });
+
+// S1 Hanny 14 Des 2026: chat @lid belum terpetakan ke WP (tanpa guide_* dari WP), Valetax pindah IB harus tetap
+// membawa link Mitra Saya dan gambar Ganti Mitra (fallback statis = salinan manifest situs).
+test('Valetax pindah IB tanpa data WP: link Mitra Saya + valetax.jpg lewat fallback statis', () => {
+  const state = { lang: 'id', broker: 'valetax', prefill: true, hasPhone: false, memberKnown: false, memberStage: null, isFirstMessage: false, answers: { jalur: 'other_ib' } };
+  const plan = f.guideImagePlan(state);
+  assert.ok(plan, 'gambar dijadwalkan');
+  assert.equal(plan.kind, 'move');
+  assert.deepEqual(plan.urls, [`${ASSET}valetax.jpg`]);
+  const step = f.nextStep(state);
+  assert.equal(step.key, 'broker_move');
+  assert.match(step.message, /https:\/\/ma\.valetax-indonesia\.com\/user\/settings\/partner/);
+  assert.match(step.message, /Mitra Saya/);
+  assert.doesNotMatch(step.message, /halaman Transfer IB/);
+  // sekali per chat
+  assert.equal(f.guideImagePlan({ ...state, answers: { ...state.answers, guide_image_sent: 'valetax' } }), null);
+});

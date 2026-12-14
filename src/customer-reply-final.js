@@ -17,6 +17,7 @@
  */
 
 const sentenceSplit = require('./sentences');
+const callGuard = require('./call-request-guard');
 
 // "customer" yang dibicarakan sebagai pihak ketiga dalam catatan untuk staf. Sengaja sempit: Beweix
 // menjual Agnee dan balasannya sah menyebut "customer" milik calon pengguna ("hanya ke customer yang
@@ -125,6 +126,7 @@ function departmentPattern(names) {
  * @param {{role:string, content:string}[]} [input.history] riwayat sebelum pesan ini
  * @param {string[]} [input.departmentNames] nama departemen company
  * @param {boolean} [input.openQuestion]     ada pertanyaan departemen terbuka untuk chat ini
+ * @param {string} [input.customerText]      pesan customer yang dijawab (untuk pagar permintaan telepon)
  * @returns {{ text: string|null, dropped: {code:string, sentence:string}[] }}
  */
 // Menu Valetax "Pengaturan Akun > Mitra Saya" (12 Des 2026, Hanny): pindah IB akun yang ada = "Ganti Mitra", yang memindahkan
@@ -164,7 +166,9 @@ function finalizeReply(input = {}) {
   return { text: res.text, dropped: [...fixed.dropped, ...res.dropped] };
 }
 
-function finalizeCore({ text, history = [], departmentNames = [], openQuestion = false } = {}) {
+function finalizeCore({ text, history = [], departmentNames = [], openQuestion = false, customerText = '' } = {}) {
+  const called = callGuard.scrubCallPromise({ text, customerText, split: sentenceSplit.split });
+  if (called.dropped.length) return { text: called.text, dropped: called.dropped };
   const original = String(text || '');
   if (!original.trim()) return { text: original || null, dropped: [] };
   const deptRe = departmentPattern(departmentNames);

@@ -60,6 +60,9 @@ const STATIC_GUIDES = {
   puprime: { link: 'https://myaccount.puprime.pro/profile/transfer-ib-affiliate', images: ['pu-prime.jpg'] },
   // VT Markets (situs PR #133): gambar contoh dari portal satu keluarga, tampilannya bisa sedikit berbeda.
   vtmarkets: { link: 'https://myaccount.idvtmarkets.com/profile/transfer-ib-affiliate', images: ['vt-markets.jpg', 'vt-markets-2.jpg'], similar: true },
+  // Valetax (manifest situs, dicek 14 Des 2026): halaman Mitra Saya + gambar "Ganti Mitra". Dulu tak ada di sini, jadi
+  // chat @lid yang belum terpetakan ke WP (S1 Hanny 14 Des) tidak mendapat link maupun gambar.
+  valetax: { link: 'https://ma.valetax-indonesia.com/user/settings/partner', images: ['valetax.jpg'] },
 };
 
 /*
@@ -372,6 +375,7 @@ const MOVE_IB = {
     id: 'buka Pengaturan Akun > Mitra Saya, lalu pakai "Ganti Mitra" ke mitra Bull Babe (kode IB 7583914). Perhatian: Ganti Mitra memindahkan seluruh aktivitas akunmu di Valetax ke mitra baru, bukan satu akun saja',
     en: 'open Account Settings > My Partner, then use "Change Partner" to switch to the Bull Babe partner (IB code 7583914). Note: Change Partner moves all of your Valetax account activity to the new partner, not just one account',
     sameAccount: false,
+    linkLabel: { id: 'halaman Mitra Saya (Ganti Mitra)', en: 'My Partner page (Change Partner)' },
   },
   puprime: {
     id: 'buka Profile > Transfer IB/CPA, lalu pindahkan ke kode IB 27136264 (bisa sekali per 72 jam, posisi terbuka ditutup dulu)',
@@ -506,7 +510,7 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
       : variant === 'tidak_bisa_dicek'
         ? `Thanks. I cannot see which IB that ${broker} account is under from here, so to be sure the step is to move it to Bull Babe (if it is already under Bull Babe, you can skip this).`
         : `Hi${first ? ` ${first}` : ''}, got it. Your existing ${broker} account just needs to be moved to the Bull Babe IB.`;
-    const help = link ? `Open the Transfer IB page here: ${link}` : `If you get stuck on a step, reply here or ask ${broker} support.`;
+    const help = link ? `Open the ${MOVE_IB[key]?.linkLabel?.en || 'Transfer IB page'} here: ${link}` : `If you get stuck on a step, reply here or ask ${broker} support.`;
     return `${lead} ${samePhrase('en')}To do it, ${route}.\n\n${help}\n\nOnce it is done, open the web app and follow the Connect broker wizard: ${appLink('en')} Then let me know.`;
   }
   const lead = variant === 'belum'
@@ -514,7 +518,7 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
     : variant === 'tidak_bisa_dicek'
       ? `Makasih Kak. Aku belum bisa lihat akun ${broker} itu ada di bawah IB mana dari sini, jadi biar pasti langkahnya pindahin IB ke Bull Babe (kalau ternyata udah di Bull Babe, langkah ini boleh dilewati).`
       : `Siap Kak${first ? ` ${first}` : ''}, akun ${broker} yang udah kamu punya tinggal dipindah ke IB Bull Babe.`;
-  const help = link ? `Buka halaman Transfer IB di sini: ${link}` : `Kalau bingung di salah satu langkah, balas aku di sini atau tanya support ${broker} ya.`;
+  const help = link ? `Buka ${MOVE_IB[key]?.linkLabel?.id || 'halaman Transfer IB'} di sini: ${link}` : `Kalau bingung di salah satu langkah, balas aku di sini atau tanya support ${broker} ya.`;
   return `${lead} ${samePhrase('id')}Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, buka web app dan ikuti wizard Hubungkan broker di ${appLink('id')} Lalu kabari aku ya.`;
 }
 

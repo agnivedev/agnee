@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Fixed
+- Rosa (pesan bebas pindah IB): pesan yang menyebut broker + pindah IB tanpa teks tombol ("sudah punya akun PU Prime, kayaknya masih nyangkut di ib lain", "pindah ke HFM aja") kini mengganti broker dan mengaktifkan jalur pindah IB (link + gambar) lewat `detectFreeMove`; `accountPath` tidak lagi mewajibkan flag prefill untuk `answers.jalur`. `ensureGuideLink` membuang kalimat "belum punya link langsung" dan "aku teruskan ke tim" bila broker punya link panduan.
 - Rosa (S9 revisi): permintaan "jelaskan lebih detail, atau telepon saya" kini dijawab isinya (tolak telepon satu kalimat, lalu jelaskan alur broker/tahap terakhir). `cek_member` tidak lagi menyeret ke status akun/kredensial kecuali pesan itu menanyakannya (`NEUTRAL_NEXT`); `CALL_RULE` menyuruh menjawab isi permintaan; pagar telepon tidak lagi menjatuhkan kalimat penolakan "belum bisa telepon".
 
 ### Added

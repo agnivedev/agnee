@@ -219,6 +219,33 @@ function detectPrefill(text) {
   return null;
 }
 
+const FREE_MOVE_STUCK = /\b(?:nyangkut|nyantol|tersangkut|stuck|masih\s+(?:di|ada\s+di|ikut|under|dibawah|di\s+bawah)\s+(?:ib|mitra|partner)|(?:di|under|with)\s+(?:ib|mitra|partner)\s+(?:lain|orang|sebelumnya)|(?:another|other)\s+(?:ib|partner|introducing))\b/i;
+const FREE_MOVE_VERB = /\b(?:pindah\w*|dipindah\w*|alih\w*|transfer\s+ib|move\s*ib|ganti\s+(?:ib|mitra)|switch(?:ing)?|move|moving|transfer)\b/i;
+
+/**
+ * Pesan BEBAS (bukan teks tombol) yang menyebut sebuah broker dan membicarakan pindah IB: "saya sudah punya akun PU Prime tapi
+ * kayaknya masih nyangkut di ib lain yah?", "pindah ke HFM aja", "akun Vantage masih di IB lain". Hasil bentuk prefill
+ * { lang, path:'other_ib', broker, brokerText, free:true } atau null. Dipakai server untuk berpindah broker dan mengaktifkan jalur
+ * pindah IB (link + gambar) seperti tombol (retest …2800 14 Des 2026: pesan bebas PU Prime dijawab tanpa link/gambar).
+ * Broker yang dipilih = yang disebut paling akhir; alias < 3 huruf diabaikan agar "pu"/"vt" tidak salah tangkap.
+ */
+function detectFreeMove(text) {
+  const raw = String(text || '').split(/\r?\n/).slice(0, 3).join(' ').slice(0, 300);
+  if (!raw.trim() || detectPrefill(raw)) return null;
+  if (!FREE_MOVE_STUCK.test(raw) && !FREE_MOVE_VERB.test(raw)) return null;
+  const t = ` ${normBrokerText(raw)} `;
+  let best = null;
+  for (const [key, b] of Object.entries(BROKERS)) {
+    for (const a of b.aliases) {
+      if (a.length < 3) continue;
+      const i = t.lastIndexOf(` ${normBrokerText(a)} `);
+      if (i >= 0 && (!best || i > best.i)) best = { key, i, a };
+    }
+  }
+  if (!best) return null;
+  return { lang: detectLanguage(raw), path: 'other_ib', broker: best.key, brokerText: BROKERS[best.key].name.slice(0, 40), free: true };
+}
+
 const EN_WORDS = /\b(i|i'm|im|you|your|want|register|account|how|what|please|thanks|thank|hello|yes|no|already|have|my|is|are|the|do|does|can)\b/gi;
 const ID_WORDS = /\b(saya|aku|kak|mau|daftar|akun|bagaimana|gimana|apa|tolong|terima|kasih|sudah|udah|belum|ya|iya|nggak|gak|tidak|bisa|dong|nih|yg|yang)\b/gi;
 
@@ -318,7 +345,7 @@ function accountPath(state = {}) {
   // menjawab, kata-kata member sendiri di teks prefill (answers.jalur) dipakai. Ucapan member lebih spesifik dari
   // broker_signup, jadi menang atas tahap broker_signup yang telat.
   if (wp === 'broker_move' || wp === 'broker_check') return wp;
-  const own = state.prefill ? { other_ib: 'broker_move', unknown_ib: 'broker_check' }[state.answers?.jalur] || null : null;
+  const own = { other_ib: 'broker_move', unknown_ib: 'broker_check' }[state.answers?.jalur] || null;
   // 11 Des 2026 (tes nomor XL, chat @lid): jalur ini TIDAK boleh bergantung pada WP mengenali member. Nomor @lid yang belum
   // terpetakan, WP belum ter-deploy, atau member belum terdaftar membuat wp/lookup kosong; teks prefill saja sudah cukup.
   if (own) return own;
@@ -575,6 +602,22 @@ function requiredGuideLink(state = {}) {
   return { link, line: lang === 'en' ? `Open the ${label} here: ${link}` : `Buka ${label} di sini: ${link}`, message: nextStep(state).message };
 }
 
+const NO_LINK_CLAIM = /\b(?:belum|tidak|nggak|gak|ga|tak)\s+(?:punya|ada|memiliki|bisa\s+(?:kasih|kirim|berikan))\s+(?:link|tautan|url)\b|\b(?:link|tautan)\w*\s+(?:langsung\s+)?(?:belum|tidak|nggak|gak)\s+(?:ada|tersedia|punya)\b|\b(?:aku|saya|kami)\s+(?:akan\s+|bisa\s+)?(?:teruskan|sampaikan|forward|oper)\w*\b[^.!?\n]{0,40}\b(?:tim|team|support|staf|staff)\b/i;
+
+/** Buang kalimat yang mengaku belum punya link / akan meneruskan ke tim. Mengembalikan teks asli bila tak ada. */
+function dropNoLinkClaims(text) {
+  const lines = String(text || '').split('\n');
+  let changed = false;
+  const out = lines.map((line) => {
+    const parts = line.match(/[^.!?]+[.!?]*\s*/g) || [line];
+    const kept = parts.filter((p) => !NO_LINK_CLAIM.test(p));
+    if (kept.length === parts.length) return line;
+    changed = true;
+    return kept.join('').trim();
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return changed ? out : text;
+}
+
 /**
  * Pagar: balasan yang menjelaskan langkah pindah IB tetapi tanpa link panduan diberi satu baris link. Tidak menambah bila
  * link sudah ada di balasan, sudah pernah dikirim di percakapan ini, atau balasan bukan soal pindah IB.
@@ -582,6 +625,12 @@ function requiredGuideLink(state = {}) {
 function ensureGuideLink({ text, required, history = [], customerText = '' } = {}) {
   const out = String(text || '');
   if (!required?.link || !out.trim()) return { text: out, added: false };
+  // Broker ini PUNYA link panduan: klaim "belum punya link" / "aku teruskan ke tim" salah dan dibuang (retest …2800, PU Prime).
+  const cleaned = dropNoLinkClaims(out);
+  if (cleaned !== out) {
+    const r = ensureGuideLink({ text: cleaned || required.message || '', required, history, customerText });
+    return { ...r, added: true };
+  }
   if (out.includes(required.link)) return { text: out, added: false };
   if ((history || []).some((h) => h?.role === 'assistant' && String(h?.content ?? '').includes(required.link))) return { text: out, added: false };
   // Member baru menekan tombol "sudah punya akun X, tapi masih di IB lain" dan pesan siap kirim belum pernah terkirim: pesan itu
@@ -1103,7 +1152,7 @@ const GUIDE = [
 ].map((g) => withAppLink(g, 'id')).join('\n');
 
 module.exports = {
-  BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
+  BROKERS, SITE, brokerKey, goLink, detectPrefill, detectFreeMove, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
   WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,

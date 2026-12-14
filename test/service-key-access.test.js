@@ -114,3 +114,16 @@ test('kunci yang salah tetap tidak berarti apa-apa', async (t) => {
   const res = await server.inject({ method: 'GET', url: '/v1/chats', headers: { ...as(owner), 'x-api-key': 'salah' } });
   assert.equal(res.statusCode, 401);
 });
+
+test('kunci layanan boleh memanggil wa-delete (alat MCP), tetap supervisor-only, wajib confirm + connectionId, grup ditolak', async (t) => {
+  const server = await app(t);
+  const url = (id) => `/v1/chats/${encodeURIComponent(id)}/wa-delete`;
+  const body = { confirm: true, connectionId: 'conn-x' };
+  // agent: rute terbuka untuk kunci layanan, tetapi handler menolak peran non-supervisor
+  assert.equal((await server.inject({ method: 'POST', url: url('1@lid'), headers: as(agentOne), payload: body })).statusCode, 403);
+  // supervisor: validasi tetap berlaku
+  assert.equal((await server.inject({ method: 'POST', url: url('1@lid'), headers: as(owner), payload: { confirm: true } })).statusCode, 400);
+  assert.equal((await server.inject({ method: 'POST', url: url('1-2@g.us'), headers: as(owner), payload: body })).statusCode, 400);
+  // nomor yang tak ada di company: 404, bukan 403 "rute tidak berlaku"
+  assert.equal((await server.inject({ method: 'POST', url: url('1@lid'), headers: as(owner), payload: body })).statusCode, 404);
+});

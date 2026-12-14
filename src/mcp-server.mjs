@@ -249,5 +249,27 @@ export function buildMcpServer() {
     }));
   });
 
+  server.registerTool('whatsapp_delete_chat', {
+    title: 'Delete a chat from a WhatsApp number (test contacts only)',
+    description: 'DESTRUCTIVE, supervisors only. Deletes ONE conversation from the WhatsApp Web session of the number given by connectionId (chat.delete on that number only). It sends NO message, does NOT log the number out, and does not touch Agnee\'s database. Use it only to reset a TEST contact so the AI stops reading old messages from the WhatsApp session. Never for real customers. Groups (@g.us) are refused. confirm must be true and connectionId is required (from list_conversations or whatsapp_status). The action is recorded in the audit trail (chat.wa_delete).',
+    inputSchema: z.object({
+      chatId: z.string().min(1).max(128),
+      connectionId: z.string().min(1).max(64).describe('The WhatsApp number that holds the chat (connectionId from list_conversations or whatsapp_status).'),
+      confirm: z.literal(true).describe('Must be true: confirms this deletes the chat on that number.'),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, async ({ chatId, connectionId, confirm }) => {
+    if (!canWrite()) {
+      return { isError: true, content: [{ type: 'text', text: 'This connection may only read. Reconnect and allow writing (whatsapp:write) to delete a chat.' }] };
+    }
+    if (confirm !== true) return { isError: true, content: [{ type: 'text', text: 'confirm must be true.' }] };
+    if (!connectionId) return { isError: true, content: [{ type: 'text', text: 'connectionId is required.' }] };
+    if (String(chatId).endsWith('@g.us')) return { isError: true, content: [{ type: 'text', text: 'Group chats cannot be deleted with this tool.' }] };
+    return result(await agneeApi(`/v1/chats/${encodeURIComponent(chatId)}/wa-delete`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true, connectionId }),
+    }));
+  });
+
   return server;
 }

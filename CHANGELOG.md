@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Added
+- **Alat MCP `whatsapp_delete_chat` (reset kontak uji).** Memanggil `POST /v1/chats/:chatId/wa-delete` yang sama dengan layar: hanya supervisor,
+  `confirm:true` dan `connectionId` wajib, grup (`@g.us`) ditolak (di alat dan di server), audit `chat.wa_delete` tercatat. Hanya menghapus chat di sisi nomor itu:
+  tanpa kirim pesan, tanpa logout, DB tidak disentuh. Hanya ditawarkan ke koneksi dengan izin tulis (`whatsapp:write`). Rute itu ditambahkan ke `SERVICE_ROUTES`
+  (kunci layanan tetap bertindak sebagai anggota nyata dengan perannya, jaringan internal saja).
+
 ### Fixed
 - **Pagar "kredensial sudah dikirim" (S7) tidak lagi menimpa teks tombol broker baru (retest …2800 18.17, 14 Des 2026).**
   Riwayat berisi email+nomor akun dari tes lama, lalu tombol "sudah punya akun Exness, tapi masih di IB lain" dijawab "Email dan nomor akunnya sudah saya terima".

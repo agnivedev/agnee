@@ -7221,6 +7221,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     'GET /v1/chats',
     'GET /v1/chats/:chatId/messages',
     'POST /v1/messages/send',
+    // Reset kontak uji lewat alat MCP whatsapp_delete_chat. Handlernya tetap hanya melayani supervisor, wajib confirm + connectionId,
+    // menolak grup, dan mencatat audit chat.wa_delete; kunci layanan hanya membawa identitas anggota, bukan hak tambahan.
+    'POST /v1/chats/:chatId/wa-delete',
     // Laporan performa untuk alat MCP; handlernya hanya melayani supervisor.
     'GET /v1/reports/summary',
     'GET /v1/reports/agents',

@@ -16,7 +16,7 @@ const fu = require('../src/member-follow-up.js');
 
 const LINK = 'https://app.bullbabecapital.com/#connect';
 const MENTION = /\bapp\b|wizard Hubungkan broker|Connect (?:account|broker)/i;
-const okApp = (t, why) => { assert.ok(t.includes(LINK) || /Login (?:di|at) https:\/\/app\.bullbabecapital\.com /.test(t), `tanpa link: ${why}: ${t.slice(0, 160)}`); assert.match(t, /browser/i, `tanpa kata browser: ${why}`); };
+const okApp = (t, why) => { assert.ok(t.includes(LINK) || t.includes(`${f.APP_LOGIN} (`) || /Login (?:di|at) https:\/\/app\.bullbabecapital\.com /.test(t), `tanpa link: ${why}: ${t.slice(0, 160)}`); assert.match(t, /browser/i, `tanpa kata browser: ${why}`); };
 const checkAll = (texts, label) => { for (const t of texts) if (MENTION.test(t)) okApp(t, label); };
 // "unduh/download/install" hanya boleh dalam catatan "bukan aplikasi yang diunduh"
 const stripNote = (t) => t.replace(f.APP_NOTE.id, '').replace(f.APP_NOTE.en, '');

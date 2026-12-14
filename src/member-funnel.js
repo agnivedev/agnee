@@ -48,7 +48,7 @@ const PIPELINE_BY_STAGE = { signup: 'warm', processing: 'hot', connected: 'closi
 
 // Tahap WordPress yang tidak punya padanan sendiri di tabel member_funnel. broker_signup (4 Des 2026):
 // akun Bull Babe jadi, akun broker belum dibuat -> tetap 'signup' di sini; rinciannya disimpan funnel WA.
-const STAGE_ALIAS = { broker_signup: 'signup', broker_move: 'signup', broker_check: 'signup' };
+const STAGE_ALIAS = { broker_signup: 'signup', broker_move: 'signup', broker_check: 'signup', trading: 'connected' };
 const knownStage = (stage) => STAGES.includes(stage) || Object.hasOwn(STAGE_ALIAS, stage);
 
 function stageForEvent(type, explicit) {

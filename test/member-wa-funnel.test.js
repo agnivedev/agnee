@@ -367,3 +367,11 @@ test('brokerFromChat: teks chat hanya mengisi bila broker kosong, tidak pernah m
   assert.equal(f.brokerFromChat(null, 'hfm'), 'hfm');
   assert.equal(f.brokerFromChat('', null), null);
 });
+
+test('tahap 4: WP tahap trading (trade pertama kebaca) -> tidak ditanya deposit/posisi lagi', () => {
+  const s = { lang: 'id', broker: 'exness', memberStage: 'connected', answers: {} };
+  assert.equal(f.nextStep(s).key, 'sudah_deposit');
+  assert.equal(f.nextStep({ ...s, wp: { stage: 'trading' } }).key, 'tunggu_trade');
+  assert.equal(f.nextStep({ ...s, answers: { wp: { stage: 'trading' } } }).key, 'tunggu_trade');
+  assert.deepEqual(f.wpStageInfo({ stage: 'trading', broker: 'Exness' }), { stage: 'trading', broker: 'exness' });
+});

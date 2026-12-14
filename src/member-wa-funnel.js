@@ -139,7 +139,7 @@ const APP_MENTION_RE = /\bapp\b|wizard Hubungkan broker|Connect (?:account|broke
 function withAppLink(text, lang = 'id') {
   const t = String(text ?? '');
   if (!t || !APP_MENTION_RE.test(t)) return t;
-  if (t.includes(APP_CONNECT) && /browser/i.test(t)) return t;
+  if ((t.includes(APP_CONNECT) || t.includes(APP_LOGIN)) && /browser/i.test(t)) return t;
   return `${t}${t.includes(APP_CONNECT) ? '' : ` Link: ${APP_CONNECT}`} ${APP_NOTE[lang === 'en' ? 'en' : 'id']}`.replace(/\s+$/, '');
 }
 const CONNECT_VIDEO = 'https://youtu.be/EHt2E3863M4'; // video cara hubungkan akun (YouTube Bull Babe, 4 langkah)
@@ -706,6 +706,10 @@ function nextStepRaw(state = {}) {
     return { key: 'done', guidance };
   }
   if (rank >= STAGE_RANK.connected) {
+    // WP sudah membaca trade pertama (tahap trading): tidak ditanya deposit/posisi lagi.
+    if ((state.wp?.stage || a.wp?.stage) === 'trading') {
+      return { key: 'tunggu_trade', guidance: [...guidance, 'Trade pertama member sudah kebaca sistem. Rebate muncul di menu Rebate app setelah broker mencatat komisi; jangan menjanjikan jam pasti.'] };
+    }
     // Jawaban "belum" tidak ditanyakan ulang di chat: Rosa memberi arahan, pengingat berikutnya urusan tindak lanjut per tahap.
     if (!a.sudah_deposit) return { key: 'sudah_deposit', question: q('sudah_deposit'), guidance: [...guidance, 'Pesan edukasi "tanpa vs lewat Bull Babe" boleh sekali bila belum pernah dikirim.'] };
     if (a.sudah_deposit === 'belum') {

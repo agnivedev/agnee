@@ -105,7 +105,7 @@ test('guideImagePlan: langkah pindah IB + URL dari WP + belum pernah dikirim', (
 });
 
 test('guideImagePlan: tidak ada URL / sudah pernah dikirim / bukan langkah pindah IB / broker tanpa jalur = null', () => {
-  assert.equal(f.guideImagePlan({ ...base, broker: 'ultima', wp: { stage: 'broker_move', broker: 'ultima' } }), null, 'tanpa kiriman WP dan tanpa fallback statis (ultima: link di manifest = halaman support, belum dipasang sebagai fallback)');
+  assert.equal(f.guideImagePlan({ ...base, broker: 'mahadana', wp: { stage: 'broker_move', broker: 'mahadana' } }), null, 'tanpa kiriman WP dan tanpa fallback statis (mahadana)');
   assert.equal(f.guideImagePlan({ ...base, answers: { jalur: 'other_ib', guide_image_sent: 'vantage' } }), null);
   assert.equal(f.contextSection({ ...base, answers: { jalur: 'other_ib', guide_image_sent: 'vantage' } }).includes('gambar terpisah'), false);
   // Sudah pindah: langkah Hubungkan, tanpa gambar.
@@ -150,14 +150,23 @@ test('cek_member: link dan daftar gambar tidak tampil ke model', () => {
   assert.doesNotMatch(JSON.stringify(s), /vantagemarkets|uploads/);
 });
 
+/** Jalankan fn tanpa fallback statis Ultima (menguji jalur "WP tidak mengirim apa-apa"). */
+function noStatic(fn) {
+  return () => {
+    const saved = f.STATIC_GUIDES.ultima;
+    delete f.STATIC_GUIDES.ultima;
+    try { return fn(); } finally { f.STATIC_GUIDES.ultima = saved; }
+  };
+}
+
 for (const lang of ['id', 'en']) {
-  // Ultima: jalur pindah tercatat tapi TANPA fallback statis (Vantage punya fallback, diuji terpisah di bawah).
+  // Ultima (fallback statisnya dilepas sementara lewat noStatic): jalur pindah tercatat tapi TANPA fallback statis (Vantage punya fallback, diuji terpisah di bawah).
   const st = (wp) => ({ ...base, lang, broker: 'ultima', wp: { stage: 'broker_move', broker: 'ultima', ...wp } });
   const msg = (wp) => f.nextStep(st(wp)).message;
   const LINK_LINE = lang === 'en' ? `Open the Transfer IB page here: ${LINK}` : `Buka halaman Transfer IB di sini: ${LINK}`;
   const BELOW = /di bawah|below/i;
 
-  test(`broker_move ${lang}: link + gambar = pesan memuat link, gambar menyusul (maks 3, keterangan di plan)`, () => {
+  test(`broker_move ${lang}: link + gambar = pesan memuat link, gambar menyusul (maks 3, keterangan di plan)`, noStatic(() => {
     const s = st({ guide_link_url: LINK, guide_image_url: URL_OK, guide_image_urls: [URL_OK, IMG2, IMG3] });
     const text = f.nextStep(s).message;
     assert.ok(text.includes(LINK_LINE), text);
@@ -165,31 +174,31 @@ for (const lang of ['id', 'en']) {
     const plan = f.guideImagePlan(s);
     assert.deepEqual(plan.urls, [URL_OK, IMG2, IMG3]);
     assert.match(plan.caption, lang === 'en' ? /IB transfer page/ : /halaman pindah IB/);
-  });
+  }));
 
-  test(`broker_move ${lang}: hanya link = link di teks, tanpa gambar`, () => {
+  test(`broker_move ${lang}: hanya link = link di teks, tanpa gambar`, noStatic(() => {
     const s = st({ guide_link_url: LINK });
     const text = f.nextStep(s).message;
     assert.ok(text.includes(LINK_LINE));
     assert.doesNotMatch(text, BELOW);
     assert.equal(f.guideImagePlan(s), null);
-  });
+  }));
 
-  test(`broker_move ${lang}: tanpa link dan tanpa gambar = tanpa rujukan "di bawah", arahkan ke support/Rosa`, () => {
+  test(`broker_move ${lang}: tanpa link dan tanpa gambar = tanpa rujukan "di bawah", arahkan ke support/Rosa`, noStatic(() => {
     const s = st({});
     const text = msg({});
     assert.doesNotMatch(text, BELOW);
     assert.doesNotMatch(text, /https?:\/\/secure/);
     assert.match(text, lang === 'en' ? /reply here or ask Ultima support/ : /balas aku di sini atau tanya support Ultima/);
     assert.equal(f.guideImagePlan(s), null);
-  });
+  }));
 
-  test(`broker_move ${lang}: hanya gambar (tanpa link) = teks tanpa link, gambar menyusul`, () => {
+  test(`broker_move ${lang}: hanya gambar (tanpa link) = teks tanpa link, gambar menyusul`, noStatic(() => {
     const s = st({ guide_image_url: URL_OK });
     const text = f.nextStep(s).message;
     assert.doesNotMatch(text, BELOW);
     assert.ok(f.guideImagePlan(s));
-  });
+  }));
 }
 
 test('playbook umum.md: tidak ada rujukan "langkah di bawah" yang tak terpenuhi', () => {
@@ -214,7 +223,7 @@ test('fallback statis: sama dengan manifest situs dan semua gambarnya lolos atur
   assert.equal(f.STATIC_GUIDES.vantage.link, FALLBACK_LINK);
   assert.deepEqual(f.guideAssets({ broker: 'vantage' }).images, FALLBACK_IMGS);
   assert.ok(f.guideAssets({ broker: 'puprime' }).images.every((u) => gimg.safeImageUrl(u)));
-  assert.deepEqual(f.guideAssets({ broker: 'ultima' }), { link: null, images: [] });
+  assert.deepEqual(f.guideAssets({ broker: 'mahadana' }), { link: null, images: [] });
 });
 
 for (const [lang, linkLine, appRe, captionRe] of [
@@ -342,10 +351,26 @@ test('deliverImages: batas waktu bawaan per percobaan kirim 20 dtk', () => {
 const VT_LINK = 'https://myaccount.idvtmarkets.com/profile/transfer-ib-affiliate';
 const VT_BASE = 'https://bullbabecapital.com/wp-content/plugins/bull-babe-fx-elementor/assets/panduan-ib/';
 
-test('fallback statis VT Markets: link dan dua berkas persis seperti manifest situs; Ultima sengaja tanpa', () => {
+test('fallback statis VT Markets: link dan dua berkas persis seperti manifest situs; Ultima: gambar keluarga VT, tanpa link', () => {
   assert.equal(f.STATIC_GUIDES.vtmarkets.link, VT_LINK);
   assert.deepEqual(f.guideAssets({ broker: 'vtmarkets' }).images, [`${VT_BASE}vt-markets.jpg`, `${VT_BASE}vt-markets-2.jpg`]);
-  assert.deepEqual(f.guideAssets({ broker: 'ultima' }), { link: null, images: [] });
+  assert.deepEqual(f.guideAssets({ broker: 'mahadana' }), { link: null, images: [] });
+});
+
+test('Ultima (keputusan Hanny 14 Des): Transfer IB/CPA kode 33823763, gambar keluarga VT, tanpa link halaman, cadangan tiket support', () => {
+  assert.equal(f.STATIC_GUIDES.ultima.link, null);
+  assert.equal(f.STATIC_GUIDES.ultima.similar, true);
+  assert.deepEqual(f.guideAssets({ broker: 'ultima' }).images, [`${VT_BASE}vt-markets.jpg`, `${VT_BASE}vt-markets-2.jpg`]);
+  const s = { lang: 'id', broker: 'ultima', prefill: true, hasPhone: false, memberKnown: false, isFirstMessage: false, answers: { jalur: 'other_ib' } };
+  const step = f.nextStep(s);
+  assert.equal(step.key, 'broker_move');
+  assert.match(step.message, /Transfer IB\/CPA.*33823763/);
+  assert.match(step.message, /Kalau menu Transfer IB tidak ketemu di portal Ultima, tanya support Ultima lewat Support > Create New Ticket/);
+  assert.doesNotMatch(step.message, /teruskan ke tim|https?:\/\/myaccount/i, 'tanpa janji tim dan tanpa URL karangan');
+  const plan = f.guideImagePlan(s);
+  assert.equal(plan.urls.length, 2);
+  assert.match(plan.caption, /portal satu keluarga, tampilan di Ultima bisa sedikit berbeda/);
+  assert.equal(f.requiredGuideLink(s), null, 'tanpa link halaman = tidak ada link wajib');
 });
 
 for (const [lang, linkLine, captionRe] of [

@@ -63,6 +63,10 @@ const STATIC_GUIDES = {
   // Valetax (manifest situs, dicek 14 Des 2026): halaman Mitra Saya + gambar "Ganti Mitra". Dulu tak ada di sini, jadi
   // chat @lid yang belum terpetakan ke WP (S1 Hanny 14 Des) tidak mendapat link maupun gambar.
   valetax: { link: 'https://ma.valetax-indonesia.com/user/settings/partner', images: ['valetax.jpg'] },
+  // Ultima (keputusan Hanny 14 Des 2026): Transfer IB/CPA, kode IB 33823763. Manifest situs bertentangan (halaman Support + tiket,
+  // ultima.jpg = form tiket), tetapi keputusan tetap Transfer IB. URL halaman Transfer IB Ultima tidak ada di sumber lokal, jadi
+  // TANPA link halaman (tidak mengarang URL); gambar contoh = portal satu keluarga (VT Markets), tampilan di Ultima bisa sedikit beda.
+  ultima: { link: null, images: ['vt-markets.jpg', 'vt-markets-2.jpg'], similar: true },
   // Portal tanpa menu pindah IB sendiri: pindah lewat support broker (manifest situs, bullbabe PR #137, dicek 14 Des 2026).
   // Tanpa kode IB: yang tercatat hanya tempat menghubungi support. Ultima TIDAK dimasukkan: manifest dan MOVE_IB saling
   // bertentangan (lihat PR), menunggu keputusan Hanny.
@@ -452,8 +456,8 @@ const MOVE_IB = {
     linkLabel: { id: 'halaman Customer Support Dupoin', en: 'Dupoin Customer Support page' },
   },
   ultima: {
-    id: 'buka Profile > Transfer IB/CPA, lalu isi kode IB 33823763',
-    en: 'open Profile > Transfer IB/CPA and enter IB code 33823763',
+    id: 'buka Profile > Transfer IB/CPA, lalu isi kode IB 33823763. Kalau menu Transfer IB tidak ketemu di portal Ultima, tanya support Ultima lewat Support > Create New Ticket',
+    en: 'open Profile > Transfer IB/CPA and enter IB code 33823763. If you cannot find the Transfer IB menu in the Ultima portal, ask Ultima support via Support > Create New Ticket',
   },
 };
 

@@ -2821,14 +2821,20 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // Hook notifyMemberChatStarted bisa membuat baris lebih dulu; "pesan pertama" = baru satu pesan masuk tercatat.
       isFirstMessage = created || (await database.countInboundMessages(companyId, chatId).catch(() => 2)) <= 1;
       const changes = { lastInboundAt: new Date() };
+      let switchedBroker = false;
       if (prefill && !created) {
         changes.prefill = true;
         changes.lang = prefill.lang;
         changes.prefillBrokerText = prefill.brokerText;
-        const textBroker = memberWaFunnel.brokerFromChat(row.broker, prefill.broker);
-        if (textBroker && textBroker !== row.broker) changes.broker = textBroker;
+        const pick = memberWaFunnel.brokerFromPrefill(row, prefill);
+        if (pick.broker && pick.broker !== row.broker) changes.broker = pick.broker;
+        switchedBroker = pick.switched;
       }
       const answers = { ...(row.answers || {}) };
+      if (switchedBroker) {
+        for (const k of memberWaFunnel.PER_BROKER_ANSWERS) delete answers[k];
+        changes.answers = answers;
+      }
       // Jalur akun broker dari teks prefill (new | other_ib | unknown_ib): dipakai bila WP belum mengirim tahap.
       if (prefill?.path && answers.jalur !== prefill.path) { answers.jalur = prefill.path; changes.answers = answers; }
       if (DEPOSIT_REPORT_RE.test(String(text || '')) && answers.sudah_deposit !== 'sudah') {

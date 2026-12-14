@@ -1010,6 +1010,24 @@ function brokerFromChat(existing, fromText) {
 }
 
 /**
+ * Broker untuk pesan prefill (teks terkunci tombol situs: "saya sudah punya akun X ..." / "saya mau mendaftar akun X").
+ * Broker dari WP/form situs (answers.wp.broker) tidak pernah ditimpa. Selain itu, member yang MENEKAN tombol broker lain
+ * di chat yang sama berpindah broker (chat uji …2800, 14 Des 2026: broker tersangkut di PU Prime, jawaban Valetax tanpa
+ * link/gambar dan "jelaskan detail" menjelaskan PU Prime). Hasil: { broker, switched }.
+ */
+function brokerFromPrefill(row = {}, prefill = null) {
+  const existing = row?.broker || null;
+  const fromText = prefill?.broker || null;
+  if (!fromText || fromText === existing) return { broker: existing || fromText, switched: false };
+  if (!existing) return { broker: fromText, switched: false };
+  if (row?.answers?.wp?.broker) return { broker: existing, switched: false };
+  return { broker: fromText, switched: true };
+}
+
+/** Jawaban per-broker yang tidak berlaku lagi setelah member berpindah broker. */
+const PER_BROKER_ANSWERS = ['ib_status', 'cek_minta', 'cek_email', 'cek_akun', 'sudah_pindah_ib'];
+
+/**
  * Data event chat_started. Broker hanya dikirim bila datang dari WordPress (answers.wp.broker, pilihan di form daftar).
  * Broker hasil tebakan teks chat tidak dikirim: WP menyimpannya ke bb_wa_funnel.broker dan menimpa pilihan form.
  */
@@ -1050,5 +1068,5 @@ module.exports = {
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
   WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
-  brokerFromChat, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
+  brokerFromChat, brokerFromPrefill, PER_BROKER_ANSWERS, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

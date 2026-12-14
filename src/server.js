@@ -2811,12 +2811,14 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const dry = inbound === 'dry';
     const firstCustomerText = dry && Array.isArray(transcript) ? (transcript.find((turn) => turn.role === 'customer')?.text || '') : '';
     const prefill = memberWaFunnel.detectPrefill(text) || (firstCustomerText ? memberWaFunnel.detectPrefill(firstCustomerText) : null);
+    // Pesan bebas yang menyebut broker + pindah IB (bukan teks tombol): broker dan jalur pindah IB ikut berpindah.
+    const freeMove = prefill ? null : memberWaFunnel.detectFreeMove(text);
     let state = null;
     let isFirstMessage = false;
     const events = [];
     if (live) {
       const { row, created } = await store.ensure(companyId, chatId, {
-        lang: prefill?.lang || memberWaFunnel.detectLanguage(text), broker: prefill?.broker || null,
+        lang: prefill?.lang || memberWaFunnel.detectLanguage(text), broker: prefill?.broker || freeMove?.broker || null,
         prefill: Boolean(prefill), prefillBrokerText: prefill?.brokerText || null,
       });
       // Hook notifyMemberChatStarted bisa membuat baris lebih dulu; "pesan pertama" = baru satu pesan masuk tercatat.
@@ -2831,6 +2833,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         if (pick.broker && pick.broker !== row.broker) changes.broker = pick.broker;
         switchedBroker = pick.switched;
       }
+      if (freeMove && !created) {
+        const pick = memberWaFunnel.brokerFromPrefill(row, freeMove);
+        if (pick.broker && pick.broker !== row.broker) changes.broker = pick.broker;
+        switchedBroker = pick.switched;
+      }
       const answers = { ...(row.answers || {}) };
       if (switchedBroker) {
         for (const k of memberWaFunnel.PER_BROKER_ANSWERS) delete answers[k];
@@ -2838,6 +2845,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       }
       // Jalur akun broker dari teks prefill (new | other_ib | unknown_ib): dipakai bila WP belum mengirim tahap.
       if (prefill?.path && answers.jalur !== prefill.path) { answers.jalur = prefill.path; changes.answers = answers; }
+      if (freeMove && answers.jalur !== freeMove.path) { answers.jalur = freeMove.path; changes.answers = answers; }
       if (DEPOSIT_REPORT_RE.test(String(text || '')) && answers.sudah_deposit !== 'sudah') {
         answers.sudah_deposit = 'sudah';
         changes.answers = answers;
@@ -2859,8 +2867,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
     if (!state) {
       state = {
-        lang: prefill?.lang || memberWaFunnel.detectLanguage(firstCustomerText || text), broker: prefill?.broker || null,
-        prefill: Boolean(prefill), prefillBrokerText: prefill?.brokerText || null, answers: prefill?.path ? { jalur: prefill.path } : {}, memberStatus: 'unknown',
+        lang: prefill?.lang || freeMove?.lang || memberWaFunnel.detectLanguage(firstCustomerText || text), broker: prefill?.broker || freeMove?.broker || null,
+        prefill: Boolean(prefill), prefillBrokerText: prefill?.brokerText || null, answers: (prefill || freeMove)?.path ? { jalur: (prefill || freeMove).path } : {}, memberStatus: 'unknown',
       };
       isFirstMessage = dry && !(Array.isArray(transcript) && transcript.length);
     }

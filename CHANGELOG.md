@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **Rosa, pindah IB Valetax: tidak lagi menulis "Tetapkan Akun" + "akun dan balance tetap sama" (tes WA 14 Des).** Pesan siap kirim sudah benar (Ganti Mitra); modelnya menulis ulang memakai kalimat umum tabel/contoh Plan B. Kini: kalimat "balance tetap sama" di playbook dikecualikan untuk Valetax, guidance funnel melarangnya, dan `customer-reply-final` mengganti "Tetapkan Akun" jadi "Ganti Mitra" pada jawaban pindah IB serta membuang janji akun/balance sama bila menu Mitra Saya disebut.
 - **Event `chat_started` tidak lagi menimpa broker pilihan form (kasus #900097: Valetax di form, tercatat HFM karena teks chat).**
   `chatStartedData` hanya mengirim broker dari WP (`answers.wp.broker`); broker tebakan teks chat tidak dikirim. Teks chat
   hanya mengisi broker bila kosong (`brokerFromChat`), dan broker dari WP menang atas isian dari chat (`rememberWpStage`).

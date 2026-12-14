@@ -117,3 +117,21 @@ test('pengingat password: hanya saat meminta data login, tidak dobel, bahasa Ing
   const info = 'Nomor akun trading biasanya ada di email dari broker, Kak.';
   assert.deepEqual(finalizeReply({ text: info }), { text: info, dropped: [] });
 });
+
+/* 14 Des 2026: model menulis ulang pesan pindah IB Valetax dengan "Tetapkan Akun" + janji balance sama. */
+test('Valetax pindah IB: "Tetapkan Akun" jadi "Ganti Mitra", janji akun/balance sama dibuang', () => {
+  const bug = 'Siap kak, akun Valetax yang udah Kakak punya tinggal dipindah ke IB Bull Babe. Akun trading dan balance-nya tetap sama. Caranya: buka *Pengaturan Akun > Mitra Saya*, lalu pakai *Tetapkan Akun* untuk akun trading itu ke mitra Bull Babe, kode IB 7583914.';
+  const out = require('../src/customer-reply-final').finalizeReply({ text: bug }).text;
+  assert.match(out, /Ganti Mitra/);
+  assert.doesNotMatch(out, /Tetapkan Akun/);
+  assert.doesNotMatch(out, /balance/i);
+  assert.match(out, /7583914/);
+});
+
+test('Valetax akun BARU tetap boleh menyebut Tetapkan Akun; Transfer IB broker lain tetap boleh janji akun sama', () => {
+  const { finalizeReply } = require('../src/customer-reply-final');
+  const open = 'Untuk akun baru: buka akun Valetax, lalu di Mitra Saya pakai Tetapkan Akun untuk membuat akun trading baru.';
+  assert.equal(finalizeReply({ text: open }).text, open);
+  const vantage = 'Akun trading dan balance-nya tetap sama. Caranya: buka Profile > Transfer IB/CPA, lalu isi kode IB 36012709.';
+  assert.equal(finalizeReply({ text: vantage }).text, vantage);
+});

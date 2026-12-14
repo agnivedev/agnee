@@ -189,11 +189,17 @@ async function deliverImages({ urls = [], caption = '', send, download = downloa
 }
 
 /** Keterangan singkat di bawah gambar, bahasa mengikuti chat. */
-function captionText({ lang = 'id', broker = '', similar = false, kind = 'move' } = {}) {
+function captionText({ lang = 'id', broker = '', similar = false, kind = 'move', support = false } = {}) {
   if (kind === 'open') {
     return lang === 'en'
       ? `Here is an example of the account opening page in the ${broker} portal, so you can see where to start.`
       : `Ini contoh halaman buka akun di portal ${broker}, Kak, biar lebih kebayang langkahnya.`;
+  }
+  // support: portal tanpa menu pindah IB; gambar menunjukkan tempat menghubungi support untuk meminta pindah.
+  if (support) {
+    return lang === 'en'
+      ? `Here is where to reach ${broker} support in the portal, so you can ask them to move your IB.`
+      : `Ini tempat menghubungi support ${broker} di portalnya, Kak, buat minta pindah IB.`;
   }
   // similar: gambar dari portal satu keluarga; tampilan di portal broker ini bisa sedikit berbeda.
   if (similar) {

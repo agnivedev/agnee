@@ -243,6 +243,23 @@ function phoneOf(value) {
 /** Langkah berikutnya saat data member tidak terbaca: sesuai playbook ("Tim bisa membantu menghubungkan akun"). */
 const SAFE_NEXT = 'Minta email login broker dan nomor akun trading dalam satu pesan, dengan "(jangan kirim password ya)". Kalau sudah dikirim: "Siap kak, kami cek yah", lalu teruskan ke tim. Jangan sebut alasan data belum terbaca.';
 
+/** Data sudah dikirim member di percakapan ini (email login broker + nomor akun): jangan diminta lagi (S7, 14 Des 2026). */
+const DATA_SENT_NEXT = 'Email login broker dan nomor akun trading SUDAH dikirim member di percakapan ini: JANGAN minta lagi. Jawab jujur dan singkat: statusnya belum terlihat dari chat ini; pengecekan akun berjalan otomatis dan hasilnya muncul di web app Bull Babe (tab Connect). Jangan menjanjikan waktu, jangan menulis "kami cek yah" atau "aku teruskan ke tim", jangan sebut alasan data belum terbaca.';
+
+/** Email dan nomor akun sama-sama pernah ditulis member (boleh di pesan berbeda). */
+function credentialsShared(texts) {
+  let email = false;
+  let account = false;
+  for (const t of texts || []) {
+    const d = memberWaFunnel.extractCheckData(t);
+    email = email || d.email;
+    account = account || Boolean(d.account);
+  }
+  return email && account;
+}
+
+const withNext = (result, dataSent) => (dataSent && typeof result?.pesan === 'string' ? { ...result, pesan: result.pesan.replace(SAFE_NEXT, DATA_SENT_NEXT) } : result);
+
 const num = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) / 100 : null);
 const text = (v, max = 60) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
 
@@ -352,12 +369,12 @@ async function lookup(cfg, phone, { fetchImpl = fetch, now = Date.now() } = {}) 
 const cache = new Map(); // `${companyId}|${phone}` -> { at, result }
 
 /** Sekali per menit per nomor; kegagalan tidak di-cache. */
-async function check(cfg, { companyId, phone }, opts = {}) {
-  if (!phone) return { status: 'gagal', pesan: `Data member belum terbaca dari chat ini. ${SAFE_NEXT}`, rahasia: 'Nomor chat tidak terbaca (alamat @lid tanpa pemetaan nomor).' };
+async function check(cfg, { companyId, phone, dataSent = false }, opts = {}) {
+  if (!phone) return withNext({ status: 'gagal', pesan: `Data member belum terbaca dari chat ini. ${SAFE_NEXT}`, rahasia: 'Nomor chat tidak terbaca (alamat @lid tanpa pemetaan nomor).' }, dataSent);
   const key = `${companyId}|${phone}`;
   const now = Date.now();
   const hit = cache.get(key);
-  if (hit && now - hit.at < LOOKUP_CACHE_MS) return hit.result;
+  if (hit && now - hit.at < LOOKUP_CACHE_MS) return withNext(hit.result, dataSent);
   let result;
   try {
     result = shapeResult(await lookup(cfg, phone, opts));
@@ -368,7 +385,7 @@ async function check(cfg, { companyId, phone }, opts = {}) {
     cache.set(key, { at: now, result });
     if (cache.size > 2000) cache.delete(cache.keys().next().value);
   }
-  return result;
+  return withNext(result, dataSent);
 }
 
 function toolSpec({ run }) {
@@ -396,6 +413,6 @@ const GUIDE = [
 
 module.exports = {
   STAGES, STAGE_ALIAS, knownStage, STEPS, ORDERED_STEPS, INDEPENDENT_STEPS, stepRank, stepChain, STAGE_BY_STEP, welcomeText, rank, stageForEvent, pipelineFor, contextSection,
-  readConfig, enabledFor, phoneOf, shapeResult, lookup, check, toolSpec, GUIDE,
+  readConfig, enabledFor, phoneOf, shapeResult, lookup, check, toolSpec, GUIDE, SAFE_NEXT, DATA_SENT_NEXT, credentialsShared,
   _cache: cache,
 };

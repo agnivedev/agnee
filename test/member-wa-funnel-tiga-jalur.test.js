@@ -117,15 +117,15 @@ test('broker_move: tiap broker yang jalurnya tercatat memakai kode IB-nya; kode 
     assert.match(step.message, new RegExp(code), key);
     assert.ok(playbook.includes(code), `${key}: kode ${code} harus ada di playbook`);
   }
-  assert.deepEqual(Object.keys(f.MOVE_IB).sort(), Object.keys(expected).sort());
+  assert.deepEqual(Object.keys(f.MOVE_IB).filter((k) => !f.MOVE_IB[k].support).sort(), Object.keys(expected).sort());
   // Valetax (12 Des 2026): Ganti Mitra; Tetapkan Akun = akun trading baru di bawah mitra lain, bukan pindah IB.
   const vx = f.nextStep(other({ broker: 'valetax', wp: { stage: 'broker_move' } })).message;
   assert.match(vx, /Ganti Mitra/);
   assert.doesNotMatch(vx, /Tetapkan Akun/);
 });
 
-test('broker_move: jalur belum tercatat (Exness, HFM, KVB, Dupoin, Mahadana) -> jujur, teruskan ke tim, tanpa mengarang dan tanpa link daftar', () => {
-  for (const key of ['exness', 'hfm', 'kvb', 'dupoin', 'mahadana']) {
+test('broker_move: jalur belum tercatat (Mahadana) -> jujur, teruskan ke tim, tanpa mengarang dan tanpa link daftar', () => {
+  for (const key of ['mahadana']) {
     const step = f.nextStep(other({ broker: key, wp: { stage: 'broker_move' } }));
     assert.equal(step.key, 'broker_move_tim', key);
     assert.match(step.message, /teruskan ke tim/, key);
@@ -201,7 +201,7 @@ test('broker_check: hasil cek bull_babe -> wizard Hubungkan; belum -> langkah pi
 });
 
 test('broker_check: broker jalur belum tercatat + belum/tidak bisa dicek -> teruskan ke tim', () => {
-  const step = f.nextStep(unknown({ broker: 'exness', answers: { ib_status: 'tidak_bisa_dicek' }, wp: { stage: 'broker_check' } }));
+  const step = f.nextStep(unknown({ broker: 'mahadana', answers: { ib_status: 'tidak_bisa_dicek' }, wp: { stage: 'broker_check' } }));
   assert.equal(step.key, 'broker_move_tim');
   assert.match(step.message, /teruskan ke tim/);
 });
@@ -256,3 +256,22 @@ test('sambutan langkah password: jalur sudah-punya-akun tidak mengirim link daft
   // Jalur new tidak berubah.
   assert.match(mf.welcomeText({ step: 'password', name: 'Tes', language: 'id', broker: 'Vantage', url: 'https://bullbabecapital.com/go/vantage/' }), URL_RE);
 });
+
+// Chat uji …2800 14 Des 2026 (S3-S5): Exness/HFM/KVB/Dupoin dijawab "belum kucek langsung, aku teruskan ke tim" tanpa panduan.
+// Portal-portal ini tak punya menu pindah IB; jalurnya lewat support broker (manifest situs, bullbabe PR #137).
+const SUPPORT = { exness: 'my.extrade.global', hfm: 'my.hfmtrade-ind.com', kvb: 'portal.kvb.co.id', dupoin: 'portal.dupoin.co.id' };
+for (const [key, host] of Object.entries(SUPPORT)) {
+  test(`broker_move ${key} tanpa data WP (chat @lid): jalur support + link + 1 gambar, bukan "teruskan ke tim"`, () => {
+    const st = { lang: 'id', broker: key, prefill: true, hasPhone: false, memberKnown: false, isFirstMessage: false, answers: { jalur: 'other_ib' } };
+    const step = f.nextStep(st);
+    assert.equal(step.key, 'broker_move');
+    assert.match(step.message, new RegExp(host.replace(/\./g, '\\.')));
+    assert.match(step.message, /minta support memindahkan akunmu ke IB Bull Babe Capital/);
+    assert.doesNotMatch(step.message, /belum kucek|teruskan ke tim|Transfer IB|kode IB \d|tetap sama/);
+    const plan = f.guideImagePlan(st);
+    assert.equal(plan.urls.length, 1);
+    assert.match(plan.urls[0], new RegExp(`/${key}\\.jpg$`));
+    assert.match(plan.caption, /support/);
+    assert.equal(f.guideImagePlan({ ...st, answers: { ...st.answers, guide_image_sent: key } }), null, 'sekali per broker per chat');
+  });
+}

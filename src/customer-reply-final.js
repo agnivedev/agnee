@@ -18,6 +18,7 @@
 
 const sentenceSplit = require('./sentences');
 const callGuard = require('./call-request-guard');
+const reaskGuard = require('./credentials-reask-guard');
 
 // "customer" yang dibicarakan sebagai pihak ketiga dalam catatan untuk staf. Sengaja sempit: Beweix
 // menjual Agnee dan balasannya sah menyebut "customer" milik calon pengguna ("hanya ke customer yang
@@ -169,6 +170,8 @@ function finalizeReply(input = {}) {
 function finalizeCore({ text, history = [], departmentNames = [], openQuestion = false, customerText = '' } = {}) {
   const called = callGuard.scrubCallPromise({ text, customerText, split: sentenceSplit.split });
   if (called.dropped.length) return { text: called.text, dropped: called.dropped };
+  const reasked0 = reaskGuard.scrubReask({ text, history, customerText, split: sentenceSplit.split });
+  if (reasked0.dropped.length) return { text: reasked0.text, dropped: reasked0.dropped };
   const original = String(text || '');
   if (!original.trim()) return { text: original || null, dropped: [] };
   const deptRe = departmentPattern(departmentNames);

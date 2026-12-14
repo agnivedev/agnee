@@ -1,0 +1,56 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { finalizeReply } = require('../src/customer-reply-final');
+const { credentialsShared, FALLBACK } = require('../src/credentials-reask-guard');
+const mf = require('../src/member-funnel');
+
+// Bull Babe 14 Des 2026, S7 (chat uji …2800).
+const HISTORY = [
+  { role: 'user', content: 'email saya dewi.trade@gmail.com, nomor akun 12345678' },
+  { role: 'assistant', content: 'Siap kak, kami cek yah.' },
+];
+const ASK = 'akunnya apakah sudah bisa';
+const LOOP = 'Kak, aku belum bisa lihat statusnya dari sini. Boleh kirim email login broker dan nomor akun tradingnya lagi (jangan kirim password ya)?';
+
+test('credentialsShared: email dan nomor akun boleh di pesan berbeda', () => {
+  assert.equal(credentialsShared(['email saya a@b.co', 'akun 1234567']), true);
+  assert.equal(credentialsShared(['email saya a@b.co']), false);
+  assert.equal(credentialsShared(['akun 1234567']), false);
+  assert.equal(credentialsShared(['hp 081234567890 a@b.co']), false, 'nomor HP bukan nomor akun');
+});
+
+test('S7: email+nomor sudah ada, minta ulang dibuang diganti jawaban jujur', () => {
+  const out = finalizeReply({ text: LOOP, history: HISTORY, customerText: ASK });
+  assert.equal(out.text, FALLBACK);
+  assert.doesNotMatch(out.text, /kirim email|teruskan ke tim|kami cek/i);
+  assert.ok(out.dropped.some((d) => d.code === 'reask_credentials'));
+});
+
+test('S7: "kami cek yah / aku teruskan ke tim" setelah data diterima dibuang', () => {
+  const out = finalizeReply({ text: 'Siap kak, kami cek yah. Aku teruskan ke tim ya.', history: HISTORY, customerText: 'ini email saya a@b.co nomor akun 7654321 broker HFM' });
+  assert.equal(out.text, FALLBACK);
+});
+
+test('data belum lengkap: permintaan email/nomor akun tetap boleh', () => {
+  const text = 'Boleh kirim email login broker dan nomor akun tradingnya (jangan kirim password ya)?';
+  assert.deepEqual(finalizeReply({ text, history: [], customerText: 'akunnya apakah sudah bisa' }), { text, dropped: [] });
+  assert.deepEqual(finalizeReply({ text, history: [{ role: 'user', content: 'email saya a@b.co' }], customerText: 'sudah belum?' }), { text, dropped: [] });
+});
+
+test('bukan soal akun broker (email + nomor pesanan): tidak disentuh', () => {
+  const text = 'Baik kak, saya teruskan ke tim ya.';
+  assert.deepEqual(finalizeReply({ text, history: [{ role: 'user', content: 'email saya a@b.co' }], customerText: 'nomor pesanan 123456' }), { text, dropped: [] });
+});
+
+test('cek_member tak terbaca + data sudah dikirim: arahan tidak lagi menyuruh minta data', async () => {
+  const cfg = { url: 'https://x.test/m', secret: 's', company: 'c1' };
+  const noPhone = await mf.check(cfg, { companyId: 'c1', phone: '', dataSent: false });
+  assert.ok(noPhone.pesan.includes(mf.SAFE_NEXT));
+  const sent = await mf.check(cfg, { companyId: 'c1', phone: '', dataSent: true });
+  assert.ok(sent.pesan.includes(mf.DATA_SENT_NEXT));
+  assert.doesNotMatch(sent.pesan, /Minta email login broker/);
+  assert.match(sent.pesan, /JANGAN minta lagi/);
+  assert.match(sent.pesan, /tab Connect/);
+});

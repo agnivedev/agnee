@@ -1,6 +1,15 @@
 ## [Unreleased]
 
 ### Fixed
+- **Rosa: pindah IB Exness/HFM/KVB/Dupoin kini dijawab dengan panduan, bukan "belum kucek, aku teruskan ke tim" (S3-S5, 14 Des 2026).**
+  Chat @lid yang belum terpetakan ke WP memakai `STATIC_GUIDES` + `MOVE_IB`, dan keempat broker itu tak punya entri. Ditambah
+  entri (link + 1 gambar, salinan manifest situs bullbabe PR #137; jalur = minta support broker memindahkan ke IB Bull Babe
+  Capital, tanpa kode IB karangan, tanpa janji "akun tetap sama") dan keterangan gambar khusus support. Tabel Plan B di
+  `umum.md` untuk keempat broker disesuaikan. Mahadana tetap "teruskan ke tim"; Ultima tidak diubah (manifest dan `MOVE_IB` bertentangan).
+- **Rosa tidak lagi meminta ulang email + nomor akun yang sudah dikirim (S7, 14 Des 2026).**
+  Akar: hasil `cek_member` untuk chat @lid tanpa nomor selalu membawa arahan "minta email dan nomor akun, lalu 'kami cek yah', teruskan ke tim"
+  (`SAFE_NEXT`) walau datanya sudah ada. Kini arahan sadar-data (`DATA_SENT_NEXT`: jawab jujur, pengecekan berjalan otomatis, hasil di app tab
+  Connect, tanpa janji waktu) dan pagar akhir `src/credentials-reask-guard.js` membuang permintaan ulang dan "kami cek yah / aku teruskan ke tim".
 - **Rosa, pindah IB Valetax: tidak lagi menulis "Tetapkan Akun" + "akun dan balance tetap sama" (tes WA 14 Des).** Pesan siap kirim sudah benar (Ganti Mitra); modelnya menulis ulang memakai kalimat umum tabel/contoh Plan B. Kini: kalimat "balance tetap sama" di playbook dikecualikan untuk Valetax, guidance funnel melarangnya, dan `customer-reply-final` mengganti "Tetapkan Akun" jadi "Ganti Mitra" pada jawaban pindah IB serta membuang janji akun/balance sama bila menu Mitra Saya disebut.
 - **Rosa tidak lagi mengiyakan telepon atau berjanji "teruskan ke tim" saat customer minta ditelepon (S9, 14 Des 2026).**
   Customer: "atau telepon saya aja"; Rosa: "Bisa, Kak ... saya teruskan konteks ini ke tim terkait agar Anda tidak perlu mengulang".

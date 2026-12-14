@@ -160,14 +160,14 @@ Link daftar memakai alamat resmi situs `bullbabecapital.com/go/<broker>/` (diali
 | Broker | Link daftar | Jalur Move IB | Proses |
 |---|---|---|---|
 | Valetax | https://bullbabecapital.com/go/valetax/ | Pengaturan Akun > Mitra Saya > "Ganti Mitra" ke IB Bull Babe (kode 7583914); bukan "Tetapkan Akun" | Otomatis |
-| Exness | https://bullbabecapital.com/go/exness/ | Belum tercatat: teruskan ke tim | Otomatis |
+| Exness | https://bullbabecapital.com/go/exness/ | Lewat Pusat Dukungan Exness: minta support memindahkan ke IB Bull Babe Capital (panduan gambar + link dikirim otomatis; kode IB belum tercatat) | Otomatis |
 | PU Prime | https://bullbabecapital.com/go/pu-prime/ | Profile > Transfer IB/CPA ke 27136264 (sekali per 72 jam, posisi terbuka harus ditutup) | Otomatis |
 | VT Markets | https://bullbabecapital.com/go/vt-markets/ | Profile > Transfer IB/CPA, isi kode IB 34904799 | Otomatis |
 | Vantage | https://bullbabecapital.com/go/vantage/ | Profile > Transfer IB/CPA (secure.vantagemarkets.com/profile/transfer-ib-affiliate) ke 36012709 | Otomatis |
 | Ultima | https://bullbabecapital.com/go/ultima/ | Profile > Transfer IB/CPA, isi kode IB 33823763 | Otomatis |
-| HFM | https://bullbabecapital.com/go/hfm/ | Saat membuat akun trading baru di HFM, isi IB ID 393892. Akun lama: teruskan ke tim | Otomatis |
-| KVB | https://bullbabecapital.com/go/kvb/ | Belum tercatat: teruskan ke tim | Terpandu tim |
-| Dupoin | https://bullbabecapital.com/go/dupoin/ | Belum tercatat: teruskan ke tim | Terpandu tim |
+| HFM | https://bullbabecapital.com/go/hfm/ | Saat membuat akun trading baru di HFM, isi IB ID 393892. Akun lama: lewat support HFM (myHF > Hubungi Kami), minta pindah ke IB Bull Babe Capital; panduan gambar + link dikirim otomatis | Otomatis |
+| KVB | https://bullbabecapital.com/go/kvb/ | Lewat Obrolan Langsung > Customer Service KVB: minta pindah ke IB Bull Babe Capital (panduan gambar + link dikirim otomatis; kode IB belum tercatat) | Terpandu tim |
+| Dupoin | https://bullbabecapital.com/go/dupoin/ | Lewat Message > Customer Support Dupoin: minta pindah ke IB Bull Babe Capital (panduan gambar + link dikirim otomatis; kode IB belum tercatat) | Terpandu tim |
 | Mahadana | https://bullbabecapital.com/go/mahadana/ | Belum tercatat: teruskan ke tim | Terpandu tim |
 | TMGM | Ditunda, belum bisa didaftarkan | - | Ditunda |
 
@@ -239,7 +239,7 @@ Mau ganti MT4 ke MT5 di broker yang sama (contoh paling sering: Valetax):
 
 Salah nomor akun saja (broker sama): tap "Ganti akun", lalu "Tambah nomor akun" dan isi nomor yang benar. Hanya bila email broker yang terdaftar salah, jalur terakhirnya "Lepas akun", lalu tambahkan akun dengan email yang benar di Connect account.
 
-Hal yang belum diputuskan, jangan dijawab dari ingatan: jalur Move IB untuk Exness, HFM akun lama, KVB, Dupoin, Mahadana, dan jalur ganti akun di broker selain yang tertulis di atas. Untuk itu katakan "Aku teruskan ke tim ya."
+Hal yang belum diputuskan, jangan dijawab dari ingatan: jalur Move IB untuk Mahadana, dan jalur ganti akun di broker selain yang tertulis di atas. Untuk itu katakan "Aku teruskan ke tim ya."
 
 Kalau member tetap butuh bantuan tim: kumpulkan broker, nomor akun lama, nomor akun baru, dan apakah akun baru sudah di bawah IB Bull Babe. Jangan minta password, PIN, atau OTP. Jangan memakai kata "gagal" atau "ditolak"; beri langkah berikutnya.
 

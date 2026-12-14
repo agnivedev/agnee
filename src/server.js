@@ -6213,6 +6213,50 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
   }
 
   /**
+   * Sesudah sambutan pendaftar baru (template WP / teks bawaan) terkirim: foto buka akun broker yang dipilih, dengan keterangan
+   * yang menyebut app = web app di browser. Sekali per broker per chat (answers.guide_open_sent, penanda yang sama dengan
+   * gambar buka akun dari AI), 1-2 foto dari WP/STATIC_OPEN_GUIDES; broker tanpa foto = tidak kirim (tanpa tebakan).
+   * Gagal hanya dicatat; sambutan sudah terkirim. Pemanggil sudah lolos proactiveSendBlocked.
+   */
+  async function sendWelcomeOpenGuide(companyId, chatId, lead) {
+    try {
+      if (config.demoMode || !database.pool) return { sent: false, reason: 'not_applicable' };
+      const st = memberWaFunnelStore.createStore(database.pool);
+      const keyGuess = lead.broker ? memberWaFunnel.brokerKey(lead.broker) : null;
+      const { row } = await st.ensure(companyId, chatId, { broker: keyGuess, lang: lead.language });
+      const plan = memberWaFunnel.welcomeOpenGuidePlan(lead, row?.answers || {});
+      if (plan.skip) {
+        app.log.info({ companyId, chatId, alasan: plan.skip }, 'Foto buka akun sambutan: dilewati');
+        return { sent: false, reason: plan.skip };
+      }
+      const key = plan.key;
+      const context = { companyId, chatId, broker: key };
+      const { delivered, failed } = await memberGuideImage.deliverImages({
+        urls: plan.urls, log: app.log, context, filenameBase: `buka-akun-${key}`, photosEnabled: chromiumPhotosEnabled(),
+        caption: plan.caption,
+        send: async ({ caption, attachment, asDocument }) => {
+          const sent = await sendOutbound(companyId, chatId, caption, { attachment, asDocument });
+          await database.recordOutboundReply({
+            chatId, messageId: sent?.messageId || sent?.id?._serialized || null, author: 'ai', body: guideImages.outboundBody({ title: `Buka akun ${key}`, caption }), inReplyTo: null,
+          }, companyId).catch((error) => app.log.warn({ err: error }, 'Foto buka akun sambutan terkirim tapi tidak tercatat'));
+          return sent;
+        },
+      });
+      if (!delivered) {
+        app.log.warn({ ...context, failed }, 'Foto buka akun sambutan: tidak ada yang terkirim; penanda tidak dipasang');
+        return { sent: false, reason: 'send_failed' };
+      }
+      const cur = await st.get(companyId, chatId);
+      await st.patch(companyId, chatId, { answers: { ...(cur?.answers || {}), guide_open_sent: key } });
+      app.log.info({ ...context, delivered, failed }, 'Foto buka akun sambutan: terkirim, penanda dipasang');
+      return { sent: true, delivered };
+    } catch (error) {
+      app.log.warn({ err: error?.message, companyId, chatId }, 'Foto buka akun sambutan gagal (sambutan teks sudah terkirim)');
+      return { sent: false, reason: 'error' };
+    }
+  }
+
+  /**
    * Siapa pemilik request ini dan secret mana yang berlaku. Rute per company:
    * company/secret tidak ada, dimatikan, atau belum punya secret -> 404 yang sama
    * dengan "company tidak ada", supaya slug tidak bisa ditebak. Mengembalikan
@@ -6360,6 +6404,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         text = memberFunnel.welcomeText({ step: lead.step, name: lead.name, language: lead.language, intro: claim.first, ...extra });
       }
       await sendLeadMessage(companyId, chatId, text);
+      if (!lead.step) await sendWelcomeOpenGuide(companyId, chatId, lead);
     } catch (error) {
       if (stepClaimed) await releaseWelcomeStep(ctx, companyId, chatId, lead.step);
       // Lead sudah tercatat. Pesan gagal (nomor belum tersambung, di luar jendela 24 jam Cloud API) tidak boleh membuat pengirim mencoba terus.

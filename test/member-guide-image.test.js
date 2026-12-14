@@ -116,8 +116,8 @@ test('guideImagePlan: tidak ada URL / sudah pernah dikirim / bukan langkah pinda
   assert.ok(f.guideImagePlan({ ...check, answers: { jalur: 'unknown_ib', ib_status: 'belum' } }));
   assert.ok(f.guideImagePlan({ ...check, answers: { jalur: 'unknown_ib', ib_status: 'tidak_bisa_dicek' } }));
   assert.equal(f.guideImagePlan({ ...check, answers: { jalur: 'unknown_ib', ib_status: 'bull_babe' } }), null);
-  // Broker tanpa jalur pindah tercatat (Exness): diteruskan ke tim, tanpa gambar.
-  assert.equal(f.guideImagePlan({ ...base, broker: 'exness', wp: { ...base.wp, broker: 'exness' } }), null);
+  // Broker tanpa jalur pindah tercatat (Mahadana): diteruskan ke tim, tanpa gambar.
+  assert.equal(f.guideImagePlan({ ...base, broker: 'mahadana', wp: { ...base.wp, broker: 'mahadana' } }), null);
   // Pendaftar baru / sudah Connected.
   // (gambar PINDAH IB tidak ikut di broker_signup; gambar buka akun punya rencana sendiri: test/member-open-guide.test.js)
   assert.notEqual(f.guideImagePlan({ ...base, wp: { stage: 'broker_signup', broker: 'vantage', guide_image_url: URL_OK }, answers: {} })?.kind, 'move');

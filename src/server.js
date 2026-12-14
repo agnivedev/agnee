@@ -3319,7 +3319,12 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       }
       const memberCfg = memberFunnel.readConfig();
       if (memberFunnel.enabledFor(memberCfg, { companyId, slug: companyConfig?.slug })) {
-        memberTools = [memberFunnel.toolSpec({ run: () => memberFunnel.check(memberCfg, { companyId, phone: memberPhone }) })];
+        memberTools = [memberFunnel.toolSpec({ run: async () => {
+          // Email + nomor akun yang sudah dikirim member tidak diminta lagi (S7, 14 Des 2026).
+          const rows = canCall('listRecentChatTexts') ? await database.listRecentChatTexts(companyId, chatId, 12).catch(() => []) : [];
+          const dataSent = memberFunnel.credentialsShared([...rows.filter((r) => !r.fromMe).map((r) => r.body), text]);
+          return memberFunnel.check(memberCfg, { companyId, phone: memberPhone, dataSent });
+        } })];
         // ajukan_connect: pengajuan akun broker dari chat (dua langkah, persetujuan ditegakkan di kode).
         const connectCfg = memberConnect.readConfig();
         if (database.pool && memberConnect.enabledFor(connectCfg, { companyId, slug: companyConfig?.slug })) {

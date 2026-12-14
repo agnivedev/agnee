@@ -63,6 +63,13 @@ const STATIC_GUIDES = {
   // Valetax (manifest situs, dicek 14 Des 2026): halaman Mitra Saya + gambar "Ganti Mitra". Dulu tak ada di sini, jadi
   // chat @lid yang belum terpetakan ke WP (S1 Hanny 14 Des) tidak mendapat link maupun gambar.
   valetax: { link: 'https://ma.valetax-indonesia.com/user/settings/partner', images: ['valetax.jpg'] },
+  // Portal tanpa menu pindah IB sendiri: pindah lewat support broker (manifest situs, bullbabe PR #137, dicek 14 Des 2026).
+  // Tanpa kode IB: yang tercatat hanya tempat menghubungi support. Ultima TIDAK dimasukkan: manifest dan MOVE_IB saling
+  // bertentangan (lihat PR), menunggu keputusan Hanny.
+  exness: { link: 'https://my.extrade.global/pa/support_hub/help_center', images: ['exness.jpg'], support: true },
+  hfm: { link: 'https://my.hfmtrade-ind.com/', images: ['hfm.jpg'], support: true },
+  kvb: { link: 'https://portal.kvb.co.id/im', images: ['kvb.jpg'], support: true },
+  dupoin: { link: 'https://portal.dupoin.co.id/im', images: ['dupoin.jpg'], support: true },
 };
 
 /*
@@ -389,6 +396,34 @@ const MOVE_IB = {
     id: 'buka Profile > Transfer IB/CPA (secure.vantagemarkets.com/profile/transfer-ib-affiliate), lalu isi kode IB 36012709',
     en: 'open Profile > Transfer IB/CPA (secure.vantagemarkets.com/profile/transfer-ib-affiliate) and enter IB code 36012709',
   },
+  exness: {
+    id: 'portal Exness belum punya menu pindah IB sendiri: buka Pusat Dukungan, tekan Buat laporan atau Mulai chat, lalu minta support memindahkan akunmu ke IB Bull Babe Capital',
+    en: 'the Exness portal has no Move IB menu of its own: open the Support Hub, press Create a report or Start chat, then ask support to move your account to the Bull Babe Capital IB',
+    sameAccount: false,
+    support: true,
+    linkLabel: { id: 'halaman Pusat Dukungan Exness', en: 'Exness Support Hub page' },
+  },
+  hfm: {
+    id: 'portal myHF belum punya menu pindah IB sendiri: tekan ikon Hubungi Kami di bagian atas, lalu kirim email ke support HFM atau pakai live chat (tombol merah di kanan bawah) dan minta support memindahkan akunmu ke IB Bull Babe Capital',
+    en: 'myHF has no Move IB menu of its own: press the Contact Us icon at the top, then email HFM support or use live chat (the red button at the bottom right) and ask them to move your account to the Bull Babe Capital IB',
+    sameAccount: false,
+    support: true,
+    linkLabel: { id: 'halaman myHF HFM', en: 'HFM myHF page' },
+  },
+  kvb: {
+    id: 'portal KVB belum punya menu pindah IB sendiri: buka Obrolan Langsung, pilih Customer Service, lalu minta support memindahkan akunmu ke IB Bull Babe Capital',
+    en: 'the KVB portal has no Move IB menu of its own: open Live Chat, pick Customer Service, then ask them to move your account to the Bull Babe Capital IB',
+    sameAccount: false,
+    support: true,
+    linkLabel: { id: 'halaman Obrolan Langsung KVB', en: 'KVB Live Chat page' },
+  },
+  dupoin: {
+    id: 'portal Dupoin belum punya menu pindah IB sendiri: buka menu Message, pilih Customer Support, lalu minta support memindahkan akunmu ke IB Bull Babe Capital',
+    en: 'the Dupoin portal has no Move IB menu of its own: open Message, pick Customer Support, then ask them to move your account to the Bull Babe Capital IB',
+    sameAccount: false,
+    support: true,
+    linkLabel: { id: 'halaman Customer Support Dupoin', en: 'Dupoin Customer Support page' },
+  },
   ultima: {
     id: 'buka Profile > Transfer IB/CPA, lalu isi kode IB 33823763',
     en: 'open Profile > Transfer IB/CPA and enter IB code 33823763',
@@ -552,7 +587,7 @@ function guideImagePlan(state = {}) {
   const urls = guideAssets(state).images;
   if (!urls.length || !bk || state.answers?.guide_image_sent === key) return null;
   if (!ACCOUNT_PATH_STAGES.includes(accountPath(state)) || nextStep(state).key !== 'broker_move') return null;
-  return { urls, brokerKey: key, id: `ib-move:${key}`, kind: 'move', marker: 'guide_image_sent', filenameBase: `pindah-ib-${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, similar: Boolean(STATIC_GUIDES[key]?.similar) }) };
+  return { urls, brokerKey: key, id: `ib-move:${key}`, kind: 'move', marker: 'guide_image_sent', filenameBase: `pindah-ib-${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, similar: Boolean(STATIC_GUIDES[key]?.similar), support: Boolean(STATIC_GUIDES[key]?.support) }) };
 }
 
 /* ── Link dan gambar per topik (PR situs #140, 14 Des 2026) ───────────── */

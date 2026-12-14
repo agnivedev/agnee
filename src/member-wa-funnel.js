@@ -572,18 +572,21 @@ function requiredGuideLink(state = {}) {
   const link = memberGuideImage.safeLinkUrl(guideAssets(state).link);
   if (!link) return null;
   const label = MOVE_IB[key]?.linkLabel?.[lang] || (lang === 'en' ? 'Transfer IB page' : 'halaman Transfer IB');
-  return { link, line: lang === 'en' ? `Open the ${label} here: ${link}` : `Buka ${label} di sini: ${link}` };
+  return { link, line: lang === 'en' ? `Open the ${label} here: ${link}` : `Buka ${label} di sini: ${link}`, message: nextStep(state).message };
 }
 
 /**
  * Pagar: balasan yang menjelaskan langkah pindah IB tetapi tanpa link panduan diberi satu baris link. Tidak menambah bila
  * link sudah ada di balasan, sudah pernah dikirim di percakapan ini, atau balasan bukan soal pindah IB.
  */
-function ensureGuideLink({ text, required, history = [] } = {}) {
+function ensureGuideLink({ text, required, history = [], customerText = '' } = {}) {
   const out = String(text || '');
   if (!required?.link || !out.trim()) return { text: out, added: false };
   if (out.includes(required.link)) return { text: out, added: false };
   if ((history || []).some((h) => h?.role === 'assistant' && String(h?.content ?? '').includes(required.link))) return { text: out, added: false };
+  // Member baru menekan tombol "sudah punya akun X, tapi masih di IB lain" dan pesan siap kirim belum pernah terkirim: pesan itu
+  // yang dikirim (kode), bukan tiruan model dari balasan lama di riwayat (retest …2800: "belum kucek langsung / aku teruskan ke tim").
+  if (required.message && detectPrefill(customerText)?.path === 'other_ib') return { text: required.message, added: true, replaced: true };
   if (!MOVE_TALK.test(out)) return { text: out, added: false };
   return { text: `${out.trimEnd()}\n\n${required.line}`, added: true };
 }
@@ -698,6 +701,9 @@ function topicNote(state = {}, plans = []) {
 function existingAccountStep(path, state, { lang, bk, guidance }) {
   const a = state.answers || {};
   const key = state.broker;
+  // Broker "terpandu tim" (KVB, Dupoin) yang jalur pindah IB-nya tercatat: arahan umum "kirim link daftar ... lalu Aku teruskan ke tim ya"
+  // bertentangan dengan pesan pindah IB dan membuat model memilih "teruskan ke tim" (retest …2800, 14 Des 2026).
+  if (moveIbRoute(key, lang)) guidance = guidance.filter((g) => !/diproses terpandu tim/.test(g));
   const common = [
     ...guidance,
     `Member SUDAH punya akun ${bk.name} (dia sendiri yang bilang lewat teks pendaftaran). Jangan kirim link daftar baru dan jangan minta dia membuka akun baru. Status pending / "belum ada akun broker" di cek_member hanyalah tempat kosong dari Sign up di situs, bukan kebenaran akun ${bk.name} miliknya: abaikan untuk jalur ini.`,
@@ -720,9 +726,11 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
         route
           ? `Balasan di tahap ini: langkah pindah IB ${bk.name} dari pesan di atas (kirim apa adanya, tanpa tambahan pertanyaan), diakhiri satu aksi: kabari kalau sudah dipindah. Sesudah member bilang sudah dipindah, panggil catat_funnel sudah_pindah_ib=sudah.`
           : `Jalur pindah IB ${bk.name} BELUM tercatat: katakan jujur bahwa kamu teruskan ke tim, minta email login broker dan nomor akun trading (bukan password) lewat pesan di atas, jangan mengarang jalur, jangan menawarkan link daftar baru kecuali member sendiri minta akun baru.`,
-        MOVE_IB[key]?.sameAccount === false
+        key === 'valetax'
           ? `${bk.name}: tulis menu persis "Ganti Mitra" seperti di pesan di atas. JANGAN menulis "Tetapkan Akun" (itu membuat akun trading BARU, bukan pindah IB) dan JANGAN menjanjikan "akun/balance tetap sama": Ganti Mitra memindahkan seluruh aktivitas akun ke mitra baru. Kalimat "Akun trading dan balance tetap sama" dari contoh/tabel playbook TIDAK berlaku untuk ${bk.name}.`
-          : '',
+          : (MOVE_IB[key]?.support
+            ? `${bk.name}: portalnya tidak punya menu pindah IB sendiri. Jalurnya = minta support ${bk.name} memindahkan akun ke IB Bull Babe Capital, persis seperti di pesan di atas (lengkap dengan link). JANGAN menulis "belum kucek langsung", JANGAN mengganti langkah ini dengan "aku teruskan ke tim", jangan menulis "Ganti Mitra" atau "Transfer IB/CPA", dan JANGAN menjanjikan "akun/balance tetap sama".`
+            : ''),
         'Kalau pesan itu sudah terkirim di chat ini, jangan kirim ulang: jawab pertanyaan member singkat dan arahkan ke langkah yang belum.',
         route ? 'Jangan memakai kalimat lama dari contoh Plan B ("ini jalur cepatnya ... pilih Sudah, tapi di bawah IB lain"): pesan di atas yang berlaku, lengkap dengan link Transfer IB dan link app.' : '',
       ].filter(Boolean),

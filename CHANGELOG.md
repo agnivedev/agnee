@@ -1,6 +1,10 @@
 ## [Unreleased]
 
 ### Fixed
+- **Pagar "kredensial sudah dikirim" (S7) tidak lagi menimpa teks tombol broker baru (retest …2800 18.17, 14 Des 2026).**
+  Riwayat berisi email+nomor akun dari tes lama, lalu tombol "sudah punya akun Exness, tapi masih di IB lain" dijawab "Email dan nomor akunnya sudah saya terima".
+  Kini pagar hanya aktif bila pesan TERBARU soal status akun atau berisi email/nomor akun (bukan teks tombol), dan kredensial sebelum teks tombol broker
+  mana pun tidak dihitung (jalur baru). Berlaku juga untuk arahan `cek_member` (`credentialsShared`).
 - **Rosa: pindah IB Exness/HFM/KVB/Dupoin/Valetax dari chat @lid kini benar-benar membawa panduan (retest #33/#34 gagal, 14 Des 2026).**
   Bukti dari produksi (state `member_chat_funnel`, riwayat `outbound_replies`): broker dan jalur sudah benar, tetapi (1) arahan khusus Valetax
   ("tulis menu persis Ganti Mitra ... JANGAN ...") ikut dipasang ke SEMUA broker dengan `sameAccount:false` (akibat #33), (2) arahan umum broker "terpandu tim"

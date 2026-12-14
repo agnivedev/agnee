@@ -105,7 +105,7 @@ test('guideImagePlan: langkah pindah IB + URL dari WP + belum pernah dikirim', (
 });
 
 test('guideImagePlan: tidak ada URL / sudah pernah dikirim / bukan langkah pindah IB / broker tanpa jalur = null', () => {
-  assert.equal(f.guideImagePlan({ ...base, broker: 'valetax', wp: { stage: 'broker_move', broker: 'valetax' } }), null, 'tanpa kiriman WP dan tanpa fallback statis');
+  assert.equal(f.guideImagePlan({ ...base, broker: 'ultima', wp: { stage: 'broker_move', broker: 'ultima' } }), null, 'tanpa kiriman WP dan tanpa fallback statis (ultima: link di manifest = halaman support, belum dipasang sebagai fallback)');
   assert.equal(f.guideImagePlan({ ...base, answers: { jalur: 'other_ib', guide_image_sent: 'vantage' } }), null);
   assert.equal(f.contextSection({ ...base, answers: { jalur: 'other_ib', guide_image_sent: 'vantage' } }).includes('gambar terpisah'), false);
   // Sudah pindah: langkah Hubungkan, tanpa gambar.
@@ -151,8 +151,8 @@ test('cek_member: link dan daftar gambar tidak tampil ke model', () => {
 });
 
 for (const lang of ['id', 'en']) {
-  // Valetax: jalur pindah tercatat tapi TANPA fallback statis (Vantage punya fallback, diuji terpisah di bawah).
-  const st = (wp) => ({ ...base, lang, broker: 'valetax', wp: { stage: 'broker_move', broker: 'valetax', ...wp } });
+  // Ultima: jalur pindah tercatat tapi TANPA fallback statis (Vantage punya fallback, diuji terpisah di bawah).
+  const st = (wp) => ({ ...base, lang, broker: 'ultima', wp: { stage: 'broker_move', broker: 'ultima', ...wp } });
   const msg = (wp) => f.nextStep(st(wp)).message;
   const LINK_LINE = lang === 'en' ? `Open the Transfer IB page here: ${LINK}` : `Buka halaman Transfer IB di sini: ${LINK}`;
   const BELOW = /di bawah|below/i;
@@ -180,7 +180,7 @@ for (const lang of ['id', 'en']) {
     const text = msg({});
     assert.doesNotMatch(text, BELOW);
     assert.doesNotMatch(text, /https?:\/\/secure/);
-    assert.match(text, lang === 'en' ? /reply here or ask Valetax support/ : /balas aku di sini atau tanya support Valetax/);
+    assert.match(text, lang === 'en' ? /reply here or ask Ultima support/ : /balas aku di sini atau tanya support Ultima/);
     assert.equal(f.guideImagePlan(s), null);
   });
 
@@ -214,7 +214,7 @@ test('fallback statis: sama dengan manifest situs dan semua gambarnya lolos atur
   assert.equal(f.STATIC_GUIDES.vantage.link, FALLBACK_LINK);
   assert.deepEqual(f.guideAssets({ broker: 'vantage' }).images, FALLBACK_IMGS);
   assert.ok(f.guideAssets({ broker: 'puprime' }).images.every((u) => gimg.safeImageUrl(u)));
-  assert.deepEqual(f.guideAssets({ broker: 'valetax' }), { link: null, images: [] });
+  assert.deepEqual(f.guideAssets({ broker: 'ultima' }), { link: null, images: [] });
 });
 
 for (const [lang, linkLine, appRe, captionRe] of [
@@ -378,4 +378,9 @@ test('VT Markets: id WP "vt-markets" dipetakan ke kunci Agnee dan guide_* dari W
   assert.equal(f.guideImagePlan(noWp({ broker: 'vtmarkets', answers: { jalur: 'other_ib', guide_image_sent: 'vtmarkets' } })), null);
   // keterangan Vantage tetap yang lama (bukan "portal serupa")
   assert.doesNotMatch(f.guideImagePlan(noWp()).caption, /satu keluarga/);
+});
+
+test('fallback statis Valetax = manifest situs (link Mitra Saya + valetax.jpg)', () => {
+  assert.equal(f.STATIC_GUIDES.valetax.link, 'https://ma.valetax-indonesia.com/user/settings/partner');
+  assert.deepEqual(f.guideAssets({ broker: 'valetax' }).images, ['https://bullbabecapital.com/wp-content/plugins/bull-babe-fx-elementor/assets/panduan-ib/valetax.jpg']);
 });

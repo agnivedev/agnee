@@ -2,6 +2,7 @@
 
 const sentenceSplit = require('./sentences');
 const customerReplyFinal = require('./customer-reply-final');
+const callRequestGuard = require('./call-request-guard');
 const internalLeakGuard = require('./internal-leak-guard');
 const guideImages = require('./guide-images');
 const memberGuideImage = require('./member-guide-image.js');
@@ -3586,9 +3587,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         ? { ...(leadStateRaw || {}), conversationSummary: latestSummary.summary }
         : leadStateRaw,
       agentMode: mode,
-      systemPrompt: contextSections
+      systemPrompt: (contextSections
         ? `${basePrompt}\n\n${contextSections}`
-        : basePrompt,
+        : basePrompt) + (callRequestGuard.asksForCall(text) ? `\n\n${callRequestGuard.CALL_RULE}` : ''),
     };
   }
 
@@ -4250,7 +4251,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
    * Pagar terakhir (customer-reply-final): catatan untuk staf, tawaran kosong saat pertanyaan departemen
    * masih menggantung, perkenalan berulang. Dipakai generateAutoReply dan /v1/coach/simulate.
    */
-  async function finalizeForCustomer({ companyId, chatId = null, text, history = [], departmentNames = [], openQuestion, ctx = null }) {
+  async function finalizeForCustomer({ companyId, chatId = null, text, history = [], departmentNames = [], openQuestion, ctx = null, customerText = '' }) {
     const open = typeof openQuestion === 'boolean' ? openQuestion
       : (departmentNames.length ? await hasOpenDepartmentQuestion(companyId, chatId) : false);
     // Bocoran internal dulu: alasan/larangan dari hasil alat dan nama alat tidak boleh sampai ke customer.
@@ -4263,7 +4264,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       app.log.warn({ companyId, chatId, dropped: leak.dropped.map((d) => d.code) }, 'Bocoran internal dibuang dari balasan sebelum dikirim');
     }
     if (!leak.text) return { text: null, dropped: leak.dropped };
-    const out = customerReplyFinal.finalizeReply({ text: leak.text, history, departmentNames, openQuestion: open });
+    const out = customerReplyFinal.finalizeReply({ text: leak.text, history, departmentNames, openQuestion: open, customerText });
     if (out.dropped.length) {
       app.log.warn({ companyId, chatId, dropped: out.dropped.map((d) => d.code) }, 'Kalimat dibuang dari balasan sebelum dikirim');
     }
@@ -4300,7 +4301,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       if (history.length && history[history.length - 1].role === 'user' && history[history.length - 1].content === message.body) history.pop();
     }
     const finalized = await finalizeForCustomer({
-      companyId, chatId: message.from, text, history, departmentNames: seen.departmentNames || [], ctx: seen.ctx || null,
+      companyId, chatId: message.from, text, history, departmentNames: seen.departmentNames || [], ctx: seen.ctx || null, customerText: message.body || '',
       // Dibaca sekali di buildReplyContext; pertanyaan yang dibuat giliran ini juga terhitung.
       openQuestion: seen.ctx ? Boolean(seen.ctx.openDepartmentQuestion || seen.ctx.departmentAsked?.length) : undefined,
     });
@@ -9384,7 +9385,7 @@ Aturan:
         teks = guardedText ? limitLinks(guardedText).text : null;
         if (teks) {
           teks = (await finalizeForCustomer({
-            companyId, chatId: request.body.chatId || null, text: teks, history,
+            companyId, chatId: request.body.chatId || null, text: teks, history, customerText: customerRead,
             departmentNames: ctx.departmentNames || [], openQuestion: Boolean(ctx.openDepartmentQuestion) || simulatedQuestions.length > 0,
             ctx,
           })).text;

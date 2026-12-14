@@ -70,4 +70,4 @@ function scrubReask({ text, history = [], customerText = '', split }) {
   return { text: substantive.length >= 60 ? `${out}\n\n${FALLBACK}` : FALLBACK, dropped };
 }
 
-module.exports = { credentialsShared, scrubReask, FALLBACK };
+module.exports = { credentialsShared, latestIsAboutStatus, scrubReask, FALLBACK };

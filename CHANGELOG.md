@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Fixed
+- Rosa (S9 revisi): permintaan "jelaskan lebih detail, atau telepon saya" kini dijawab isinya (tolak telepon satu kalimat, lalu jelaskan alur broker/tahap terakhir). `cek_member` tidak lagi menyeret ke status akun/kredensial kecuali pesan itu menanyakannya (`NEUTRAL_NEXT`); `CALL_RULE` menyuruh menjawab isi permintaan; pagar telepon tidak lagi menjatuhkan kalimat penolakan "belum bisa telepon".
+
 ### Added
 - **Alat MCP `whatsapp_delete_chat` (reset kontak uji).** Memanggil `POST /v1/chats/:chatId/wa-delete` yang sama dengan layar: hanya supervisor,
   `confirm:true` dan `connectionId` wajib, grup (`@g.us`) ditolak (di alat dan di server), audit `chat.wa_delete` tercatat. Hanya menghapus chat di sisi nomor itu:

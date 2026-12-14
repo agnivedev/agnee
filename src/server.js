@@ -3,6 +3,7 @@
 const sentenceSplit = require('./sentences');
 const customerReplyFinal = require('./customer-reply-final');
 const callRequestGuard = require('./call-request-guard');
+const credentialsReaskGuard = require('./credentials-reask-guard');
 const internalLeakGuard = require('./internal-leak-guard');
 const guideImages = require('./guide-images');
 const memberGuideImage = require('./member-guide-image.js');
@@ -3329,7 +3330,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
           // Email + nomor akun yang sudah dikirim member tidak diminta lagi (S7, 14 Des 2026).
           const rows = canCall('listRecentChatTexts') ? await database.listRecentChatTexts(companyId, chatId, 12).catch(() => []) : [];
           const dataSent = memberFunnel.credentialsShared([...rows.filter((r) => !r.fromMe).map((r) => r.body), text]);
-          return memberFunnel.check(memberCfg, { companyId, phone: memberPhone, dataSent });
+          return memberFunnel.check(memberCfg, { companyId, phone: memberPhone, dataSent, statusAsk: credentialsReaskGuard.latestIsAboutStatus(text) });
         } })];
         // ajukan_connect: pengajuan akun broker dari chat (dua langkah, persetujuan ditegakkan di kode).
         const connectCfg = memberConnect.readConfig();

@@ -2921,7 +2921,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const accountPath = ['broker_move', 'broker_move_tim', 'broker_check', 'broker_move_hubungkan'].includes(stepKey) ? memberWaFunnel.accountPath(view(state)) : null;
     let section = memberWaFunnel.contextSection(view(state));
     if (dry && !chatId) section += '\n- (Simulasi: jawaban member dibaca dari riwayat chat di atas; jangan menanyakan ulang yang sudah dijawab di riwayat.)';
-    if (!hasConnectTool) section += '\n- Alat ajukan_connect belum aktif: arahkan email login broker dan nomor akun ke wizard Hubungkan broker di app, atau "Aku teruskan ke tim ya". Jangan menjanjikan "kami cek" tanpa tindak lanjut.';
+    if (!hasConnectTool) section += `\n- Alat ajukan_connect belum aktif: arahkan email login broker dan nomor akun ke wizard Hubungkan broker di web app ${memberWaFunnel.appLink('id')}, atau "Aku teruskan ke tim ya". Jangan menjanjikan "kami cek" tanpa tindak lanjut.`;
 
     const tools = [];
     const guides = [memberWaFunnel.GUIDE];
@@ -6002,19 +6002,19 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const hasBroker = lead.broker && !/^(belum tahu|not sure)$/i.test(lead.broker);
     const key = hasBroker ? memberWaFunnel.brokerKey(lead.broker) : null;
     const go = key ? memberWaFunnel.goLink(key) : null;
-    const app = memberWaFunnel.APP_CONNECT.replace(/^https:\/\//, '');
+    const app = memberWaFunnel.appLink(lead.language === 'en' ? 'en' : 'id');
     const video = memberWaFunnel.CONNECT_VIDEO.replace(/^https:\/\//, '');
     if (lead.language === 'en') {
       const pick = hasBroker ? `You picked ${lead.broker}. ` : '';
       const next = lead.accountStatus === 'have'
-        ? `Since you already have an account, connect it in the app with the Connect broker wizard: ${app}\nIf it is still under another IB, we will help you move it.`
-        : `Next, open your broker account${go ? ` with this link (same email): ${go}` : ' using the same email'}, then connect it in the app with the Connect broker wizard: ${app}`;
+        ? `Since you already have an account, connect it in the web app with the Connect broker wizard: ${app}\nIf it is still under another IB, we will help you move it.`
+        : `Next, open your broker account${go ? ` with this link (same email): ${go}` : ' using the same email'}, then connect it in the web app with the Connect broker wizard: ${app}`;
       return `Hi ${first}, thanks for registering with Bull Babe Capital. ${pick}${next}\nStuck? Watch the video: ${video}\nNever send your password to anyone.`;
     }
     const pick = hasBroker ? `Kamu pilih ${lead.broker}. ` : '';
     const next = lead.accountStatus === 'have'
-      ? `Karena kamu sudah punya akun, tinggal hubungkan di app lewat wizard Hubungkan broker: ${app}\nKalau akunnya masih di bawah IB lain, nanti kami bantu pindahnya.`
-      : `Langkah berikutnya: daftar akun broker${go ? ` lewat link ini (pakai email yang sama): ${go}` : ' pakai email yang sama'}, lalu hubungkan di app lewat wizard Hubungkan broker: ${app}`;
+      ? `Karena kamu sudah punya akun, tinggal hubungkan di web app lewat wizard Hubungkan broker: ${app}\nKalau akunnya masih di bawah IB lain, nanti kami bantu pindahnya.`
+      : `Langkah berikutnya: daftar akun broker${go ? ` lewat link ini (pakai email yang sama): ${go}` : ' pakai email yang sama'}, lalu hubungkan di web app lewat wizard Hubungkan broker: ${app}`;
     return `Halo ${first}, makasih sudah daftar di Bull Babe Capital. ${pick}${next}\nKalau bingung, ada videonya: ${video}\nJangan pernah kirim password ke siapa pun ya.`;
   }
 
@@ -6423,8 +6423,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
   const MEMBER_EVENT_TEXT = {
     // Robot registrasi mati sejak 3 Des 2026: member daftar sendiri di broker lalu hubungkan di wizard app.
     registered: {
-      id: 'akun Bull Babe kamu sudah jadi. Langkah berikutnya: daftar akun broker pakai email yang sama, lalu hubungkan di app lewat wizard Hubungkan broker. Kalau bingung, balas chat ini aja.',
-      en: 'your Bull Babe account is ready. Next, open your broker account with the same email, then connect it in the app with the Connect broker wizard. Stuck? Just reply here.',
+      id: `akun Bull Babe kamu sudah jadi. Langkah berikutnya: daftar akun broker pakai email yang sama, lalu hubungkan di web app lewat wizard Hubungkan broker: ${memberWaFunnel.appLink('id')} Kalau bingung, balas chat ini aja.`,
+      en: `your Bull Babe account is ready. Next, open your broker account with the same email, then connect it in the web app with the Connect broker wizard: ${memberWaFunnel.appLink('en')} Stuck? Just reply here.`,
     },
     account_linked: {
       id: 'kabar baik: account trading kamu sudah terhubung. Rinciannya bisa kamu lihat di halaman member.',

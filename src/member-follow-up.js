@@ -121,12 +121,12 @@ const TEXT = {
   no_account_number: {
     id: [
       'Kak, akun {broker}-nya tinggal dihubungkan ke Bull Babe. Buka app dan ikuti wizard Hubungkan broker ya: {app} (Balas STOP kalau nggak mau dikabari lagi.)',
-      'Nomor akun trading {broker} biasanya ada di email dari {broker} sesudah daftar, Kak. Kalau bingung isi wizard Hubungkan broker, ada videonya: {video}',
+      'Nomor akun trading {broker} biasanya ada di email dari {broker} sesudah daftar, Kak. Kalau bingung cara menghubungkannya, ada videonya: {video}',
       'Ini pengingat terakhir dariku, Kak. Kapan pun siap, hubungkan akun {broker}-nya di {app}\nKalau mau dibantu, balas chat ini aja.',
     ],
     en: [
       'Your {broker} account just needs to be connected to Bull Babe. Open the app and follow the Connect broker wizard: {app} (Reply STOP if you do not want more reminders.)',
-      'Your {broker} trading account number is usually in the email {broker} sent after sign-up. Stuck on the Connect broker wizard? Watch the video: {video}',
+      'Your {broker} trading account number is usually in the email {broker} sent after sign-up. Stuck connecting it? Watch the video: {video}',
       'This is my last reminder. Whenever you are ready, connect your {broker} account at {app}\nIf you want a hand, just reply here.',
     ],
   },
@@ -176,8 +176,10 @@ function messageFor(row, stageKey, attempt) {
   const name = bk?.name || (lang === 'en' ? 'the broker' : 'broker');
   const link = funnel.goLink(row.broker) || `${funnel.SITE}/#broker`;
   const bare = (u) => u.replace(/^https:\/\//, '');
-  return t.replace(/\{broker\}/g, name).replace(/\{link\}/g, link)
-    .replace(/\{app\}/g, bare(funnel.APP_CONNECT)).replace(/\{video\}/g, bare(funnel.CONNECT_VIDEO));
+  const text = t.replace(/\{broker\}/g, name).replace(/\{link\}/g, link)
+    .replace(/\{app\}/g, funnel.appLink(lang)).replace(/\{video\}/g, bare(funnel.CONNECT_VIDEO));
+  // Kalimat yang menyebut wizard/app tanpa {app} (mis. "bingung isi wizard Hubungkan broker, ada videonya") tetap membawa link.
+  return funnel.withAppLink(text, lang);
 }
 
 /* ── Runner ──────────────────────────────────────────────────────────── */

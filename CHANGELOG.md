@@ -1,6 +1,13 @@
 ## [Unreleased]
 
 ### Fixed
+- **Rosa: pindah IB Exness/HFM/KVB/Dupoin/Valetax dari chat @lid kini benar-benar membawa panduan (retest #33/#34 gagal, 14 Des 2026).**
+  Bukti dari produksi (state `member_chat_funnel`, riwayat `outbound_replies`): broker dan jalur sudah benar, tetapi (1) arahan khusus Valetax
+  ("tulis menu persis Ganti Mitra ... JANGAN ...") ikut dipasang ke SEMUA broker dengan `sameAccount:false` (akibat #33), (2) arahan umum broker "terpandu tim"
+  (KVB, Dupoin) menyuruh "kirim link daftar ... Aku teruskan ke tim ya" berlawanan dengan pesan pindah IB, dan (3) model meniru balasan lama
+  ("belum kucek langsung / aku teruskan ke tim") dari riwayat chat. Kini arahan Valetax hanya untuk Valetax, broker support punya arahan sendiri, arahan
+  terpandu-tim disaring bila jalur pindah IB tercatat, dan pagar akhir mengganti balasan model dengan pesan siap kirim (link + langkah) saat member baru menekan
+  tombol "sudah punya akun X, tapi masih di IB lain" dan link itu belum pernah terkirim.
 - **Rosa: link panduan pindah IB ikut balasan walau model menulis ulang tanpa link (balasan VT Markets, retest …2800).**
   `requiredGuideLink`/`ensureGuideLink`: bila langkah sekarang = pindah IB, ada link (WP atau fallback statis), balasan menjelaskan pindah IB tapi tanpa link,
   dan link itu belum pernah dikirim di percakapan, satu baris "Buka halaman ... di sini: <link>" ditambahkan (jalur nyata dan simulator).

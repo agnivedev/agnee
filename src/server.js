@@ -4282,7 +4282,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
     // Link panduan pindah IB harus ikut bila balasan menjelaskan langkahnya (model kadang menulis ulang tanpa link).
     if (out.text && ctx?.requiredGuideLink) {
-      const linked = memberWaFunnel.ensureGuideLink({ text: out.text, required: ctx.requiredGuideLink, history });
+      const linked = memberWaFunnel.ensureGuideLink({ text: out.text, required: ctx.requiredGuideLink, history, customerText });
       if (linked.added) {
         app.log.warn({ companyId, chatId }, 'Link panduan pindah IB ditambahkan ke balasan (model menulis ulang tanpa link)');
         out.text = linked.text;

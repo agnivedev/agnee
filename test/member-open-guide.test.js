@@ -152,3 +152,51 @@ test('Valetax pindah IB tanpa data WP: link Mitra Saya + valetax.jpg lewat fallb
   // sekali per chat
   assert.equal(f.guideImagePlan({ ...state, answers: { ...state.answers, guide_image_sent: 'valetax' } }), null);
 });
+
+// Retest …2800 14 Des 2026 (setelah #32): broker tersangkut di PU Prime (pesan "belum punya akun PU Prime" lebih dulu), lalu
+// "saya sudah punya akun Valetax, tapi masih di IB lain" dijawab tanpa link/gambar Valetax dan "jelaskan detail" membahas PU Prime.
+test('member menekan tombol broker lain di chat yang sama: broker pindah, jawaban Valetax membawa link + gambar (chat @lid tanpa WP)', () => {
+  const row = { broker: 'puprime', answers: { jalur: 'new', ib_status: 'belum', cek_minta: 'email', sudah_pindah_ib: 'sudah' } };
+  const prefill = f.detectPrefill('saya sudah punya akun Valetax, tapi masih di IB lain');
+  assert.equal(prefill.broker, 'valetax');
+  const pick = f.brokerFromPrefill(row, prefill);
+  assert.deepEqual(pick, { broker: 'valetax', switched: true });
+  // jawaban per-broker lama dibuang, jalur mengikuti teks
+  const answers = { ...row.answers, jalur: prefill.path };
+  for (const k of f.PER_BROKER_ANSWERS) delete answers[k];
+  const state = { lang: 'id', broker: pick.broker, prefill: true, hasPhone: false, memberKnown: false, isFirstMessage: false, answers };
+  const step = f.nextStep(state);
+  assert.equal(step.key, 'broker_move');
+  assert.match(step.message, /Ganti Mitra/);
+  assert.match(step.message, /https:\/\/ma\.valetax-indonesia\.com\/user\/settings\/partner/);
+  assert.deepEqual(f.guideImagePlan(state).urls, [`${ASSET}valetax.jpg`]);
+});
+
+test('brokerFromPrefill: broker dari WP/form tidak pernah ditimpa; broker kosong diisi; sama = tetap', () => {
+  const p = (broker) => ({ broker, path: 'other_ib' });
+  assert.deepEqual(f.brokerFromPrefill({ broker: 'vantage', answers: { wp: { broker: 'vantage', stage: 'broker_move' } } }, p('hfm')), { broker: 'vantage', switched: false });
+  assert.deepEqual(f.brokerFromPrefill({ broker: null, answers: {} }, p('hfm')), { broker: 'hfm', switched: false });
+  assert.deepEqual(f.brokerFromPrefill({ broker: 'hfm', answers: {} }, p('hfm')), { broker: 'hfm', switched: false });
+  assert.deepEqual(f.brokerFromPrefill({ broker: 'hfm', answers: {} }, null), { broker: 'hfm', switched: false });
+});
+
+// Balasan VT Markets (retest …2800): model menulis ulang langkah pindah IB tanpa link, padahal link tersedia.
+test('ensureGuideLink: balasan pindah IB tanpa link diberi satu baris link; selain itu tak disentuh', () => {
+  const state = { lang: 'id', broker: 'vtmarkets', prefill: true, hasPhone: false, memberKnown: false, isFirstMessage: false, answers: { jalur: 'other_ib' } };
+  const required = f.requiredGuideLink(state);
+  assert.equal(required.link, 'https://myaccount.idvtmarkets.com/profile/transfer-ib-affiliate');
+  assert.match(required.line, /^Buka halaman Transfer IB di sini: https:/);
+  const model = 'Siap kak, kalau akun VT Markets-nya sudah ada dan masih di IB lain, tinggal pindahkan lewat *Profile > Transfer IB/CPA* lalu isi kode IB *34904799*.';
+  const fixed = f.ensureGuideLink({ text: model, required });
+  assert.equal(fixed.added, true);
+  assert.ok(fixed.text.startsWith(model) && fixed.text.endsWith(required.link));
+  // sudah ada link / sudah pernah dikirim / bukan soal pindah IB
+  assert.equal(f.ensureGuideLink({ text: `${model} ${required.link}`, required }).added, false);
+  assert.equal(f.ensureGuideLink({ text: model, required, history: [{ role: 'assistant', content: `Buka: ${required.link}` }] }).added, false);
+  assert.equal(f.ensureGuideLink({ text: 'Rebate dibayar tiap Jumat ya kak.', required }).added, false);
+  assert.equal(f.ensureGuideLink({ text: model, required: null }).added, false);
+  // Valetax memakai label Mitra Saya; langkah bukan pindah IB = tanpa link wajib
+  assert.match(f.requiredGuideLink({ ...state, broker: 'valetax' }).line, /halaman Mitra Saya \(Ganti Mitra\)/);
+  assert.equal(f.requiredGuideLink({ ...state, answers: { jalur: 'new' } }), null);
+  assert.equal(f.requiredGuideLink({ ...state, broker: 'mahadana' }), null);
+});

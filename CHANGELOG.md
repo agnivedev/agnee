@@ -1,6 +1,14 @@
 ## [Unreleased]
 
 ### Fixed
+- **Rosa: link panduan pindah IB ikut balasan walau model menulis ulang tanpa link (balasan VT Markets, retest …2800).**
+  `requiredGuideLink`/`ensureGuideLink`: bila langkah sekarang = pindah IB, ada link (WP atau fallback statis), balasan menjelaskan pindah IB tapi tanpa link,
+  dan link itu belum pernah dikirim di percakapan, satu baris "Buka halaman ... di sini: <link>" ditambahkan (jalur nyata dan simulator).
+- **Rosa: member yang menekan tombol broker lain di chat yang sama kini pindah broker (retest …2800, 14 Des 2026).**
+  Akar: `brokerFromChat` tidak pernah menimpa broker yang sudah tercatat, jadi setelah "belum punya akun PU Prime" broker chat tersangkut di
+  PU Prime: jawaban Valetax tanpa link Mitra Saya/gambar `valetax.jpg` dan "jelaskan lebih detail" menjelaskan PU Prime. Baru
+  `brokerFromPrefill`: teks terkunci tombol situs menggantikan broker, kecuali broker datang dari WP/form (`answers.wp.broker`); jawaban per-broker
+  lama (`ib_status`, `cek_*`, `sudah_pindah_ib`) dibuang saat pindah.
 - **Rosa: pindah IB Exness/HFM/KVB/Dupoin kini dijawab dengan panduan, bukan "belum kucek, aku teruskan ke tim" (S3-S5, 14 Des 2026).**
   Chat @lid yang belum terpetakan ke WP memakai `STATIC_GUIDES` + `MOVE_IB`, dan keempat broker itu tak punya entri. Ditambah
   entri (link + 1 gambar, salinan manifest situs bullbabe PR #137; jalur = minta support broker memindahkan ke IB Bull Babe

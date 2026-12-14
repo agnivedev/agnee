@@ -2821,14 +2821,20 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // Hook notifyMemberChatStarted bisa membuat baris lebih dulu; "pesan pertama" = baru satu pesan masuk tercatat.
       isFirstMessage = created || (await database.countInboundMessages(companyId, chatId).catch(() => 2)) <= 1;
       const changes = { lastInboundAt: new Date() };
+      let switchedBroker = false;
       if (prefill && !created) {
         changes.prefill = true;
         changes.lang = prefill.lang;
         changes.prefillBrokerText = prefill.brokerText;
-        const textBroker = memberWaFunnel.brokerFromChat(row.broker, prefill.broker);
-        if (textBroker && textBroker !== row.broker) changes.broker = textBroker;
+        const pick = memberWaFunnel.brokerFromPrefill(row, prefill);
+        if (pick.broker && pick.broker !== row.broker) changes.broker = pick.broker;
+        switchedBroker = pick.switched;
       }
       const answers = { ...(row.answers || {}) };
+      if (switchedBroker) {
+        for (const k of memberWaFunnel.PER_BROKER_ANSWERS) delete answers[k];
+        changes.answers = answers;
+      }
       // Jalur akun broker dari teks prefill (new | other_ib | unknown_ib): dipakai bila WP belum mengirim tahap.
       if (prefill?.path && answers.jalur !== prefill.path) { answers.jalur = prefill.path; changes.answers = answers; }
       if (DEPOSIT_REPORT_RE.test(String(text || '')) && answers.sudah_deposit !== 'sudah') {
@@ -3030,7 +3036,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       } else answers[marker] = brokerKey;
       await store.patch(companyId, chatId, { answers });
     };
-    return { section, tools, guides, brokerSignup, accountPath, guideImage, topicPlans, markGuideImageSent };
+    return { section, tools, guides, brokerSignup, accountPath, guideImage, topicPlans, markGuideImageSent, requiredLink: memberWaFunnel.requiredGuideLink(view(state)) };
   }
 
   /**
@@ -3582,6 +3588,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       strictPrices,
       priceSourcePrompt,
       departmentAsked,
+      requiredGuideLink: waFunnel?.requiredLink || null,
       departmentNames: guardDepartmentNames,
       // Pertanyaan departemen yang masih terbuka untuk chat ini: "saya teruskan ke tim" bukan janji kosong.
       openDepartmentQuestion: guardDepartmentNames.length && chatId ? await hasOpenDepartmentQuestion(companyId, chatId) : false,
@@ -4272,6 +4279,15 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const out = customerReplyFinal.finalizeReply({ text: leak.text, history, departmentNames, openQuestion: open, customerText });
     if (out.dropped.length) {
       app.log.warn({ companyId, chatId, dropped: out.dropped.map((d) => d.code) }, 'Kalimat dibuang dari balasan sebelum dikirim');
+    }
+    // Link panduan pindah IB harus ikut bila balasan menjelaskan langkahnya (model kadang menulis ulang tanpa link).
+    if (out.text && ctx?.requiredGuideLink) {
+      const linked = memberWaFunnel.ensureGuideLink({ text: out.text, required: ctx.requiredGuideLink, history });
+      if (linked.added) {
+        app.log.warn({ companyId, chatId }, 'Link panduan pindah IB ditambahkan ke balasan (model menulis ulang tanpa link)');
+        out.text = linked.text;
+        out.dropped.push({ code: 'guide_link_added', sentence: '' });
+      }
     }
     return { text: out.text, dropped: [...leak.dropped, ...out.dropped] };
   }

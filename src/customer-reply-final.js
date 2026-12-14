@@ -127,7 +127,44 @@ function departmentPattern(names) {
  * @param {boolean} [input.openQuestion]     ada pertanyaan departemen terbuka untuk chat ini
  * @returns {{ text: string|null, dropped: {code:string, sentence:string}[] }}
  */
-function finalizeReply({ text, history = [], departmentNames = [], openQuestion = false } = {}) {
+// Menu Valetax "Pengaturan Akun > Mitra Saya" (12 Des 2026, Hanny): pindah IB akun yang ada = "Ganti Mitra", yang memindahkan
+// seluruh aktivitas akun. "Tetapkan Akun" membuat akun trading BARU, jadi tidak boleh dipakai untuk pindah IB dan tidak boleh
+// disertai janji "akun/balance tetap sama" (tes WA 14 Des: model menulis ulang pesan siap kirim dengan keduanya).
+const PARTNER_MENU = /\b(?:mitra\s+saya|ganti\s+mitra|tetapkan\s+akun|my\s+partner|change\s+partner|assign\s+account)\b/i;
+const MOVE_CONTEXT = /\b(?:pindah\w*|dipindah\w*|memindah\w*|ganti\s+mitra|move[ds]?|moving|switch\w*|transfer\w*)\b/i;
+const NEW_ACCOUNT_CONTEXT = /\b(?:akun\s+(?:trading\s+)?baru|buka\s+akun|new\s+(?:trading\s+)?account|open\s+(?:a\s+)?(?:new\s+)?account)\b/i;
+const SAME_PROMISE = /\b(?:akun(?:\s+trading)?(?:nya)?\s+(?:dan|&)\s+balance(?:-?nya)?|balance(?:-?nya)?(?:\s+(?:dan|&)\s+akun(?:\s+trading)?)?)\s+(?:tetap|sama|tidak\s+berubah)|your\s+(?:trading\s+)?account\s+and\s+balance\s+(?:stay|remain)|(?:account|balance)\b[^.!?\n]{0,30}\b(?:stays?|remains?)\s+the\s+same/i;
+
+/** Valetax: "Tetapkan Akun" di jawaban pindah IB diganti "Ganti Mitra"; janji akun/balance sama dibuang. Murni, per kalimat. */
+function fixValetaxPartnerMenu(text) {
+  const src = String(text || '');
+  if (!PARTNER_MENU.test(src)) return { text: src, dropped: [] };
+  const dropped = [];
+  let out = src;
+  if (/\b(?:tetapkan\s+akun|assign\s+account)\b/i.test(out) && MOVE_CONTEXT.test(out) && !NEW_ACCOUNT_CONTEXT.test(out)) {
+    out = out.replace(/(["“'*]?)\btetapkan\s+akun\b/gi, '$1Ganti Mitra').replace(/(["“'*]?)\bassign\s+account\b/gi, '$1Change Partner');
+    dropped.push({ code: 'valetax_tetapkan_to_ganti', sentence: 'Tetapkan Akun' });
+  }
+  out = out.split('\n').map((line) => {
+    const parts = sentenceSplit.split(line);
+    const kept = parts.filter((sentence) => {
+      if (!SAME_PROMISE.test(sentence)) return true;
+      dropped.push({ code: 'valetax_same_account_promise', sentence });
+      return false;
+    });
+    return kept.length === parts.length ? line : kept.join(' ');
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return { text: out, dropped };
+}
+
+function finalizeReply(input = {}) {
+  const fixed = fixValetaxPartnerMenu(input.text);
+  if (!fixed.dropped.length) return finalizeCore(input);
+  const res = finalizeCore({ ...input, text: fixed.text });
+  return { text: res.text, dropped: [...fixed.dropped, ...res.dropped] };
+}
+
+function finalizeCore({ text, history = [], departmentNames = [], openQuestion = false } = {}) {
   const original = String(text || '');
   if (!original.trim()) return { text: original || null, dropped: [] };
   const deptRe = departmentPattern(departmentNames);
@@ -166,4 +203,4 @@ function finalizeReply({ text, history = [], departmentNames = [], openQuestion 
   return { text: null, dropped };
 }
 
-module.exports = { finalizeReply, OPEN_QUESTION_ACK };
+module.exports = { finalizeReply, fixValetaxPartnerMenu, OPEN_QUESTION_ACK };

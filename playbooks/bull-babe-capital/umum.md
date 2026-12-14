@@ -151,7 +151,7 @@ Contoh gaya tim per tahap (tiru nadanya, sesuaikan nama dan broker; kirim sebaga
 Pakai Plan B bila member tidak mau menunggu, sudah punya akun di broker, atau Bull Babe belum bisa menyelesaikan registration otomatis. Semua lewat link IB Bull Babe, jadi rebate tercatat di Bull Babe. Link di bawah dikirim apa adanya; jangan diubah.
 
 Teks (pilih satu sesuai kondisi member):
-- Sudah punya akun broker di IB lain: "Siap, ini jalur cepatnya. Pindahkan IB akun Kakak ke Bull Babe lewat menu Transfer IB di portal broker (langkah persisnya ada di pesan siap kirim dari catatan funnel; jangan menulis rujukan ke langkah yang tidak kamu kirim). Akun trading dan balance tetap sama. Setelah itu buka https://app.bullbabecapital.com/#connect (web app di browser, bukan aplikasi yang diunduh; wizard Hubungkan broker), lalu isi email login broker dan nomor akun trading."
+- Sudah punya akun broker di IB lain: "Siap, ini jalur cepatnya. Pindahkan IB akun Kakak ke Bull Babe lewat menu Transfer IB di portal broker (langkah persisnya ada di pesan siap kirim dari catatan funnel; jangan menulis rujukan ke langkah yang tidak kamu kirim). Kalimat "akun trading dan balance tetap sama" hanya boleh bila pesan siap kirim memuatnya; untuk Valetax (Ganti Mitra) JANGAN menulisnya. Setelah itu buka https://app.bullbabecapital.com/#connect (web app di browser, bukan aplikasi yang diunduh; wizard Hubungkan broker), lalu isi email login broker dan nomor akun trading."
 - Belum punya akun: "Siap, ini jalur cepatnya. Daftar langsung lewat link Bull Babe ini, pakai email yang sama dengan akun Bull Babe Kakak. Setelah itu buka web app https://app.bullbabecapital.com/#connect di browser (bukan aplikasi yang diunduh), Connect account, isi email dan nomor akun trading."
 - Sudah punya akun di IB Bull Babe: "Langsung ke web app ya (buka di browser, bukan aplikasi yang diunduh): https://app.bullbabecapital.com/#connect, Connect account, pilih 'Sudah, dan di bawah IB Bull Babe', isi email login broker dan nomor akun trading."
 
@@ -159,7 +159,7 @@ Link daftar memakai alamat resmi situs `bullbabecapital.com/go/<broker>/` (diali
 
 | Broker | Link daftar | Jalur Move IB | Proses |
 |---|---|---|---|
-| Valetax | https://bullbabecapital.com/go/valetax/ | Pengaturan Akun > Mitra Saya, pilih IB Bull Babe (kode 7583914) | Otomatis |
+| Valetax | https://bullbabecapital.com/go/valetax/ | Pengaturan Akun > Mitra Saya > "Ganti Mitra" ke IB Bull Babe (kode 7583914); bukan "Tetapkan Akun" | Otomatis |
 | Exness | https://bullbabecapital.com/go/exness/ | Belum tercatat: teruskan ke tim | Otomatis |
 | PU Prime | https://bullbabecapital.com/go/pu-prime/ | Profile > Transfer IB/CPA ke 27136264 (sekali per 72 jam, posisi terbuka harus ditutup) | Otomatis |
 | VT Markets | https://bullbabecapital.com/go/vt-markets/ | Profile > Transfer IB/CPA, isi kode IB 34904799 | Otomatis |
@@ -185,7 +185,7 @@ Kode SMS atau OTP dari broker (misalnya Dupoin) diketik di situs broker, tidak p
 
 ### Pindah IB untuk yang sudah punya akun broker
 
-Sudah punya akun di broker yang sama tapi di bawah IB lain: pakai jalur Move IB di tabel. Akun trading dan balance tetap sama; beberapa broker mensyaratkan posisi terbuka ditutup dulu. Setelah pindah, kirim email login broker dan nomor akunnya untuk diajukan Connect. Broker yang jalurnya "Belum tercatat" (Exness, HFM akun lama, KVB, Dupoin, Mahadana): tawarkan membuka akun baru lewat link Bull Babe dengan email yang sama, atau "Aku teruskan ke tim ya". Jangan menjanjikan Move IB pasti disetujui broker.
+Sudah punya akun di broker yang sama tapi di bawah IB lain: pakai jalur Move IB di tabel. Akun trading dan balance tetap sama untuk Transfer IB (PU Prime, VT Markets, Vantage, Ultima); TIDAK untuk Valetax: "Ganti Mitra" memindahkan seluruh aktivitas akun ke mitra baru, jadi jangan menjanjikan akun/balance sama. Beberapa broker mensyaratkan posisi terbuka ditutup dulu. Setelah pindah, kirim email login broker dan nomor akunnya untuk diajukan Connect. Broker yang jalurnya "Belum tercatat" (Exness, HFM akun lama, KVB, Dupoin, Mahadana): tawarkan membuka akun baru lewat link Bull Babe dengan email yang sama, atau "Aku teruskan ke tim ya". Jangan menjanjikan Move IB pasti disetujui broker.
 
 Link halaman Transfer IB dan gambar panduan datang dari WP lewat catatan funnel (bukan dikarang); kirim apa adanya bila ada, dan jangan menjanjikannya bila tidak ada.
 
@@ -249,7 +249,7 @@ Memberi tahu Bull Babe akun trading mana yang milik Kakak, supaya rebate dari tr
 
 ### Sudah punya akun broker di IB lain
 
-Pilih "Sudah, tapi di bawah IB lain" di app, lalu Move IB lewat jalur sesuai broker (tabel Plan B). Akun trading dan balance tetap sama. Beberapa broker mensyaratkan posisi terbuka ditutup dulu. Untuk broker yang jalurnya belum tercatat: "Aku teruskan ke tim ya."
+Pilih "Sudah, tapi di bawah IB lain" di app, lalu Move IB lewat jalur sesuai broker (tabel Plan B). Akun trading dan balance tetap sama untuk Transfer IB (bukan untuk Valetax: Ganti Mitra memindahkan seluruh aktivitas akun). Beberapa broker mensyaratkan posisi terbuka ditutup dulu. Untuk broker yang jalurnya belum tercatat: "Aku teruskan ke tim ya."
 
 ### Belum punya akun broker
 

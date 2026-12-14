@@ -650,6 +650,9 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
         route
           ? `Balasan di tahap ini: langkah pindah IB ${bk.name} dari pesan di atas (kirim apa adanya, tanpa tambahan pertanyaan), diakhiri satu aksi: kabari kalau sudah dipindah. Sesudah member bilang sudah dipindah, panggil catat_funnel sudah_pindah_ib=sudah.`
           : `Jalur pindah IB ${bk.name} BELUM tercatat: katakan jujur bahwa kamu teruskan ke tim, minta email login broker dan nomor akun trading (bukan password) lewat pesan di atas, jangan mengarang jalur, jangan menawarkan link daftar baru kecuali member sendiri minta akun baru.`,
+        MOVE_IB[key]?.sameAccount === false
+          ? `${bk.name}: tulis menu persis "Ganti Mitra" seperti di pesan di atas. JANGAN menulis "Tetapkan Akun" (itu membuat akun trading BARU, bukan pindah IB) dan JANGAN menjanjikan "akun/balance tetap sama": Ganti Mitra memindahkan seluruh aktivitas akun ke mitra baru. Kalimat "Akun trading dan balance tetap sama" dari contoh/tabel playbook TIDAK berlaku untuk ${bk.name}.`
+          : '',
         'Kalau pesan itu sudah terkirim di chat ini, jangan kirim ulang: jawab pertanyaan member singkat dan arahkan ke langkah yang belum.',
         route ? 'Jangan memakai kalimat lama dari contoh Plan B ("ini jalur cepatnya ... pilih Sudah, tapi di bawah IB lain"): pesan di atas yang berlaku, lengkap dengan link Transfer IB dan link app.' : '',
       ].filter(Boolean),

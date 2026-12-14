@@ -118,3 +118,20 @@ test('playbook Bull Babe: Valetax = Ganti Mitra, Tetapkan Akun hanya akun baru',
   assert.match(md, /"Tetapkan Akun" di Valetax membuat akun trading BARU/);
   assert.doesNotMatch(md, /Di Valetax, pakai "Tetapkan Akun"/);
 });
+
+test('playbook: janji "akun dan balance tetap sama" dikecualikan untuk Valetax', () => {
+  const md = fs.readFileSync(path.join(__dirname, '../playbooks/bull-babe-capital/umum.md'), 'utf8');
+  const lines = md.split('\n').filter((l) => /akun trading dan balance tetap sama/i.test(l));
+  assert.ok(lines.length >= 3);
+  for (const m of lines) assert.match(m, /Valetax|hanya boleh bila pesan siap kirim/i, `tanpa pengecualian Valetax: ${m.slice(0, 80)}`);
+  assert.match(md, /\| Valetax \|[^\n]*"Ganti Mitra"[^\n]*bukan "Tetapkan Akun"/);
+});
+
+test('funnel broker_move: guidance Valetax melarang Tetapkan Akun + janji balance sama; broker lain tidak', () => {
+  const mk = (broker) => f.nextStep({ lang: 'id', broker, prefill: true, hasPhone: true, memberKnown: true, firstName: 'Tes', isFirstMessage: true, answers: {}, wp: { stage: 'broker_move', broker } });
+  const vx = mk('valetax');
+  assert.ok(vx.guidance.some((g) => /JANGAN menulis "Tetapkan Akun"/.test(g) && /balance tetap sama/.test(g)));
+  assert.ok(!mk('vantage').guidance.some((g) => /JANGAN menulis "Tetapkan Akun"/.test(g)));
+  assert.doesNotMatch(vx.message, /Tetapkan Akun|tetap sama/);
+  assert.match(mk('vantage').message, /tetap sama/);
+});

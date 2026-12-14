@@ -54,3 +54,41 @@ test('cek_member tak terbaca + data sudah dikirim: arahan tidak lagi menyuruh mi
   assert.match(sent.pesan, /JANGAN minta lagi/);
   assert.match(sent.pesan, /tab Connect/);
 });
+
+// Retest …2800 18.17 WIB: kredensial lama (tes VT/Vantage) di riwayat, lalu tombol Exness dijawab "email dan nomor sudah saya terima".
+test('tombol broker baru sesudah kredensial lama: pagar TIDAK memicu, jalur pindah IB Exness tetap', () => {
+  const f = require('../src/member-wa-funnel');
+  const history = [
+    { role: 'user', content: 'saya sudah punya akun VT Markets, tapi masih di IB lain' },
+    { role: 'assistant', content: 'Siap kak, pindahkan lewat Profile > Transfer IB/CPA.' },
+    { role: 'user', content: 'email saya hannyfx20+tes7@gmail.com, nomor akun 12345678' },
+    { role: 'assistant', content: 'Siap kak, kami cek yah.' },
+  ];
+  const button = 'saya sudah punya akun Exness, tapi masih di IB lain';
+  // balasan yang benar (langkah pindah IB, bisa mengandung "kirim email") tidak boleh diganti
+  const reply = 'Siap kak, portal Exness belum punya menu pindah IB; minta support memindahkan akunmu. Boleh kirim email login Exness dan nomor akun tradingnya (jangan kirim password ya)?';
+  assert.deepEqual(finalizeReply({ text: reply, history, customerText: button }), { text: reply, dropped: [] });
+  // rangkaian penuh: tombol → jalur pindah IB Exness (link + gambar), bukan jawaban pagar S7
+  const state = { lang: 'id', broker: 'exness', prefill: true, hasPhone: false, memberKnown: false, isFirstMessage: false, answers: { jalur: 'other_ib' } };
+  assert.equal(f.nextStep(state).key, 'broker_move');
+  assert.ok(f.guideImagePlan(state));
+  const required = f.requiredGuideLink(state);
+  const fixed = f.ensureGuideLink({ text: 'Email dan nomor akunnya sudah saya terima ya kak.', required, history, customerText: button });
+  assert.ok(fixed.text.includes('https://my.extrade.global/pa/support_hub/help_center'));
+});
+
+test('kredensial dikirim lalu tombol broker lain lalu "sudah bisa?": kredensial lama tidak dihitung', () => {
+  const history = [
+    { role: 'user', content: 'email saya a@b.co, nomor akun 12345678' },
+    { role: 'user', content: 'saya sudah punya akun Exness, tapi masih di IB lain' },
+  ];
+  assert.equal(credentialsShared(history.map((h) => h.content)), false);
+  const text = 'Boleh kirim email login Exness dan nomor akun trading (jangan kirim password ya)?';
+  assert.equal(finalizeReply({ text, history, customerText: 'akunnya sudah bisa belum?' }).text, text);
+});
+
+test('pesan terbaru bukan soal status/kredensial: pagar tidak mengganti walau kredensial ada di riwayat', () => {
+  const history = [{ role: 'user', content: 'email saya a@b.co, nomor akun 12345678 broker HFM' }];
+  const text = 'Rebate dibayar tiap Jumat ya kak. Boleh kirim email login broker dan nomor akun lagi (jangan kirim password ya)?';
+  assert.equal(finalizeReply({ text, history, customerText: 'rebate dibayar kapan' }).text, text);
+});

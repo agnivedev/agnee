@@ -251,6 +251,8 @@ function credentialsShared(texts) {
   let email = false;
   let account = false;
   for (const t of texts || []) {
+    // Teks tombol broker memulai jalur baru: kredensial lama milik broker/tes lain tidak dihitung.
+    if (memberWaFunnel.detectPrefill(t)) { email = false; account = false; continue; }
     const d = memberWaFunnel.extractCheckData(t);
     email = email || d.email;
     account = account || Boolean(d.account);

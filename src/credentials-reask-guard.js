@@ -23,11 +23,23 @@ function credentialsShared(texts) {
   let email = false;
   let account = false;
   for (const t of texts || []) {
+    // Teks terkunci tombol broker ("sudah punya akun X ...") memulai jalur baru: kredensial sebelumnya milik broker/tes lain.
+    if (memberWaFunnel.detectPrefill(t)) { email = false; account = false; continue; }
     const d = memberWaFunnel.extractCheckData(t);
     email = email || d.email;
     account = account || Boolean(d.account);
   }
   return email && account;
+}
+
+// Pesan TERBARU memang soal status akun / kredensial (bukan tombol, bukan topik lain).
+const STATUS_ASK = /\b(?:status(?:nya)?|apakah[^.?!\n]{0,30}\bakun|akun(?:nya)?[^.?!\n]{0,20}\b(?:sudah|belum|bisa|jadi)|sudah\s+(?:bisa|jadi|connected|terhubung|masuk|selesai|dicek|kelihatan|terbaca)|belum\s+(?:bisa|jadi|terhubung|kelihatan)|connected|terhubung|kok\s+belum|hasil\s+(?:cek|pengecekan)\w*)\b/i;
+
+function latestIsAboutStatus(customerText) {
+  const t = String(customerText || '');
+  if (memberWaFunnel.detectPrefill(t)) return false;
+  const d = memberWaFunnel.extractCheckData(t);
+  return d.email || Boolean(d.account) || STATUS_ASK.test(t);
 }
 
 /**
@@ -38,6 +50,7 @@ function scrubReask({ text, history = [], customerText = '', split }) {
   const original = String(text || '');
   if (!original.trim()) return { text: original, dropped: [] };
   const userTexts = [...(history || []).filter((h) => h?.role !== 'assistant').map((h) => String(h?.content ?? '')), String(customerText || '')];
+  if (!latestIsAboutStatus(customerText)) return { text: original, dropped: [] };
   if (!credentialsShared(userTexts)) return { text: original, dropped: [] };
   if (!BROKER_CONTEXT.test(`${userTexts.join('\n')}\n${original}`)) return { text: original, dropped: [] };
   const dropped = [];

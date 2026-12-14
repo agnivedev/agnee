@@ -127,3 +127,19 @@ test('aturan umum link dan gambar (14 Des): ada di konteks, GUIDE, dan playbook;
   assert.match(md, /jangan mengarang URL/);
   assert.match(md, /English: same rules/);
 });
+
+test('deposit ke akun broker: Rosa boleh mengarahkan caranya; larangan mendesak/nominal/janji tetap; playbook memuat bagian cara deposit', () => {
+  assert.match(f.DEPOSIT_RULE_ID, /menyetor ke akun trading di BROKER/);
+  assert.match(f.DEPOSIT_RULE_ID, /jangan menebak URL/);
+  assert.match(f.DEPOSIT_RULE_ID, /HANYA bila gambarnya memang ada/);
+  assert.match(f.DEPOSIT_RULE_ID, /Aku teruskan ke tim ya/);
+  assert.match(f.DEPOSIT_RULE_ID, /Tanpa nominal, tanpa mendesak setor, tanpa janji profit/);
+  const sec = f.contextSection({ lang: 'id', broker: 'vantage', prefill: true, hasPhone: true, memberKnown: true, answers: { jalur: 'other_ib' } });
+  assert.ok(sec.includes('ATURAN DEPOSIT'));
+  assert.ok(f.GUIDE.includes('ATURAN DEPOSIT'));
+  const md = fs.readFileSync(path.join(__dirname, '../playbooks/bull-babe-capital/umum.md'), 'utf8');
+  assert.match(md, /### Cara deposit ke akun broker/);
+  assert.match(md, /Rosa BOLEH dan harus mengarahkan/);
+  assert.doesNotMatch(md, /Jangan mendorong member menambah deposit atau menyebut nominal deposit\. Kalau saldo/);
+  assert.match(md, /mendesak atau mendorong member menambah deposit, menyebut nominal deposit, menjanjikan hasil/);
+});

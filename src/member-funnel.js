@@ -260,7 +260,15 @@ function credentialsShared(texts) {
   return email && account;
 }
 
-const withNext = (result, dataSent) => (dataSent && typeof result?.pesan === 'string' ? { ...result, pesan: result.pesan.replace(SAFE_NEXT, DATA_SENT_NEXT) } : result);
+/**
+ * Data sudah ada di riwayat tetapi pesan SEKARANG bukan soal status/kredensial (mis. "jelaskan lebih detail, atau telepon saya aja"):
+ * hasil cek_member tidak boleh menyeret jawaban kembali ke status akun (retest …2800 19.40 WIB, S9).
+ */
+const NEUTRAL_NEXT = 'Status akun belum terbaca dari chat ini, tetapi member TIDAK menanyakannya di pesan ini: jangan membahas status akun, email, atau nomor akun, dan jangan meminta data itu. Jawab dulu isi pesan member (jelaskan sesuai yang dia minta, berdasarkan broker dan tahap yang terakhir dibahas), lalu tutup dengan satu pertanyaan relevan.';
+
+const withNext = (result, dataSent, statusAsk = true) => (dataSent && typeof result?.pesan === 'string'
+  ? { ...result, pesan: result.pesan.replace(SAFE_NEXT, statusAsk ? DATA_SENT_NEXT : NEUTRAL_NEXT) }
+  : result);
 
 const num = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) / 100 : null);
 const text = (v, max = 60) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
@@ -371,12 +379,12 @@ async function lookup(cfg, phone, { fetchImpl = fetch, now = Date.now() } = {}) 
 const cache = new Map(); // `${companyId}|${phone}` -> { at, result }
 
 /** Sekali per menit per nomor; kegagalan tidak di-cache. */
-async function check(cfg, { companyId, phone, dataSent = false }, opts = {}) {
-  if (!phone) return withNext({ status: 'gagal', pesan: `Data member belum terbaca dari chat ini. ${SAFE_NEXT}`, rahasia: 'Nomor chat tidak terbaca (alamat @lid tanpa pemetaan nomor).' }, dataSent);
+async function check(cfg, { companyId, phone, dataSent = false, statusAsk = true }, opts = {}) {
+  if (!phone) return withNext({ status: 'gagal', pesan: `Data member belum terbaca dari chat ini. ${SAFE_NEXT}`, rahasia: 'Nomor chat tidak terbaca (alamat @lid tanpa pemetaan nomor).' }, dataSent, statusAsk);
   const key = `${companyId}|${phone}`;
   const now = Date.now();
   const hit = cache.get(key);
-  if (hit && now - hit.at < LOOKUP_CACHE_MS) return withNext(hit.result, dataSent);
+  if (hit && now - hit.at < LOOKUP_CACHE_MS) return withNext(hit.result, dataSent, statusAsk);
   let result;
   try {
     result = shapeResult(await lookup(cfg, phone, opts));
@@ -387,7 +395,7 @@ async function check(cfg, { companyId, phone, dataSent = false }, opts = {}) {
     cache.set(key, { at: now, result });
     if (cache.size > 2000) cache.delete(cache.keys().next().value);
   }
-  return withNext(result, dataSent);
+  return withNext(result, dataSent, statusAsk);
 }
 
 function toolSpec({ run }) {
@@ -415,6 +423,6 @@ const GUIDE = [
 
 module.exports = {
   STAGES, STAGE_ALIAS, knownStage, STEPS, ORDERED_STEPS, INDEPENDENT_STEPS, stepRank, stepChain, STAGE_BY_STEP, welcomeText, rank, stageForEvent, pipelineFor, contextSection,
-  readConfig, enabledFor, phoneOf, shapeResult, lookup, check, toolSpec, GUIDE, SAFE_NEXT, DATA_SENT_NEXT, credentialsShared,
+  readConfig, enabledFor, phoneOf, shapeResult, lookup, check, toolSpec, GUIDE, SAFE_NEXT, DATA_SENT_NEXT, NEUTRAL_NEXT, credentialsShared,
   _cache: cache,
 };

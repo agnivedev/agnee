@@ -92,3 +92,38 @@ test('pesan terbaru bukan soal status/kredensial: pagar tidak mengganti walau kr
   const text = 'Rebate dibayar tiap Jumat ya kak. Boleh kirim email login broker dan nomor akun lagi (jangan kirim password ya)?';
   assert.equal(finalizeReply({ text, history, customerText: 'rebate dibayar kapan' }).text, text);
 });
+
+// Retest …2800 19.40 WIB (S9): riwayat = pindah IB Exness/HFM/KVB, email+nomor akun, "akunnya apakah sudah bisa";
+// pesan terakhir "boleh dijelaskan lebih detail, atau telepon saya aja" dijawab soal status akun, bukan penjelasan yang diminta.
+test('S9 dengan riwayat status/kredensial: cek_member tidak menyeret ke status akun; call rule menyuruh menjawab isi permintaan', async () => {
+  const { CALL_RULE, asksForCall } = require('../src/call-request-guard');
+  const { latestIsAboutStatus } = require('../src/credentials-reask-guard');
+  const history = [
+    'saya sudah punya akun Exness, tapi masih di IB lain',
+    'saya sudah punya akun HFM, tapi masih di IB lain',
+    'saya sudah punya akun KVB, tapi masih di IB lain',
+    'email saya hannyfx20+tes7@gmail.com, nomor akun 12345678',
+    'akunnya apakah sudah bisa',
+  ];
+  const last = 'boleh dijelaskan lebih detail, atau telepon saya aja';
+  // data tersimpan SESUDAH tombol terakhir: kredensial tetap dihitung, tetapi pesan sekarang bukan soal status
+  assert.equal(credentialsShared([...history.slice(2), last]), true);
+  assert.equal(latestIsAboutStatus(last), false);
+  assert.equal(latestIsAboutStatus('akunnya apakah sudah bisa'), true);
+  assert.equal(asksForCall(last), true);
+  const cfg = { url: 'https://x.test/m', secret: 's', company: 'c1' };
+  const neutral = await mf.check(cfg, { companyId: 'c1', phone: '', dataSent: true, statusAsk: false });
+  assert.ok(neutral.pesan.includes(mf.NEUTRAL_NEXT));
+  assert.doesNotMatch(neutral.pesan, /tab Connect|berjalan otomatis|Minta email login broker/);
+  assert.match(neutral.pesan, /jangan membahas status akun/);
+  assert.match(neutral.pesan, /Jawab dulu isi pesan member/);
+  // pesan status asli tetap memakai arahan status (S7 tidak mundur)
+  const status = await mf.check(cfg, { companyId: 'c1', phone: '', dataSent: true, statusAsk: true });
+  assert.ok(status.pesan.includes(mf.DATA_SENT_NEXT));
+  // aturan prompt telepon: jawab isi permintaan, tidak mengulang status
+  assert.match(CALL_RULE, /JAWAB isi permintaannya/);
+  assert.match(CALL_RULE, /jangan mengulang soal status akun/);
+  // pagar kredensial tidak mengganti jawaban penjelasan yang benar
+  const explain = 'Maaf kak, saya belum bisa telepon, semua bantuan lewat chat WhatsApp ini ya. Alurnya: pindahkan IB akun KVB lewat Obrolan Langsung, lalu Connect account di app supaya rebate kebaca. Mau saya jelaskan bagian mana dulu?';
+  assert.deepEqual(finalizeReply({ text: explain, history: history.map((c) => ({ role: 'user', content: c })), customerText: last }), { text: explain, dropped: [] });
+});

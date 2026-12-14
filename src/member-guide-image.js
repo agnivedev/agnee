@@ -189,7 +189,14 @@ async function deliverImages({ urls = [], caption = '', send, download = downloa
 }
 
 /** Keterangan singkat di bawah gambar, bahasa mengikuti chat. */
-function captionText({ lang = 'id', broker = '', similar = false, kind = 'move', support = false } = {}) {
+function captionText({ lang = 'id', broker = '', similar = false, kind = 'move', support = false, appLink = '' } = {}) {
+  // Sambutan pendaftar baru (popup situs): foto buka akun + penjelasan app = web app di browser, login dengan email dan
+  // password yang dibuat saat Sign up (password dibuat di form sejak 6 Des 2026; jangan menyuruh mencari email atur password).
+  if (kind === 'welcome_open') {
+    return lang === 'en'
+      ? `Example of the account opening page in the ${broker} portal, so you can see where to start. After that, open the Bull Babe web app in your browser (Chrome/Safari, nothing to download): ${appLink} and log in with the email and password you created when you signed up.`
+      : `Contoh halaman buka akun di portal ${broker}, Kak, biar lebih kebayang langkahnya. Setelah itu buka web app Bull Babe di browser (Chrome/Safari, tidak ada yang perlu diunduh): ${appLink} lalu login pakai email dan password yang Kakak buat saat Sign up.`;
+  }
   if (kind === 'open') {
     return lang === 'en'
       ? `Here is an example of the account opening page in the ${broker} portal, so you can see where to start.`

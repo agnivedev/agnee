@@ -750,6 +750,23 @@ function topicNote(state = {}, plans = []) {
   return lines.join('\n');
 }
 
+/**
+ * Foto buka akun yang ikut sambutan pendaftar baru (popup situs): { key, urls, caption } atau { skip: alasan }.
+ * Hanya lead accountStatus 'new' tanpa step; broker harus dikenal dan punya foto (WP guide_open_image_urls bila ada di
+ * lead.guide_open_image_urls, selain itu STATIC_OPEN_GUIDES); maksimal 2 foto; sekali per broker per chat
+ * (answers.guide_open_sent, penanda yang sama dengan gambar buka akun dari AI). Tanpa foto = tidak kirim, tanpa tebakan.
+ */
+function welcomeOpenGuidePlan(lead = {}, answers = {}) {
+  if (lead.step || lead.accountStatus !== 'new') return { skip: 'not_applicable' };
+  const key = lead.broker ? brokerKey(lead.broker) : null;
+  if (!key) return { skip: 'no_broker' };
+  if (answers?.guide_open_sent === key) return { skip: 'already_sent' };
+  const urls = openGuideImages({ broker: key, wp: lead.guide_open_image_urls ? { guide_open_image_urls: lead.guide_open_image_urls } : null }).slice(0, 2);
+  if (!urls.length) return { skip: 'no_images' };
+  const lang = lead.language === 'en' ? 'en' : 'id';
+  return { key, urls, caption: memberGuideImage.captionText({ lang, kind: 'welcome_open', broker: BROKERS[key].name, appLink: APP_CONNECT }) };
+}
+
 /** Langkah jalur sudah-punya-akun (broker_move / broker_check) sesuai jawaban yang sudah tercatat. */
 function existingAccountStep(path, state, { lang, bk, guidance }) {
   const a = state.answers || {};
@@ -1158,7 +1175,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectFreeMove, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   requiredGuideLink, ensureGuideLink, brokerFromChat, brokerFromPrefill, PER_BROKER_ANSWERS, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

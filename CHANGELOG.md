@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed
+- **Event `chat_started` tidak lagi menimpa broker pilihan form (kasus #900097: Valetax di form, tercatat HFM karena teks chat).**
+  `chatStartedData` hanya mengirim broker dari WP (`answers.wp.broker`); broker tebakan teks chat tidak dikirim. Teks chat
+  hanya mengisi broker bila kosong (`brokerFromChat`), dan broker dari WP menang atas isian dari chat (`rememberWpStage`).
+  Penimpaan di sisi WP ada di `bullbabe` `plugin/bull-babe-fx-social/modules/agnee-funnel.php:213` (`record()`), belum diubah.
+
 ### Added
 - **Link dan gambar per topik dari WP (PR situs #140), belum deploy.** Pembaca field `guide_<topik>_link_url`/`guide_<topik>_image_urls` (account_number, kyc, deposit), `guide_portal_url`, `guide_app_url`, dan `guide_app_<menu>_image_urls` (withdraw, broker, friends, ganti_akun, connect) di `wpStageInfo` dan `cek_member` (`guide_topics`, tak tampil ke model). `topicImagePlans`: gambar topik dikirim sebagai foto hanya saat topik memang dijelaskan (pesan member atau langkah funnel), sekali per topik per broker per chat (`answers.guide_topic_sent`), keterangan "Contoh ..."; WP kosong = tanpa gambar/link, tanpa fallback statis; link topik masuk catatan prompt hanya bila tidak kosong. Link tutorial KYC KVB belum ditulis karena belum datang dari WP.
 - **Rosa boleh mengarahkan cara deposit ke akun broker, belum deploy.** Deposit = menyetor ke akun trading di broker (bukan ke Bull Babe). Larangan lama "jangan mendorong deposit" dipersempit jadi tanpa mendesak, nominal, atau janji profit; Rosa menjelaskan singkat cara deposit di portal broker, menyertakan link deposit hanya bila ada di playbook/catatan funnel/kiriman sistem (tanpa menebak URL), menyebut gambar menyusul hanya bila ada, selain itu jujur + "Aku teruskan ke tim ya" (`DEPOSIT_RULE_ID`, bagian playbook "Cara deposit ke akun broker" perlu `--apply` Hanny). Pembaca field `deposit` dari WP menunggu nama field dari sesi situs.

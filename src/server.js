@@ -2877,7 +2877,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         lookup.lookupFound = true;
         lookup.hasAccountNumber = (r.akun_broker || []).some((a) => a.akun);
         if (r.nama_depan) lookup.firstName = r.nama_depan;
-        if (r.tahap) lookup.wp = { stage: r.tahap, ...(r.link_daftar_broker ? { broker_url: r.link_daftar_broker } : {}), ...(r.guideImageUrl ? { guide_image_url: r.guideImageUrl, guide_image_urls: r.guideImageUrls } : {}), ...(r.guideLinkUrl ? { guide_link_url: r.guideLinkUrl } : {}), ...(r.guideOpenImageUrls ? { guide_open_image_urls: r.guideOpenImageUrls } : {}) };
+        if (r.tahap) lookup.wp = { stage: r.tahap, ...(r.link_daftar_broker ? { broker_url: r.link_daftar_broker } : {}), ...(r.guideImageUrl ? { guide_image_url: r.guideImageUrl, guide_image_urls: r.guideImageUrls } : {}), ...(r.guideLinkUrl ? { guide_link_url: r.guideLinkUrl } : {}), ...(r.guideOpenImageUrls ? { guide_open_image_urls: r.guideOpenImageUrls } : {}), ...(r.guideTopics ? { guide_topics: r.guideTopics } : {}) };
       }
     }
     const connectSubmitted = chatId && database.pool
@@ -2889,7 +2889,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       let wp = s.answers?.wp || lookup.wp || null;
       // Tahap tersimpan bisa lebih lama dari cek_member: link/gambar panduan diambil dari yang ada.
       if (wp && lookup.wp) {
-        for (const k of ['guide_image_url', 'guide_image_urls', 'guide_link_url', 'guide_open_image_urls']) if (!wp[k] && lookup.wp[k]) wp = { ...wp, [k]: lookup.wp[k] };
+        for (const k of ['guide_image_url', 'guide_image_urls', 'guide_link_url', 'guide_open_image_urls', 'guide_topics']) if (!wp[k] && lookup.wp[k]) wp = { ...wp, [k]: lookup.wp[k] };
       }
       return {
         ...s, ...lookup, wp, broker: s.broker || wp?.broker || null,
@@ -3010,11 +3010,25 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         app.log.info({ companyId, chatId, langkah: memberWaFunnel.nextStep(v).key, alasan: v.answers?.[marker] === v.broker ? 'sudah_dikirim_di_percakapan_ini' : 'tanpa_gambar_untuk_broker_ini' }, 'Gambar panduan funnel: dilewati');
       }
     }
-    const markGuideImageSent = async (brokerKey, marker = 'guide_image_sent') => {
+    // Gambar per topik (nomor akun, KYC, deposit, menu app): hanya chat sungguhan; sekali per topik per broker per chat.
+    let topicPlans = [];
+    if (live) {
+      topicPlans = memberWaFunnel.topicImagePlans(view(state), text);
+      if (topicPlans.length) app.log.info({ companyId, chatId, topik: topicPlans.map((p) => p.topic) }, 'Gambar topik funnel: dijadwalkan setelah balasan');
+    }
+    const topicNoteText = memberWaFunnel.topicNote(view(state), topicPlans);
+    if (topicNoteText) section += `\n${topicNoteText}`;
+    const markGuideImageSent = async (brokerKey, marker = 'guide_image_sent', topic = null) => {
       const cur = await store.get(companyId, chatId).catch(() => null);
-      await store.patch(companyId, chatId, { answers: { ...(cur?.answers || {}), [marker]: brokerKey } });
+      const answers = { ...(cur?.answers || {}) };
+      if (topic) {
+        const sent = { ...(answers[marker] || {}) };
+        sent[topic] = [...new Set([...(sent[topic] || []), brokerKey])];
+        answers[marker] = sent;
+      } else answers[marker] = brokerKey;
+      await store.patch(companyId, chatId, { answers });
     };
-    return { section, tools, guides, brokerSignup, accountPath, guideImage, markGuideImageSent };
+    return { section, tools, guides, brokerSignup, accountPath, guideImage, topicPlans, markGuideImageSent };
   }
 
   /**
@@ -3339,6 +3353,13 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       const plan = waFunnel.guideImage;
       if (!guideOutbox.recentlySent(`${companyId}:${chatId}`, plan.id)) {
         guideOutbox.add(`${companyId}:${chatId}`, { ...plan, remote: true, onSent: () => waFunnel.markGuideImageSent(plan.brokerKey, plan.marker) });
+      }
+    }
+    if (waFunnel?.topicPlans?.length && mediaOutbox && chatId) {
+      for (const plan of waFunnel.topicPlans) {
+        if (!guideOutbox.recentlySent(`${companyId}:${chatId}`, plan.id)) {
+          guideOutbox.add(`${companyId}:${chatId}`, { ...plan, remote: true, onSent: () => waFunnel.markGuideImageSent(plan.brokerKey, plan.marker, plan.topic) });
+        }
       }
     }
     if (!ops && !ks && dbLive && (mediaOutbox || guidePreview) && canCall('listGuideImages')) {

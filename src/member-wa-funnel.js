@@ -166,10 +166,12 @@ function wpStageInfo(body) {
   const link = move ? memberGuideImage.safeLinkUrl(body.guide_link_url) : null;
   // Gambar "buka akun baru" (12 Des 2026): hanya tahap broker_signup, kiriman WP guide_open_image_urls.
   const open = stage === 'broker_signup' ? memberGuideImage.imageUrlsFrom({ guide_image_urls: body.guide_open_image_urls }) : [];
+  const topics = memberGuideImage.topicsFrom(body);
   return {
     stage, ...(broker ? { broker } : {}), ...(url ? { broker_url: url } : {}),
     ...(images.length ? { guide_image_url: images[0], guide_image_urls: images } : {}), ...(link ? { guide_link_url: link } : {}),
     ...(open.length ? { guide_open_image_urls: open } : {}),
+    ...(topics ? { guide_topics: topics } : {}),
   };
 }
 
@@ -549,6 +551,79 @@ function guideImagePlan(state = {}) {
   return { urls, brokerKey: key, id: `ib-move:${key}`, kind: 'move', marker: 'guide_image_sent', filenameBase: `pindah-ib-${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, similar: Boolean(STATIC_GUIDES[key]?.similar) }) };
 }
 
+/* ── Link dan gambar per topik (PR situs #140, 14 Des 2026) ───────────── */
+
+// Pemicu topik: pesan member atau langkah funnel yang memang membuat Rosa menjelaskan topik itu.
+const TOPIC_TRIGGERS = {
+  account_number: { text: /nomor akun|no\.? ?akun|account (?:number|id)|id akun|akun trading.*(?:mana|cari|lihat)|where.*account/i, steps: ['nomor_akun', 'broker_check'] },
+  kyc: { text: /\bkyc\b|verifikasi (?:identitas|akun|dokumen|ktp)|identity verification|verify my (?:id|identity)/i, steps: [] },
+  deposit: { text: /deposit|setor|isi saldo|top ?up|fund (?:my|the) account|cara (?:isi|masuk(?:in)? )dana/i, steps: ['belum_deposit'] },
+  withdraw: { text: /withdraw|\bwd\b|tarik (?:dana|rebate|saldo)|cairkan|cashout|cash out/i, steps: [] },
+  broker: { text: /menu broker|status (?:akun|connect)|\bprocessing\b|kartu broker/i, steps: [] },
+  friends: { text: /friends|ajak teman|referral|bagikan link|share link/i, steps: ['share'] },
+  ganti_akun: { text: /ganti akun|lepas akun|disconnect|ganti mt|mt4.*mt5|change account/i, steps: [] },
+  connect: { text: /connect account|hubungkan (?:akun|broker)|wizard/i, steps: ['hubungkan', 'broker_move_hubungkan'] },
+};
+const TOPIC_MARKER = 'guide_topic_sent';
+
+/** Link topik dari WP yang tidak kosong, untuk catatan prompt dan teks (tidak pernah dari tebakan). */
+function topicLinks(state = {}) {
+  const t = state.wp?.guide_topics || {};
+  return {
+    portal: t.portal_url || null,
+    account_number: t.account_number?.link || null,
+    kyc: t.kyc?.link || null,
+    deposit: t.deposit?.link || null,
+    app: t.app?.url || null,
+  };
+}
+
+/**
+ * Gambar per topik yang perlu ikut balasan giliran ini (array, bisa kosong). Hanya saat Rosa memang menjelaskan topik itu
+ * (pesan member memicu topik, atau langkah funnel = topik itu), WP memberi gambarnya (daftar kosong = tidak kirim,
+ * tanpa fallback statis), dan topik itu belum pernah terkirim untuk broker ini di chat ini
+ * (answers.guide_topic_sent = { topik: [kunci broker atau "app"] }). Maksimal 2 topik per giliran.
+ */
+function topicImagePlans(state = {}, text = '') {
+  const topics = state.wp?.guide_topics;
+  if (!topics) return [];
+  const lang = state.lang === 'en' ? 'en' : 'id';
+  const stepKey = nextStep(state).key;
+  const sent = state.answers?.[TOPIC_MARKER] || {};
+  const bk = state.broker ? BROKERS[state.broker] : null;
+  const plans = [];
+  for (const [topic, trig] of Object.entries(TOPIC_TRIGGERS)) {
+    const isApp = memberGuideImage.APP_TOPICS.includes(topic);
+    const urls = isApp ? (topics.app?.[topic] || []) : (topics[topic]?.images || []);
+    if (!urls.length || (!isApp && !bk)) continue;
+    const scope = isApp ? 'app' : state.broker;
+    if ((sent[topic] || []).includes(scope)) continue;
+    if (!(trig.text.test(String(text || '')) || trig.steps.includes(stepKey))) continue;
+    plans.push({
+      urls, brokerKey: scope, id: `topic:${topic}:${scope}`, kind: 'topic', topic, marker: TOPIC_MARKER,
+      filenameBase: `panduan-${topic}-${scope}`, title: `Panduan ${topic}${bk && !isApp ? ` ${bk.name}` : ''}`,
+      caption: memberGuideImage.topicCaption({ lang, topic, broker: bk?.name || '' }),
+    });
+    if (plans.length >= 2) break;
+  }
+  return plans;
+}
+
+/** Catatan prompt: link topik yang ada dan gambar yang ikut terkirim giliran ini; kosong bila tak ada. */
+function topicNote(state = {}, plans = []) {
+  const l = topicLinks(state);
+  const parts = [];
+  if (l.portal) parts.push(`login portal broker ${l.portal}`);
+  if (l.account_number) parts.push(`halaman nomor akun ${l.account_number}`);
+  if (l.kyc) parts.push(`halaman KYC ${l.kyc}`);
+  if (l.deposit) parts.push(`halaman deposit ${l.deposit}`);
+  if (l.app) parts.push(`web app ${l.app}`);
+  const lines = [];
+  if (parts.length) lines.push(`- Link halaman dari sistem (pakai HANYA yang relevan dengan topik yang sedang dijelaskan, jangan tebak link lain): ${parts.join('; ')}.`);
+  if (plans.length) lines.push(`- Contoh gambar untuk topik ${plans.map((p) => p.topic).join(', ')} dikirim otomatis sebagai gambar terpisah sesudah balasan ini: sebut satu kalimat singkat bahwa contoh gambarnya menyusul (jangan "di bawah"); topik lain TIDAK ada gambarnya, jangan menjanjikannya.`);
+  return lines.join('\n');
+}
+
 /** Langkah jalur sudah-punya-akun (broker_move / broker_check) sesuai jawaban yang sudah tercatat. */
 function existingAccountStep(path, state, { lang, bk, guidance }) {
   const a = state.answers || {};
@@ -910,7 +985,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectLanguage,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

@@ -2157,8 +2157,23 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const label = await customerLabelFor(companyId, chatId).catch(() => chatId);
     const title = tasksLib.clean(`Customer minta bicara dengan orang: ${label}`, tasksLib.TITLE_MAX);
     const config = await database.getCompanyConfig(companyId).catch(() => null);
+    // Konteks untuk penangan yang belum tahu apa-apa: ringkasan yang SUDAH ada (tanpa model baru) + chat terakhir,
+    // helper sama dengan pemberitahuan WhatsApp. Gagal/lambat = task tetap dibuat tanpa bagian itu.
+    const [summaryRow, turns, lead] = await Promise.all([
+      canCall('getConversationSummary') ? withDeadline(database.getConversationSummary(chatId, 'id', companyId), 1500, 'Ringkasan').catch(() => null) : null,
+      canCall('listRecentChatTurns') ? withDeadline(database.listRecentChatTurns(companyId, chatId, 8), 1500, 'Chat terakhir').catch(() => []) : [],
+      getLeadState(chatId, companyId).catch(() => null),
+    ]);
+    const stage = lead?.title && lead.title !== 'Belum dikualifikasi' ? `Tahap: kualifikasi lead ${lead.title}` : '';
+    const ask = handoffNotice.redactSecrets(String(customerText || '').replace(/\s+/g, ' ').trim()).slice(0, 300);
+    const body = [
+      ...handoffNotice.buildContext({ summary: summaryRow?.summary || '', turns: turns || [] }),
+      ...(stage ? [stage, ''] : []),
+      ...(ask ? [`Inti permintaan: "${ask}"`, ''] : []),
+      'Yang diharapkan: chat sudah diserahkan ke manusia; mohon dibalas langsung lewat WhatsApp ini (AI tidak membalas lagi sampai chat dikembalikan).',
+    ].join('\n');
     const task = await database.createTask({
-      title, body: `Customer menulis: "${String(customerText || '').replace(/\s+/g, ' ').trim().slice(0, 400)}". Chat sudah diserahkan ke manusia; mohon dibalas langsung.`,
+      title, body,
       assigneeKind: 'user', assigneeId: supervisor.id, chatId, priority: 'high',
       dueAt: tasksLib.dueFromPriority(Date.now(), 'high', config?.timezone || 'Asia/Jakarta'), createdByKind: 'ai',
     }, companyId);

@@ -112,3 +112,19 @@ test('tanpa ringkasan dan tanpa chat: format lama tetap utuh', () => {
   assert.doesNotMatch(text, /Ringkasan|Chat terakhir/);
   assert.match(text, /^\*Perlu ditindaklanjuti\*\nCustomer: \+62811\n/);
 });
+
+test('saringan rahasia: kode IB, nomor akun, ID dan nominal LOLOS; OTP dengan atau tanpa penanda tetap tersaring', () => {
+  for (const text of [
+    'Aku pindahkan ke kode IB 27136264 ya', 'IB code 27136264', 'kode IB: 27136264', 'ID IB 12345', 'akun 123456 sudah aktif',
+    'nomor akun 77665544332', 'Rp 5000 dan 1.500.000', 'tahun 2026', 'kode broker PU Prime',
+  ]) assert.equal(redactSecrets(text), text, text);
+  assert.equal(redactSecrets('kode otp 123456'), 'kode otp [disaring]');
+  assert.equal(redactSecrets('OTP: 12345678'), 'OTP: [disaring]');
+  assert.equal(redactSecrets('verification code 998877'), 'verification code [disaring]');
+  assert.equal(redactSecrets('kode 4821'), 'kode [disaring]');
+  assert.equal(redactSecrets('kode login 556677'), 'kode login [disaring]');
+  assert.equal(redactSecrets('kode IB: 27136264, kode 123456'), 'kode IB: 27136264, kode [disaring]');
+  assert.equal(redactSecrets('ini 123456'), 'ini [kode disaring]');
+  // Kalimat Rosa yang dipotong di grup: angka IB harus ikut sampai habis.
+  assert.match(buildNotice({ chatId: '62811@c.us', customerText: 'x', aiText: 'y', turns: [{ role: 'ai', body: 'Silakan pindahkan ke kode IB 27136264 lewat Profile.' }] }), /kode IB 27136264 lewat/);
+});

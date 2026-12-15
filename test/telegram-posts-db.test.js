@@ -281,6 +281,11 @@ test('live: album unggahan lalu file_id dipakai ulang, batas laju per menit, ked
   assert.ok(!calls.some((c) => c.method === 'sendMessage'));
   assert.equal((await api(users[0], 'GET', '/v1/telegram/posts?date=2026-12-14')).json().items[0].status, 'expired');
 
+  // Jam tick di bawah memakai tanggal tetap, sedangkan posted_at memakai jam DB sungguhan. Begitu jam asli melewati
+  // tanggal itu, posting yang baru terkirim terhitung "semenit terakhir" dan anggaran laju penuh. Geser ke masa lalu.
+  const clearRateWindow = () => db.pool.query("UPDATE telegram_content_queue SET posted_at = NOW() - INTERVAL '1 year' WHERE company_id = $1 AND status = 'posted'", [A]);
+  await clearRateWindow();
+
   // 429: dicoba lagi setelah retry_after, tidak langsung gagal.
   const retry = (await api(users[0], 'POST', '/v1/telegram/posts', { posts: [{ templateKey: 'aturan', vars: { N: '99' }, scheduledAt: '2026-12-15T01:00:00Z' }] })).json().items[0];
   tg.respond = (method) => (method === 'sendMessage' ? { status: 429, payload: { ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 20 } } } : null);

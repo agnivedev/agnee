@@ -464,8 +464,22 @@ function requestsAdminContact(text) {
     || /\b(?:cs|admin|sales|manusia|supervisor|agent|petugas)\b[\s\S]{0,12}\b(?:no|nomor|nomer|kontak|wa|whatsapp)\b/i.test(t);
 }
 
+// Permintaan bicara dengan orang yang tidak menyebut "CS/admin" ("bisa ngobrol sama orangnya langsung?",
+// "telepon aja", "mau bicara dengan staf", "bukan bot"). UAT S9 Bull Babe 15 Des 2026: kalimat pertama lolos
+// tanpa task karena kata "orangnya" tidak ada di daftar.
+const HUMAN_PERSON = '(?:orang(?:nya)?|staf|staff|petugas|tim|team|manusianya|real person|real human|someone)';
+function requestsHumanPerson(text) {
+  const t = String(text || '');
+  return new RegExp(`\\b(?:bicara|berbicara|ngobrol|bercakap|telepon|telpon|telp|hubungi|menghubungi|call|speak|talk)\\b[\\s\\S]{0,25}\\b${HUMAN_PERSON}\\b`, 'i').test(t)
+    || new RegExp(`\\b${HUMAN_PERSON}\\b[\\s\\S]{0,12}\\b(?:langsung|beneran|sungguhan|aslinya|asli)\\b`, 'i').test(t)
+    || /\b(?:mau|minta|bisa|boleh|tolong|lebih enak)\s+(?:di)?(?:telepon|telpon|telp|call)\b/i.test(t)
+    || /\b(?:telepon|telpon|telp)\s+(?:aja|saja|langsung|dong|deh)\b/i.test(t)
+    || /\b(?:kamu|anda|ini)\s+(?:itu\s+)?(?:bot|robot)\s*(?:ya|kah|bukan)\b/i.test(t)
+    || /\b(?:are you|is this)\s+(?:a\s+)?(?:bot|robot)\b/i.test(t);
+}
+
 function requestsHumanAgent(text) {
-  return requestsAdminContact(text) || /\b(?:mau|ingin|boleh|bisa|tolong|hubungkan|sambungkan|bicara|ngobrol|talk|speak|connect)\b[\s\S]{0,45}\b(?:cs|agent|manusia|admin|sales|supervisor|human|person)\b/i.test(String(text || ''))
+  return requestsAdminContact(text) || requestsHumanPerson(text) || /\b(?:mau|ingin|boleh|bisa|tolong|hubungkan|sambungkan|bicara|ngobrol|talk|speak|connect)\b[\s\S]{0,45}\b(?:cs|agent|manusia|admin|sales|supervisor|human|person)\b/i.test(String(text || ''))
     || /\b(?:cs|agent|manusia|admin|sales|supervisor|human|person)\b[\s\S]{0,45}\b(?:hubungkan|sambungkan|bicara|ngobrol|talk|speak|connect)\b/i.test(String(text || ''));
 }
 
@@ -2089,6 +2103,27 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const label = await customerLabelFor(companyId, chatId).catch(() => chatId);
     await notifyTaskAssignees(companyId, task, `Tugas baru dari AI untuk ${dept.name}: ${title} (${label})`, { actorKind: 'ai' });
     return { status: 'created', department: dept.name };
+  }
+
+  /**
+   * Customer minta bicara dengan orang: satu task terbuka per chat untuk supervisor yang menerima chat-nya, lalu
+   * notifikasi di aplikasi. Kirim WhatsApp ke nomor tim internal ditangani notifyHandoff (kosong bila nomor belum diisi).
+   */
+  async function createHumanRequestTask({ companyId, chatId, supervisor, customerText }) {
+    if (!supervisor?.id || !chatId || typeof database.createTask !== 'function' || !database.enabled) return null;
+    const open = await database.listOpenTasksForChat(companyId, chatId).catch(() => []);
+    if (open.some((t) => t.assigneeKind === 'user' && t.assigneeId === supervisor.id && t.title.startsWith('Customer minta bicara'))) return null;
+    const label = await customerLabelFor(companyId, chatId).catch(() => chatId);
+    const title = tasksLib.clean(`Customer minta bicara dengan orang: ${label}`, tasksLib.TITLE_MAX);
+    const config = await database.getCompanyConfig(companyId).catch(() => null);
+    const task = await database.createTask({
+      title, body: `Customer menulis: "${String(customerText || '').replace(/\s+/g, ' ').trim().slice(0, 400)}". Chat sudah diserahkan ke manusia; mohon dibalas langsung.`,
+      assigneeKind: 'user', assigneeId: supervisor.id, chatId, priority: 'high',
+      dueAt: tasksLib.dueFromPriority(Date.now(), 'high', config?.timezone || 'Asia/Jakarta'), createdByKind: 'ai',
+    }, companyId);
+    if (!task) return null;
+    await notifyTaskAssignees(companyId, task, `Customer minta bicara dengan orang: ${label}`, { actorKind: 'ai' });
+    return task;
   }
 
   /** Satu eksekusi task AI lewat jalur yang sama dengan follow-up: persona, penjaga, pagar chat duluan. */
@@ -4421,6 +4456,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         }, companyId);
         createHandoffCard({ companyId, chatId: message.from, customerText: message.body, requestedHuman: true, attach: true })
           .catch((error) => app.log.warn({ err: error }, 'Kartu serah-terima gagal dibuat'));
+        // Task + pemberitahuan tidak bergantung pada kalimat AI: pasti terjadi saat customer minta orang.
+        createHumanRequestTask({ companyId, chatId: message.from, supervisor, customerText: message.body })
+          .catch((error) => app.log.warn({ err: error }, 'Task permintaan bicara dengan manusia gagal dibuat'));
+        notifyHandoff(companyId, message, 'Customer meminta bicara dengan orang; chat diserahkan ke tim.')
+          .catch((error) => app.log.warn({ err: error }, 'Pemberitahuan permintaan bicara dengan manusia gagal'));
         if (requestsAdminContact(message.body)) {
           return 'Baik kak, admin kami membalas langsung lewat WhatsApp ini, jadi tidak perlu nomor lain. Percakapan sudah saya teruskan ke admin dan akan dibalas langsung di sini.';
         }

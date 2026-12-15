@@ -261,6 +261,20 @@ function detectLanguage(text) {
   return en >= 2 && en > id * 1.5 ? 'en' : 'id';
 }
 
+/**
+ * Bahasa pesan hanya bila yakin ('en' atau 'id'), selain itu null (pesan pendek/netral: "ok", "ya", angka). Memakai hitungan
+ * kata yang sama dengan detectLanguage; dipakai supaya bahasa chat (state.lang, sumber caption foto dan teks funnel)
+ * mengikuti pelanggan yang berganti bahasa di tengah percakapan (T3 15 Des 2026: chat dimulai Indonesia, lanjut Inggris).
+ */
+function detectLanguageConfident(text) {
+  const t = String(text || '');
+  const en = (t.match(EN_WORDS) || []).length;
+  const id = (t.match(ID_WORDS) || []).length;
+  if (en >= 2 && en > id * 1.5) return 'en';
+  if (id >= 2 && id > en * 1.5) return 'id';
+  return null;
+}
+
 /* ── Tanya-jawab (plan 9.2) ──────────────────────────────────────────── */
 
 const ANSWER_VALUES = {
@@ -1204,7 +1218,7 @@ const GUIDE = [
 ].map((g) => withAppLink(g, 'id')).join('\n');
 
 module.exports = {
-  BROKERS, SITE, brokerKey, goLink, detectPrefill, detectFreeMove, detectLanguage,
+  BROKERS, SITE, brokerKey, goLink, detectPrefill, detectFreeMove, detectLanguage, detectLanguageConfident,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
   WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, claimOpenGuide, releaseOpenGuide, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,

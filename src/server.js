@@ -2838,6 +2838,11 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         if (pick.broker && pick.broker !== row.broker) changes.broker = pick.broker;
         switchedBroker = pick.switched;
       }
+      // Bahasa mengikuti pesan terakhir bila yakin (prefill sudah menetapkannya di atas): teks funnel dan caption foto ikut.
+      if (!prefill) {
+        const spoken = memberWaFunnel.detectLanguageConfident(text);
+        if (spoken && spoken !== row.lang) changes.lang = spoken;
+      }
       const answers = { ...(row.answers || {}) };
       if (switchedBroker) {
         for (const k of memberWaFunnel.PER_BROKER_ANSWERS) delete answers[k];

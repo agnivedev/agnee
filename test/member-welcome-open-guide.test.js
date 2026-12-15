@@ -82,3 +82,16 @@ test('sebaliknya: AI sudah mengirim (penanda di baris @lid) -> sambutan tidak kl
   assert.equal((await st.get('co', LID)).answers.guide_open_sent, undefined, 'penanda satu nilai (broker terakhir), sama dengan jalur AI');
   assert.equal(await f.claimOpenGuide(st, 'co', [CUS, LID], 'exness'), true, 'bisa dicoba lagi setelah dilepas');
 });
+
+test('bahasa caption foto mengikuti bahasa chat: deteksi yakin berganti di tengah percakapan, pesan netral tidak mengubah', () => {
+  assert.equal(f.detectLanguageConfident('I already have an account, how do I move it?'), 'en');
+  assert.equal(f.detectLanguageConfident('saya sudah punya akun, gimana pindahnya kak'), 'id');
+  for (const neutral of ['ok', 'ya', '12345', 'PU Prime', 'thanks', '']) assert.equal(f.detectLanguageConfident(neutral), null, neutral);
+  // caption foto pindah IB dan buka akun mengikuti state.lang
+  const move = { lang: 'en', broker: 'puprime', answers: { jalur: 'other_ib' }, hasPhone: true, prefill: true, memberKnown: true, firstName: 'Tes', wp: { stage: 'broker_move', broker: 'puprime', guide_image_url: 'https://bullbabecapital.com/wp-content/uploads/ib/pu.jpg' } };
+  const plan = f.guideImagePlan(move);
+  assert.match(plan.caption, /^Here is an example of the IB transfer page in the PU Prime portal/);
+  assert.doesNotMatch(plan.caption, /Kak|contoh halaman/);
+  assert.match(f.guideImagePlan({ ...move, lang: 'id' }).caption, /Ini contoh halaman pindah IB di portal PU Prime, Kak/);
+  assert.match(f.welcomeOpenGuidePlan({ broker: 'PU Prime', accountStatus: 'new', language: 'en' }).caption, /^Example of the account opening page/);
+});

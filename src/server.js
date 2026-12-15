@@ -2898,6 +2898,16 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
    */
   // Simulator funnel: preview daftar_member di satu giliran bisa di-submit di giliran berikutnya (memori proses, tanpa WP).
   let simFunnelStore = null;
+  // Simulasi ajukan_connect (dryRun): usulan di memori proses, jawaban server member tiruan (tidak ada yang diajukan).
+  let simConnectStore = null;
+  async function simConnectFetch(_url, options = {}) {
+    let mode = '';
+    try { mode = JSON.parse(options.body || '{}').mode; } catch { /* abaikan */ }
+    const body = mode === 'preview'
+      ? { ok: true, status: 'preview', proposal_token: `sim-${crypto.randomUUID()}` }
+      : { ok: true, status: 'submitted', simulasi: true };
+    return { status: 200, json: async () => body };
+  }
   /**
    * Funnel WhatsApp Bull Babe untuk satu giliran. inbound:
    *   'live' = pesan member sungguhan: state dibuat/diperbarui, prefill dan "SUDAH DEPOSIT" dibaca, event dikirim ke WP.
@@ -3123,7 +3133,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       guides.push(memberCreate.GUIDE);
     }
     // Gambar panduan pindah IB (kiriman WP guide_image_url): hanya chat sungguhan; sekali per broker per chat.
+    // Simulator (dry): rencananya dihitung sama persis supaya terlihat gambar mana yang AKAN dikirim; tidak ada yang dikirim.
     let guideImage = null;
+    if (dry) guideImage = memberWaFunnel.guideImagePlan(view(state));
     if (live) {
       const v = view(state);
       guideImage = memberWaFunnel.guideImagePlan(v);
@@ -3136,6 +3148,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
     // Gambar per topik (nomor akun, KYC, deposit, menu app): hanya chat sungguhan; sekali per topik per broker per chat.
     let topicPlans = [];
+    if (dry) topicPlans = memberWaFunnel.topicImagePlans(view(state), text);
     if (live) {
       topicPlans = memberWaFunnel.topicImagePlans(view(state), text);
       if (topicPlans.length) app.log.info({ companyId, chatId, topik: topicPlans.map((p) => p.topic) }, 'Gambar topik funnel: dijadwalkan setelah balasan');
@@ -3190,7 +3203,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     });
   }
 
-  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, simulatedTasks = null, mediaOutbox = false, guidePreview = false, funnelInbound = null, funnelTranscript = null }) {
+  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, simulatedTasks = null, mediaOutbox = false, guidePreview = false, funnelInbound = null, funnelTranscript = null, dryRun = false }) {
     const mode = agentModes.normalizeMode(agentMode);
     const ops = mode === 'internal_ops';
     const kb = await getKnowledgeBase(companyId);
@@ -3303,7 +3316,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Alat tulis NERVA hanya di chat sungguhan (ada chatId): pesan terakhir lawan
     // bicara menentukan apakah konfirmasi dianggap diberikan, dan tiap percobaan
     // dicatat ke jejak audit tanpa token atau isi pesan.
-    const nervaAgent = chatId ? {
+    // dryRun (simulasi lewat jalur produksi): tanpa agent tulis NERVA, jadi tidak ada aksi atau audit ke chat asli.
+    const nervaAgent = chatId && !dryRun ? {
       key: outboxKey,
       chat: `+${String(chatId).split('@')[0].replace(/\D/g, '')}`,
       lastUserText: text || '',
@@ -3331,7 +3345,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
     const priceTools = priceItems.length ? [priceLookup.toolSpec({
       items: priceItems, tagText: priceTagText, serper: {},
-      onResults: (rows) => chatMemory.remember(chatMemory.shown, companyId, chatId, rows),
+      // dryRun: ingatan barang/ongkir per chat milik chat asli; simulasi tidak menambahinya.
+      onResults: (rows) => { if (!dryRun) chatMemory.remember(chatMemory.shown, companyId, chatId, rows); },
       // LLM memastikan barang yang dimaksud: istilah lapangan ("paralon 4",
       // "siltip") dicocokkan lewat kategori, dan hasil pencarian kata yang
       // salah jenis ("tali tambang" -> besi hollow) dibuang (price-match-llm.js).
@@ -3367,7 +3382,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
           opts: { stores, promos, lalamoveReady }, allowAsk, onAsked: () => departmentAsked.push('Management'),
         })
         : deliveryQuote.quote(lalamoveConn, args, { stores, promos, lalamoveReady }));
-      if (result?.status === 'ok' && result.ongkir_dibayar_angka != null) chatMemory.remember(chatMemory.quotes, companyId, chatId, result);
+      if (!dryRun && result?.status === 'ok' && result.ongkir_dibayar_angka != null) chatMemory.remember(chatMemory.quotes, companyId, chatId, result);
       // Simulator: pertanyaan kendaraan ke Management ikut ditampilkan, seperti di chat asli.
       if (simulatedQuestions && result?.simulasi && result.pertanyaan_ke_management) {
         simulatedQuestions.push({ department: 'Management', question: result.pertanyaan_ke_management, kind: 'lalamove_vehicle' });
@@ -3450,7 +3465,10 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         // ajukan_connect: pengajuan akun broker dari chat (dua langkah, persetujuan ditegakkan di kode).
         const connectCfg = memberConnect.readConfig();
         if (database.pool && memberConnect.enabledFor(connectCfg, { companyId, slug: companyConfig?.slug })) {
-          const connectDeps = { cfg: connectCfg, store: memberConnectStore.createStore(database.pool) };
+          // dryRun: penjaga dan langkah alatnya sama, tetapi usulan disimpan di memori dan server member tidak dipanggil.
+          const connectDeps = dryRun
+            ? { cfg: connectCfg, store: (simConnectStore ||= memberConnectStore.createMemoryStore()), fetchImpl: simConnectFetch }
+            : { cfg: connectCfg, store: memberConnectStore.createStore(database.pool) };
           const connectCtx = { companyId, chatId, phone: memberPhone, text };
           memberTools.push(memberConnect.toolSpec({ run: (args) => memberConnect.run(connectDeps, connectCtx, args) }));
           memberConnectGuide = memberConnect.GUIDE;
@@ -3699,6 +3717,12 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       toolOutputs,
       // Gambar panduan yang dipilih AI di giliran ini ({id,title}); simulator menampilkannya.
       guideChosen,
+      // dryRun: gambar funnel (pindah IB, per topik) yang AKAN dikirim setelah teks; produksi mengantrekannya di guideOutbox.
+      funnelImages: dryRun
+        ? [waFunnel?.guideImage, ...(waFunnel?.topicPlans || [])].filter(Boolean)
+          .filter((plan) => !chatId || !guideOutbox.recentlySent(`${companyId}:${chatId}`, plan.id))
+          .map((plan) => ({ id: plan.id, title: plan.title || null, caption: plan.caption || null, urls: plan.urls || [], topic: plan.topic || null }))
+        : [],
       // Kontrak integrasi giliran ini (null bila saklar mati): galat dan keluaran alat deklaratif untuk guardContract.
       contract,
       strictPrices,
@@ -4350,6 +4374,12 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
    * Template resmi bisa tiba sedetik sebelum atau sesudah teksnya, jadi chat
    * yang baru menerima template dalam 10 menit terakhir ikut dianggap bot.
    */
+  /** Catat alasan diam/serah-terima di objek dryRun (simulasi); selalu mengembalikan null supaya bisa `return dryNote(...)`. */
+  function dryNote(dry, code, message, extra = {}) {
+    if (dry) (dry.reasons ||= []).push({ code, message, ...extra });
+    return null;
+  }
+
   async function isAutomatedSender(companyId, message) {
     if (String(message.from || '').endsWith('@g.us')) return false;
     if (nonCustomerGuard.isBusinessTemplateType(message.type)) return true;
@@ -4415,23 +4445,30 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
    * prompt; di chat teman pemilik ESBEJE AI tetap membalas 31 kali.
    */
   async function generateAutoReply(message, companyId, meta = {}) {
+    // meta.dryRun (simulate_customer_message): jalur yang SAMA dengan balasan sungguhan, tetapi setiap efek samping
+    // (routing, task, kartu serah-terima, pemberitahuan tim, kuota AI, funnel, jejak) dilewati dan hanya dicatat di
+    // dryRun.reasons / dryRun.handoff. Yang dikembalikan adalah teks yang AKAN dikirim; tidak ada yang dikirim.
+    const dry = meta?.dryRun || null;
     if (await isAutomatedSender(companyId, message)) {
       app.log.info({ companyId, chatId: message.from, type: message.type },
         'Pesan otomatis/tagihan dari akun bisnis, AI tidak membalas');
+      dryNote(dry, 'automated_sender', 'Pesan terbaca sebagai balasan otomatis/tagihan akun bisnis; AI tidak membalas.');
       return null;
     }
     const seen = {};
     const composed = await composeAutoReply(message, companyId, meta, seen);
     // Model kadang meniru penanda riwayat "[Staf tim, bukan kamu]"; jangan ikut terkirim.
     const text = composed ? staffContext.stripStaffLabel(composed) : composed;
+    if (dry) dry.history = seen.history || dry.history || [];
     if (!text) return text;
     if (isSilentReply(text)) {
       app.log.info({ companyId, chatId: message.from }, 'Playbook menyuruh diam ([DIAM]), tidak ada balasan terkirim');
+      dryNote(dry, 'silent', 'AI memilih diam ([DIAM]) sesuai playbook; tidak ada balasan terkirim.', { raw: text });
       return null;
     }
     // Riwayat WhatsApp kosong (Cloud API, halaman macet): pakai catatan Agnee.
     let history = seen.history || [];
-    if (!history.length && canCall('listRecentChatTexts')) {
+    if (!history.length && !(dry && (!dry.chatId || Array.isArray(dry.givenHistory))) && canCall('listRecentChatTexts')) {
       const rows = await database.listRecentChatTexts(companyId, message.from, 10).catch(() => []);
       history = rows.map((r) => ({ role: r.fromMe ? 'assistant' : 'user', content: r.body }));
       // Pesan yang sedang dijawab sudah tercatat; jangan dihitung dua kali.
@@ -4442,14 +4479,25 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // Dibaca sekali di buildReplyContext; pertanyaan yang dibuat giliran ini juga terhitung.
       openQuestion: seen.ctx ? Boolean(seen.ctx.openDepartmentQuestion || seen.ctx.departmentAsked?.length) : undefined,
     });
+    if (dry) dry.dropped = finalized.dropped || [];
     if (!finalized.text) {
       app.log.warn({ companyId, chatId: message.from }, 'Balasan AI hanya berisi catatan untuk staf; tidak dikirim, staf diberi tahu');
+      if (dry) {
+        dryNote(dry, 'staff_note_only', 'Balasan AI hanya berisi catatan untuk staf; tidak dikirim dan staf AKAN diberi tahu.', { raw: text });
+        dry.handoff = { reason: 'staff_note_only', notifyTeam: true, routing: null, task: false };
+        return null;
+      }
       notifyHandoff(companyId, message, text).catch((error) => app.log.warn({ err: error }, 'Pemberitahuan (catatan staf dibuang) gagal'));
       return null;
     }
     if (!nonCustomerGuard.isStuckLoop({ history, reply: finalized.text, customerText: message.body })) return finalized.text;
     app.log.warn({ companyId, chatId: message.from },
       'AI berputar: tiga tawaran kosong berturut-turut, chat diserahkan ke manusia');
+    if (dry) {
+      dryNote(dry, 'stuck_loop', 'Tiga tawaran kosong berturut-turut: balasan tidak dikirim dan chat AKAN diserahkan ke supervisor.', { raw: finalized.text });
+      dry.handoff = { reason: 'stuck_loop', routing: 'human', notifyTeam: false, task: false };
+      return null;
+    }
     const members = await getTeamMembers(companyId).catch(() => []);
     const supervisor = members.find((member) => PRIVILEGED_DB_ROLES.includes(member.role) && member.status === 'active');
     await saveRouting({
@@ -4478,13 +4526,19 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
   }
 
   async function composeAutoReply(message, companyId, meta = {}, seen = {}) {
-    if (!config.llmEnabled) return null;
-    if (message.from.endsWith('@g.us')) return null;
-    if (!message.body || !message.body.trim()) return null;
+    const dry = meta?.dryRun || null;
+    // Skenario simulasi tanpa chat asli: tidak ada riwayat/profil yang dibaca dari WhatsApp atau DB.
+    const scenario = Boolean(dry && !dry.chatId);
+    if (!config.llmEnabled) return dryNote(dry, 'llm_disabled', 'AI dimatikan di server (LLM tidak aktif).');
+    if (message.from.endsWith('@g.us')) return dryNote(dry, 'group', 'Pesan grup tidak dibalas AI.');
+    if (!message.body || !message.body.trim()) return dryNote(dry, 'empty', 'Pesan kosong tidak dibalas AI.');
     const companyAi = await getCompanyAi(companyId);
-    if (!companyAi.enabled) return null;
-    const routing = await getRouting(message.from, companyId);
-    if (routing.mode === 'human') return null;
+    if (!companyAi.enabled) return dryNote(dry, 'ai_disabled', 'AI company ini mati atau paketnya berhenti.');
+    const routing = scenario ? { mode: 'ai' } : await getRouting(message.from, companyId);
+    if (routing.mode === 'human') {
+      dryNote(dry, 'routing_human', 'Chat ini sedang dipegang manusia (routing human): di produksi AI diam.');
+      if (!dry?.ignoreRouting) return null;
+    }
     const agentMode = await resolveAgentMode(companyId, message.from, meta?.connectionId || null);
     const opsMode = agentMode === 'internal_ops';
     // Nomor operasi internal hanya melayani orang yang dikenal. Yang tidak
@@ -4496,7 +4550,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       opsSender = await resolveInternalSender(companyId, message.from);
       if (!opsSender) {
         app.log.info({ companyId, chatId: message.from }, 'Mode operasi: pengirim tidak dikenal, AI tidak membalas');
-        return null;
+        return dryNote(dry, 'ops_unknown_sender', 'Nomor operasi internal: pengirim tidak dikenal, AI tidak membalas.');
       }
     }
     // Penerima pemberitahuan serah-terima adalah orang dalam: kalau mereka
@@ -4504,7 +4558,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // (Di nomor operasi justru mereka audiensnya, jadi pagar ini dilewati.)
     if (!opsMode && canCall('getHandoffNotifyNumbers')) {
       const insiders = await database.getHandoffNotifyNumbers(companyId).catch(() => []);
-      if (insiders.some((raw) => normalizeChatId(raw, config.defaultCountryCode) === message.from)) return null;
+      if (insiders.some((raw) => normalizeChatId(raw, config.defaultCountryCode) === message.from)) {
+        return dryNote(dry, 'insider', 'Nomor ini penerima pemberitahuan tim (orang dalam); AI tidak menjawabnya sebagai customer.');
+      }
     }
 
     const asksForHuman = requestsHumanAgent(message.body);
@@ -4521,11 +4577,18 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         const reply = looksEnglishNoMember
           ? 'Sure, I’ll pass this on to our team. Someone will get back to you here.'
           : 'Baik, saya teruskan ke tim kami. Nanti dibalas langsung di sini.';
+        if (dry) {
+          dry.handoff = { reason: 'customer_requested_human', routing: null, task: false, notifyTeam: true, note: 'Company tanpa anggota aktif: task dan routing dilewati.' };
+          return reply;
+        }
         notifyHandoff(companyId, message, reply).catch((error) => app.log.warn({ err: error }, 'Pemberitahuan permintaan bicara dengan manusia gagal'));
         return reply;
       }
       {
-        await saveRouting({
+        if (dry) {
+          // Teks serah-terima dipilih dengan aturan yang sama di bawah; efeknya hanya dicatat.
+          dry.handoff = { reason: 'customer_requested_human', routing: 'human', assignee: supervisor.displayName || supervisor.email || supervisor.id, task: true, card: true, notifyTeam: true };
+        } else await saveRouting({
           chatId: message.from,
           mode: 'human',
           assigneeUserId: supervisor.id,
@@ -4534,11 +4597,13 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
           priority: 'high',
           reason: handoffCard.classifyReason({ customerText: message.body, requestedHuman: true }),
         }, companyId);
-        createHandoffCard({ companyId, chatId: message.from, customerText: message.body, requestedHuman: true, attach: true })
-          .catch((error) => app.log.warn({ err: error }, 'Kartu serah-terima gagal dibuat'));
-        // Task + pemberitahuan tidak bergantung pada kalimat AI: pasti terjadi saat customer minta orang.
-        createHumanRequestTask({ companyId, chatId: message.from, supervisor, customerText: message.body })
-          .catch((error) => app.log.warn({ err: error }, 'Task permintaan bicara dengan manusia gagal dibuat'));
+        if (!dry) {
+          createHandoffCard({ companyId, chatId: message.from, customerText: message.body, requestedHuman: true, attach: true })
+            .catch((error) => app.log.warn({ err: error }, 'Kartu serah-terima gagal dibuat'));
+          // Task + pemberitahuan tidak bergantung pada kalimat AI: pasti terjadi saat customer minta orang.
+          createHumanRequestTask({ companyId, chatId: message.from, supervisor, customerText: message.body })
+            .catch((error) => app.log.warn({ err: error }, 'Task permintaan bicara dengan manusia gagal dibuat'));
+        }
         let handoffReply;
         if (requestsAdminContact(message.body)) {
           handoffReply = 'Baik kak, admin kami membalas langsung lewat WhatsApp ini, jadi tidak perlu nomor lain. Percakapan sudah saya teruskan ke admin dan akan dibalas langsung di sini.';
@@ -4549,6 +4614,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
             ? 'Sure, I’ll hand this conversation to our team. Someone will continue here shortly.'
             : 'Baik, saya teruskan percakapan ini ke tim kami. Sebentar lagi akan dilanjutkan di sini.';
         }
+        if (dry) return handoffReply;
         notifyHandoff(companyId, message, handoffReply)
           .catch((error) => app.log.warn({ err: error }, 'Pemberitahuan permintaan bicara dengan manusia gagal'));
         return handoffReply;
@@ -4560,7 +4626,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // membalas manual seperti sebelumnya.
 
     // Check AI usage limit (personal tier cap)
-    if (database.enabled && database.connected) {
+    // Simulasi tidak memakai kuota pesan AI paket.
+    if (!dry && database.enabled && database.connected) {
       const usage = await database.incrementAiMessageCount(companyId).catch(() => ({ exceeded: false }));
       if (usage.exceeded) {
         app.log.warn({ companyId, count: usage.count, limit: usage.limit }, 'AI message quota exceeded for this company');
@@ -4577,7 +4644,16 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
 
     // Use this company's own knowledge client from DB — never another tenant's
-    const ctx = await buildReplyContext({ companyId, text: customerText, chatId: message.from, allowDepartments: true, allowOrders: true, agentMode, sender: opsSender, mediaOutbox: true, funnelInbound: 'live' });
+    // Simulasi: konteks dan alat yang sama, tetapi alat bertindak (tanya departemen, task) hanya mencatat, funnel tidak
+    // menulis, gambar panduan hanya dipilih, dan alat pesanan/pihak ketiga tidak ditawarkan (lihat dryRun di buildReplyContext).
+    const ctx = dry
+      ? await buildReplyContext({
+        companyId, text: customerText, chatId: scenario ? null : message.from, agentMode, sender: opsSender,
+        simulatedQuestions: dry.questions, simulatedTasks: dry.tasks, guidePreview: true, funnelInbound: 'dry',
+        funnelTranscript: dry.transcript || [], dryRun: true,
+      })
+      : await buildReplyContext({ companyId, text: customerText, chatId: message.from, allowDepartments: true, allowOrders: true, agentMode, sender: opsSender, mediaOutbox: true, funnelInbound: 'live' });
+    if (dry) dry.ctx = ctx;
     seen.departmentNames = ctx.departmentNames || [];
     seen.ctx = ctx;
     // Aturan khusus kanal (mis. Telegram: asisten AI, singkat, tanpa janji hasil). Generik, bukan per company.
@@ -4600,7 +4676,10 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // summary, dan balasan otomatis, bukan tiga implementasi yang bisa gagal
     // dengan cara berbeda-beda.
     let conversationHistory = [];
-    try {
+    // Simulasi dengan riwayat buatan (history): dipakai apa adanya, menggantikan riwayat WhatsApp/DB chat itu.
+    const givenHistory = Array.isArray(dry?.givenHistory) ? dry.givenHistory : null;
+    if (givenHistory) conversationHistory = givenHistory;
+    else if (!scenario) try {
       const { client: wa } = await waFor(companyId, message.from);
       if (wa) {
         const hiddenTypes = new Set(['e2e_notification', 'protocol', 'notification_template', 'gp2', 'call_log']);
@@ -4642,7 +4721,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Gagal baca DB tidak boleh menjatuhkan balasan.
     let riwayatSumber = 'whatsapp';
     let ingatanDb = 0;
-    if (canCall('fullConversation')) {
+    if (!scenario && !givenHistory && canCall('fullConversation')) {
       try {
         const dbTurns = chatRecall.dropCurrent(chatRecall.withMedia(await database.fullConversation(companyId, message.from, 150), mediaMarker), message.body);
         if (!conversationHistory.length && dbTurns.length) {
@@ -4737,10 +4816,18 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       if (!result?.text) return holding;
       result.text = holding;
     }
+    if (dry) {
+      dry.model = result?.model || null;
+      dry.toolCalls = (result?.toolCalls || []).map((call) => ({ name: call?.name || null, arguments: call?.arguments ?? call?.args ?? null }));
+    }
     if (!result?.text) {
       // Semua model gagal (mis. saldo penyedia habis): tanpa ini customer
       // didiamkan dan tidak ada manusia yang tahu (ESBEJE 10–11 Nov).
       app.log.warn({ companyId, chatId: message.from }, 'AI tidak menghasilkan balasan; staf diberi tahu untuk membalas manual');
+      if (dry) {
+        dry.handoff = { reason: 'ai_failed', routing: null, task: false, notifyTeam: true };
+        return dryNote(dry, 'ai_failed', 'Semua model gagal menghasilkan balasan (mis. saldo habis); staf AKAN diberi tahu.');
+      }
       notifyHandoff(companyId, message, '', { aiFailed: true })
         .catch((error) => app.log.warn({ err: error }, 'Pemberitahuan AI gagal membalas tidak terkirim'));
       return null;
@@ -4762,7 +4849,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     });
     const searched = await searchBeforeGuard({
       ctx, companyId, chatId: message.from, customerText, history: conversationHistory, rawText: result.text, enforced,
-      toolCalls: result.toolCalls,
+      toolCalls: result.toolCalls, dryRun: Boolean(dry),
       genContext: {
         systemPrompt: ctx.systemPrompt, relevantFaqs: ctx.relevantFaqs, leadState: ctx.leadState, history: conversationHistory,
         historyLimit: chatRecall.HISTORY_LIMIT, companyId, purpose: 'auto_reply', modelChain: companyAi.modelChain,
@@ -4770,11 +4857,13 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }).catch((error) => { app.log.warn({ err: error }, 'Cari dulu gagal; balasan lama dipakai'); return { rawText: result.text, enforced, search: null }; });
     const guarded = await guardUncertainty({
       ctx, companyId, chatId: message.from, customerText, history: conversationHistory, rawText: searched.rawText, enforced: searched.enforced,
+      dryRun: Boolean(dry),
     });
     // Kontrak integrasi (mati bawaan): event null = teks tidak disentuh.
-    const contracted = await guardContract({ ctx, companyId, chatId: message.from, customerText, history: conversationHistory, text: guarded.text });
+    const contracted = await guardContract({ ctx, companyId, chatId: message.from, customerText, history: conversationHistory, text: guarded.text, dryRun: Boolean(dry) });
     if (contracted.event) guarded.text = contracted.text;
-    if (guarded.text && canCall('recordAiBehaviorEvent') && deflection.detect(guarded.text).deflect) {
+    if (dry) Object.assign(dry, { search: searched.search || null, uncertainty: guarded.event || null, integration: contracted.event || null });
+    if (!dry && guarded.text && canCall('recordAiBehaviorEvent') && deflection.detect(guarded.text).deflect) {
       // F0: pengukuran saja, teks balasan tidak diubah.
       database.recordAiBehaviorEvent({
         chatId: message.from, kind: 'deflect', customerText, replyText: guarded.text,
@@ -4786,7 +4875,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       // janji hasil; percakapan jatuh ke agent manusia.
       app.log.warn({ companyId, chatId: message.from },
         'Balasan AI dibuang karena melanggar kontrak keluaran');
-      return null;
+      return dryNote(dry, 'contract_dropped', 'Balasan AI dibuang penjaga kontrak keluaran; di produksi customer tidak dibalas.', { raw: result.text });
     }
     if (enforced?.rewritten || enforced?.stripped) {
       app.log.warn({
@@ -7416,6 +7505,9 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     // Reset kontak uji lewat alat MCP whatsapp_delete_chat. Handlernya tetap hanya melayani supervisor, wajib confirm + connectionId,
     // menolak grup, dan mencatat audit chat.wa_delete; kunci layanan hanya membawa identitas anggota, bukan hak tambahan.
     'POST /v1/chats/:chatId/wa-delete',
+    // Alat MCP simulate_customer_message: jalur balasan produksi dalam mode dryRun, tanpa mengirim WhatsApp atau menulis
+    // routing/task/funnel/kuota. Handlernya hanya melayani supervisor (requireCoachSupervisor), sama seperti layar Coach.
+    'POST /v1/coach/simulate-customer',
     // Laporan performa untuk alat MCP; handlernya hanya melayani supervisor.
     'GET /v1/reports/summary',
     'GET /v1/reports/agents',
@@ -9673,6 +9765,94 @@ Aturan:
       attachmentText: attachmentText || null,
       // Gambar panduan yang akan dikirim AI setelah teks ini (alat kirim_gambar).
       guideImages: guideChosen,
+    };
+  });
+
+  /**
+   * Simulasi pesan customer lewat JALUR PRODUKSI (generateAutoReply dengan meta.dryRun), untuk alat MCP
+   * simulate_customer_message: menguji balasan persona AI tanpa HP dan tanpa mengirim apa pun ke WhatsApp.
+   * Beda dengan /v1/coach/simulate (layar Coach, punya salinan jalurnya sendiri plus penilaian): di sini tidak ada
+   * logika balasan sendiri. Tidak menulis outbound_replies, routing, task, notifikasi, funnel, kuota AI, atau
+   * simulation_runs. Hanya supervisor (layar atau kunci layanan MCP atas nama supervisor).
+   */
+  app.post('/v1/coach/simulate-customer', {
+    schema: { body: { type: 'object', additionalProperties: false, required: ['text'], properties: {
+      text: { type: 'string', minLength: 1, maxLength: 4000 },
+      // Chat asli: riwayat (WhatsApp, lalu DB), profil lead, tahap funnel, dan routing chat itu jadi konteks.
+      chatId: { type: ['string', 'null'], maxLength: 128 },
+      // Riwayat buatan (skenario dari nol); bila diisi menggantikan riwayat chat asli.
+      history: {
+        type: 'array', maxItems: 40,
+        items: { type: 'object', additionalProperties: false, required: ['role', 'text'], properties: {
+          role: { type: 'string', enum: ['customer', 'ai', 'staff'] },
+          text: { type: 'string', minLength: 1, maxLength: 4000 },
+        } },
+      },
+      // Chat yang sedang dipegang manusia tetap disimulasikan (produksi akan diam; alasannya tetap dilaporkan).
+      ignoreRouting: { type: 'boolean', default: false },
+    } } },
+  }, async (request, reply) => {
+    if (!requireCoachSupervisor(request, reply)) return;
+    if (!requireCoachDb(reply)) return;
+    const companyId = request.agneeSession.companyId;
+    if (coachRateLimited(companyId)) return reply.code(429).send({ error: 'Terlalu banyak permintaan AI. Coba lagi nanti.' });
+    const rawChat = String(request.body.chatId || '').trim();
+    const chatId = rawChat ? (rawChat.includes('@') ? rawChat : normalizeChatId(rawChat, config.defaultCountryCode)) : null;
+    if (rawChat && !chatId) return reply.code(400).send({ error: 'chatId tidak terbaca.' });
+    if (chatId && chatId.endsWith('@g.us')) return reply.code(400).send({ error: 'Chat grup tidak bisa disimulasikan.' });
+    const historyIn = Array.isArray(request.body.history) ? request.body.history : null;
+    // Penanda riwayat sama dengan /v1/coach/simulate: pesan staf diberi label supaya tidak dibaca sebagai kalimat AI.
+    const givenHistory = historyIn ? historyIn.map((turn) => ({
+      role: turn.role === 'customer' ? 'user' : 'assistant',
+      content: turn.role === 'customer' ? mapsLink.readCustomerTextCached({ body: turn.text })
+        : (turn.role === 'staff' ? staffContext.labelStaffContent(turn.text) : turn.text),
+    })) : null;
+    const dry = {
+      chatId, givenHistory, ignoreRouting: request.body.ignoreRouting === true,
+      transcript: (historyIn || []).map((turn) => ({ role: turn.role === 'ai' ? 'agent' : turn.role, text: turn.text })),
+      questions: [], tasks: [], reasons: [], handoff: null,
+    };
+    const message = {
+      from: chatId || 'simulasi@c.us', body: request.body.text, type: 'chat', fromMe: false,
+      timestamp: Math.floor(Date.now() / 1000), id: { _serialized: `sim-${crypto.randomUUID()}` },
+    };
+    let text;
+    try {
+      text = await generateAutoReply(message, companyId, { dryRun: dry });
+    } catch (error) {
+      app.log.warn({ err: error, companyId }, 'Simulasi pesan customer gagal');
+      return reply.code(502).send({ error: 'Simulasi gagal dijalankan.' });
+    }
+    const ctx = dry.ctx || null;
+    const model = dry.model || null;
+    const fallback = Boolean(model && llmService.anthropic?.enabled && llmService.anthropic.provider
+      && model.startsWith(`${llmService.anthropic.provider}/`) && !modelTiers.TIERS.some((tier) => tier.id === model));
+    return {
+      simulated: true,
+      sent: false,
+      chatId,
+      reply: text || null,
+      silent: !text,
+      // Alasan AI diam / balasan diubah: kode + kalimat (silent, routing_human, staff_note_only, stuck_loop, ...).
+      reasons: dry.reasons,
+      // Serah-terima yang AKAN terjadi (routing human, task, kartu, kabar tim); null bila tidak ada.
+      handoff: dry.handoff,
+      guideImages: [
+        ...(ctx?.guideChosen || []).map((g) => ({ source: 'guide_image', id: g.id, title: g.title, file: `/v1/guide-images/${g.id}/file` })),
+        ...(ctx?.funnelImages || []).map((g) => ({ source: 'funnel', ...g })),
+      ],
+      toolCalls: dry.toolCalls || [],
+      // Label tingkatan (id asli disaring maskModelFields); fallback = dijawab model cadangan saat saldo penyedia utama habis.
+      model,
+      fallback,
+      departmentQuestions: dry.questions,
+      tasks: dry.tasks,
+      uncertainty: dry.uncertainty || null,
+      integration: dry.integration || null,
+      search: dry.search || null,
+      droppedSentences: (dry.dropped || []).map((d) => d.code),
+      historyTurns: (dry.history || []).length,
+      historySource: givenHistory ? 'given' : (chatId ? 'chat' : 'none'),
     };
   });
 
@@ -18290,6 +18470,8 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   });
   app.decorate('memberFollowUpRunner', memberFollowUpRunner);
   app.decorate('handleInboundMessage', handleInboundMessage);
+  // Jalur balasan produksi apa adanya, untuk tes kesetaraan dengan /v1/coach/simulate-customer (dryRun).
+  app.decorate('generateAutoReplyForTest', generateAutoReply);
   app.decorate('whatsappManager', manager);
   app.decorate('askDepartment', askDepartment);
   app.decorate('relayDepartmentAnswerForTest', relayDepartmentAnswer);

@@ -17,7 +17,7 @@ if (process.env.NODE_ENV === 'production' && apiKey === 'dev-api-key') {
  * only on behalf of an active member — with that member's own role, so an
  * agent here hits the same claim rules as in the inbox.
  */
-async function agneeApi(path, options = {}) {
+async function agneeApi(path, { timeoutMs = 15_000, ...options } = {}) {
   const identity = currentIdentity();
   if (!identity?.userId || !identity?.companyId) {
     throw new Error('No Agnee account is attached to this connection. Reconnect and sign in with your Agnee account.');
@@ -31,7 +31,7 @@ async function agneeApi(path, options = {}) {
       'x-agnee-user': identity.userId,
       ...(options.headers || {}),
     },
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Agnee API returned HTTP ${response.status}`);
@@ -222,6 +222,38 @@ export function buildMcpServer() {
     body: JSON.stringify(guidance ? { guidance } : {}),
   })));
 
+  server.registerTool('simulate_customer_message', {
+    title: 'Simulate a customer message (nothing is sent)',
+    description: 'Supervisors only. Runs the company\'s live AI reply pipeline on a customer message in dry-run mode and returns what the AI WOULD reply. NOTHING is sent to WhatsApp and nothing is written: no outbound reply, no routing change, no task or team notification, no funnel/lead stage, no AI quota. Pass chatId to use that real chat\'s history, lead profile and funnel stage as context (exactly like a live reply), or history (customer/ai/staff turns, oldest first) for a scenario from scratch; history replaces the chat\'s own history. Returns reply (null when the AI stays silent), reasons (why it stayed silent or was changed, e.g. silent = playbook [DIAM], routing_human, stuck_loop), handoff (what handoff WOULD happen), guideImages (images that WOULD be sent after the text, not sent), toolCalls, model tier and fallback (true when the backup provider answered). Uses AI credits.',
+    inputSchema: z.object({
+      text: z.string().min(1).max(4000).describe('The customer message to simulate.'),
+      chatId: z.string().min(1).max(128).optional().describe('Real chat to use as context (from list_conversations). Optional.'),
+      history: z.array(z.object({
+        role: z.enum(['customer', 'ai', 'staff']),
+        text: z.string().min(1).max(4000),
+      })).max(40).optional().describe('Earlier turns, oldest first, for a scenario from scratch. Optional.'),
+      ignoreRouting: z.boolean().optional().describe('Simulate even when a human holds the chat (live, the AI would stay silent). Default false.'),
+    }),
+    // Tidak mengubah apa pun, tetapi memakai kredit AI; seperti hub_draft_reply hanya ditawarkan ke koneksi berizin tulis.
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, async ({ text, chatId, history, ignoreRouting }) => {
+    if (!canWrite()) {
+      return { isError: true, content: [{ type: 'text', text: 'This connection may only read. Reconnect and allow writing (whatsapp:write) to run simulations, which use AI credits.' }] };
+    }
+    if (chatId && String(chatId).endsWith('@g.us')) return { isError: true, content: [{ type: 'text', text: 'Group chats cannot be simulated.' }] };
+    return result(await agneeApi('/v1/coach/simulate-customer', {
+      method: 'POST',
+      // Satu giliran bisa memanggil model beberapa kali (alat, eskalasi, penjaga). Di bawah batas baca proxy (60 dtk)
+      // supaya klien mendapat galat yang jelas, bukan 504.
+      timeoutMs: 55_000,
+      body: JSON.stringify({
+        text,
+        ...(chatId ? { chatId } : {}),
+        ...(history?.length ? { history } : {}),
+        ...(ignoreRouting ? { ignoreRouting: true } : {}),
+      }),
+    }));
+  });
 
   server.registerTool('send_whatsapp_message', {
     title: 'Send WhatsApp message',

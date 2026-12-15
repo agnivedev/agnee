@@ -62,14 +62,23 @@ const CHAT_LABEL = { customer: 'Pelanggan', ai: 'AI', human: 'Tim' };
 
 /**
  * Pemberitahuan ini dikirim ke grup/nomor tim: kode OTP dan kata sandi yang kebetulan tertulis di chat tidak boleh ikut.
- * Angka 4-8 digit berdiri sendiri (kode verifikasi) diganti, begitu juga nilai setelah kata sandi/password/pin/otp.
- * Nomor HP (>= 9 digit) dan nominal berformat tidak disentuh.
+ * Aturan (sengaja condong aman tapi tidak menghapus data kerja tim):
+ *  1. Nilai setelah kata sandi/password/pin/otp/kode verifikasi/verification/kode login disaring, berapa pun digitnya.
+ *  2. "kode"/"code" polos diikuti angka disaring hanya bila 4-6 digit dan BUKAN kode IB ("kode IB 27136264" utuh).
+ *  3. Angka 4-6 digit berdiri sendiri (OTP tanpa penanda) disaring, kecuali didahului penanda non-rahasia
+ *     (IB, akun, account, ID, nomor, Rp, USD, $) atau berupa tahun 19xx/20xx.
+ * Kode IB / nomor akun / ID (7+ digit), nomor HP, dan nominal berformat tidak disentuh.
  */
+const NON_SECRET_MARK = '(?:ib|akun|account|acc|id|nomor|nomer|no|rp|usd|idr)\\.?\\s*[:#]?\\s*';
+const STANDALONE_CODE = new RegExp(`(?<![\\d.,$])(?<!\\b${NON_SECRET_MARK})(?!(?:19|20)\\d\\d(?!\\d))\\d{4,6}(?![\\d.,]\\d)(?!\\d)`, 'gi');
+
 function redactSecrets(text) {
+  const SEP = '(\\s*(?:nya|saya|aku|ku)?\\s*(?:adalah|is|=|:|-)?\\s*)';
   return String(text || '')
-    .replace(/\b(password|passwd|pass|pw|kata\s*sandi|sandi)\b(\s*(?:nya|saya|aku|ku)?\s*(?:adalah|is|=|:|-)?\s*)(\S+)/gi, (m, k, sep) => `${k}${sep}[disaring]`)
-    .replace(/\b(pin|otp|kode(?:\s*(?:otp|verifikasi))?)\b(\s*(?:nya|saya|aku|ku)?\s*(?:adalah|is|=|:|-)?\s*)(?=\S*\d)(\S+)/gi, (m, k, sep) => `${k}${sep}[disaring]`)
-    .replace(/(?<![\d.,])\d{4,8}(?![\d.,]\d)(?!\d)/g, '[kode disaring]');
+    .replace(new RegExp(`\\b(password|passwd|pass|pw|kata\\s*sandi|sandi)\\b${SEP}(\\S+)`, 'gi'), (m, k, sep) => `${k}${sep}[disaring]`)
+    .replace(new RegExp(`\\b(pin|otp|(?:kode|code)\\s*(?:otp|verifikasi|verification|login|masuk)|verification(?:\\s*code)?|verifikasi)\\b${SEP}(?=\\S*\\d)(\\S+)`, 'gi'), (m, k, sep) => `${k}${sep}[disaring]`)
+    .replace(new RegExp(`(?<!\\bib\\s)\\b(kode|code)\\b${SEP}(?=\\d{4,6}(?!\\d))(\\S+)`, 'gi'), (m, k, sep) => `${k}${sep}[disaring]`)
+    .replace(STANDALONE_CODE, '[kode disaring]');
 }
 
 const oneLine = (value, max) => {

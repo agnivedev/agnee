@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Fixed
+- `redactSecrets` (pemberitahuan dan task serah-terima) tidak lagi menghapus kode IB / nomor akun / ID: "pindahkan ke kode IB 27136264" kini utuh. Aturan: nilai setelah password/pin/otp/kode verifikasi/verification/kode login disaring berapa pun digitnya; "kode"/"code" polos disaring hanya bila 4-6 digit dan bukan kode IB; angka 4-6 digit berdiri sendiri disaring kecuali didahului penanda IB/akun/account/ID/nomor/Rp/USD/$ atau berupa tahun. Angka 7+ digit (kode IB, nomor akun) tidak disentuh.
+
 ### Changed
 - "Customer minta bicara dengan orang" (task + pemberitahuan berkonteks ke grup/nomor tim) kini terbukti generik untuk semua company: tidak ada ID grup, nama grup, nomor, persona, atau brand tertentu di jalurnya; tujuan hanya dari `companies.handoff_notify_numbers`, koneksi pengirim hanya milik company itu. Pemicu ditambah Bahasa Inggris ("can I speak to someone", "real person", "customer service", "call me", "connect me to a human"). Company tanpa owner/supervisor aktif memakai anggota aktif mana pun sebagai pemegang chat dan task. Nomor/grup tim kosong: task tetap dibuat dan pemberitahuan dilewati dengan log info; tidak ada penerima yang sampai: log warn. Tes dua company (satu dengan grup, satu tanpa) dan tes koneksi company lain yang anggota grup tidak pernah dipakai.
 

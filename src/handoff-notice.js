@@ -55,6 +55,55 @@ function phoneInTexts(texts) {
   return null;
 }
 
+const CHAT_LINE_MAX = 200;
+const CHAT_TOTAL_MAX = 1500;
+const SUMMARY_MAX = 500;
+const CHAT_LABEL = { customer: 'Pelanggan', ai: 'AI', human: 'Tim' };
+
+/**
+ * Pemberitahuan ini dikirim ke grup/nomor tim: kode OTP dan kata sandi yang kebetulan tertulis di chat tidak boleh ikut.
+ * Angka 4-8 digit berdiri sendiri (kode verifikasi) diganti, begitu juga nilai setelah kata sandi/password/pin/otp.
+ * Nomor HP (>= 9 digit) dan nominal berformat tidak disentuh.
+ */
+function redactSecrets(text) {
+  return String(text || '')
+    .replace(/\b(password|passwd|pass|pw|kata\s*sandi|sandi)\b(\s*(?:nya|saya|aku|ku)?\s*(?:adalah|is|=|:|-)?\s*)(\S+)/gi, (m, k, sep) => `${k}${sep}[disaring]`)
+    .replace(/\b(pin|otp|kode(?:\s*(?:otp|verifikasi))?)\b(\s*(?:nya|saya|aku|ku)?\s*(?:adalah|is|=|:|-)?\s*)(?=\S*\d)(\S+)/gi, (m, k, sep) => `${k}${sep}[disaring]`)
+    .replace(/(?<![\d.,])\d{4,8}(?![\d.,]\d)(?!\d)/g, '[kode disaring]');
+}
+
+const oneLine = (value, max) => {
+  const text = redactSecrets(String(value || '').replace(/\s+/g, ' ').trim());
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+};
+
+/**
+ * Konteks di bagian atas: ringkasan percakapan (bila sudah ada) lalu beberapa chat terakhir, lama ke baru.
+ * @param turns [{ role: 'customer'|'ai'|'human', body }] urut lama ke baru
+ * Total dibatasi: pesan paling lama dibuang lebih dulu. Kosong bila tidak ada apa-apa.
+ */
+function buildContext({ summary = '', turns = [], aiLabel = null } = {}) {
+  const out = [];
+  const sum = String(summary || '').split(/\n+/).map((x) => x.trim()).filter(Boolean).join(' ');
+  if (sum) out.push('*Ringkasan:*', oneLine(sum, SUMMARY_MAX), '');
+  const lines = [];
+  for (const t of (turns || []).slice(-8)) {
+    const body = oneLine(t?.body, CHAT_LINE_MAX);
+    if (!body) continue;
+    const label = t.role === 'ai' && aiLabel ? aiLabel : (CHAT_LABEL[t.role] || 'Pelanggan');
+    lines.push(`${label}: ${body}`);
+  }
+  let total = 0;
+  const kept = [];
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    total += lines[i].length + 1;
+    if (total > CHAT_TOTAL_MAX && kept.length) break;
+    kept.unshift(lines[i]);
+  }
+  if (kept.length) out.push('*Chat terakhir:*', ...kept, '');
+  return out;
+}
+
 /**
  * @param {object} p
  * @param p.chatId        id chat customer
@@ -62,17 +111,18 @@ function phoneInTexts(texts) {
  * @param p.phone         nomor HP hasil peta @lid kalau ada
  * @param p.customerText  pesan terakhir customer
  * @param p.aiText        balasan AI yang menjanjikan meneruskan
+ * @param p.summary       ringkasan percakapan yang sudah ada (opsional)
+ * @param p.turns         chat terakhir [{ role, body }] lama ke baru (opsional)
  */
-function buildNotice({ chatId, name, phone, customerText, aiText, aiFailed = false }) {
-  const cut = (value, max) => {
-    const text = String(value || '').replace(/\s+/g, ' ').trim();
-    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-  };
+function buildNotice({ chatId, name, phone, customerText, aiText, aiFailed = false, summary = '', turns = [], aiLabel = null }) {
+  const cut = (value, max) => oneLine(value, max);
+  const context = buildContext({ summary, turns, aiLabel });
   if (aiFailed) {
     // AI tidak menghasilkan balasan sama sekali (mis. layanan model gangguan):
     // customer belum dibalas siapa pun.
     return [
       '*Perlu dibalas manual*',
+      ...(context.length ? ['', ...context] : []),
       `Customer: ${describeCustomer({ chatId, name, phone })}`,
       `Bertanya: "${cut(customerText, 400)}"`,
       '',
@@ -81,6 +131,7 @@ function buildNotice({ chatId, name, phone, customerText, aiText, aiFailed = fal
   }
   const lines = [
     '*Perlu ditindaklanjuti*',
+    ...(context.length ? ['', ...context] : []),
     `Customer: ${describeCustomer({ chatId, name, phone })}`,
     `Bertanya: "${cut(customerText, 400)}"`,
     `Asisten membalas: "${cut(aiText, 300)}"`,
@@ -113,4 +164,4 @@ function createCooldown({ windowMs = 20 * 60_000, now = () => Date.now() } = {})
   };
 }
 
-module.exports = { phoneInTexts, claimsForward, buildNotice, createCooldown, describeCustomer, digits };
+module.exports = { phoneInTexts, claimsForward, buildNotice, buildContext, redactSecrets, createCooldown, describeCustomer, digits };

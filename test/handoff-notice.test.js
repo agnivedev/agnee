@@ -72,3 +72,43 @@ test('buildNotice memakai nomor hasil peta untuk chat @lid', () => {
   assert.match(text, /Customer: Sari \(\+6285550001111\)\n/);
   assert.doesNotMatch(text, /99999999999999/);
 });
+
+const { buildContext, redactSecrets } = require('../src/handoff-notice');
+
+test('konteks di atas: ringkasan, chat terakhir berlabel lama ke baru, lalu identitas dan permintaan', () => {
+  const text = buildNotice({
+    chatId: '6281234567890@c.us', name: 'Budi', customerText: 'bisa ngobrol sama orangnya langsung?', aiText: 'Customer meminta bicara dengan orang.',
+    summary: 'Budi mau pindah IB PU Prime.\nMenunggu tim.',
+    turns: [{ role: 'customer', body: 'halo' }, { role: 'ai', body: 'Hai kak' }, { role: 'human', body: 'Sebentar ya' }],
+  });
+  const i = (re) => text.search(re);
+  assert.ok(i(/Ringkasan/) < i(/Chat terakhir/) && i(/Chat terakhir/) < i(/Customer: Budi/) && i(/Customer: Budi/) < i(/Mohon dibalas/));
+  assert.match(text, /Budi mau pindah IB PU Prime\. Menunggu tim\./);
+  assert.ok(i(/Pelanggan: halo/) < i(/AI: Hai kak/) && i(/AI: Hai kak/) < i(/Tim: Sebentar ya/));
+  assert.match(text, /\+6281234567890|Budi \(\+6281234567890\)/, 'nomor penuh tetap tampil');
+});
+
+test('konteks: label AI bisa diganti, tiap pesan dipotong 200, total sekitar 1500, yang lama dibuang dulu', () => {
+  const turns = Array.from({ length: 8 }, (_, n) => ({ role: 'customer', body: `${n}${'x'.repeat(400)}` }));
+  const ctx = buildContext({ turns, aiLabel: 'Rosa-AI' }).join('\n');
+  assert.ok(ctx.length < 1700, String(ctx.length));
+  assert.ok(!/0x{50}/.test(ctx), 'pesan tertua dibuang');
+  assert.match(ctx, /7x+…/);
+  for (const line of ctx.split('\n').filter((l) => l.startsWith('Pelanggan:'))) assert.ok(line.length <= 'Pelanggan: '.length + 200);
+  assert.match(buildContext({ turns: [{ role: 'ai', body: 'hai' }], aiLabel: 'Rosa-AI' }).join('\n'), /Rosa-AI: hai/);
+});
+
+test('saringan rahasia: kode 4-8 digit dan kata sandi dibuang, nomor HP dan nominal utuh', () => {
+  const out = redactSecrets('kode otp 123456, password saya Abc123x, pin: 4321, atau 998877. hp 081377008899 rp 1.500.000 akun 77665544332');
+  assert.doesNotMatch(out, /123456|Abc123x|4321|998877/);
+  assert.match(out, /081377008899/);
+  assert.match(out, /1\.500\.000/);
+  assert.match(out, /77665544332/);
+  assert.equal(redactSecrets('kode broker PU Prime'), 'kode broker PU Prime');
+});
+
+test('tanpa ringkasan dan tanpa chat: format lama tetap utuh', () => {
+  const text = buildNotice({ chatId: '62811@c.us', customerText: 'a', aiText: 'b' });
+  assert.doesNotMatch(text, /Ringkasan|Chat terakhir/);
+  assert.match(text, /^\*Perlu ditindaklanjuti\*\nCustomer: \+62811\n/);
+});

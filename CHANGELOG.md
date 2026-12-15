@@ -1,6 +1,9 @@
 ## [Unreleased]
 
 ### Fixed
+- Kirim ke grup WhatsApp (mis. grup tim "Bull Babe BOD" sebagai tujuan `handoff_notify_numbers`, 15 Des 2026): bila pemilik grup (tempelan tersimpan atau pesan masuk terakhir) tidak siap, `waConnForOutbound` memakai nomor ready lain yang memuat grup itu (daftar chat tersimpan, lalu satu `getChatById`), dan tidak lagi menempelkan grup ke nomor yang mati. Tempelan lama ke nomor mati tidak membuat grup macet. Tanpa anggota yang siap, tetap ditolak dengan nama pemiliknya. Chat non-grup tidak berubah.
+
+### Fixed
 - Customer minta bicara dengan orang (UAT S9 Bull Babe, 15 Des 2026: "bisa ngobrol sama orangnya langsung?" dibalas "Bisa, Kak." tanpa task dan tanpa pemberitahuan): `requestsHumanAgent` kini juga mengenali "orangnya/staf/petugas/tim" setelah kata bicara/ngobrol/telepon, "telepon aja", dan "kamu bot ya?". Jalur serah-terima yang sudah ada kini juga membuat task prioritas tinggi untuk supervisor penerima chat (satu task terbuka per chat, notifikasi di aplikasi) dan memanggil pemberitahuan WhatsApp ke nomor tim internal (kosong sampai Hanny mengisi `handoff_notify_numbers`; customer tidak pernah dihubungi duluan).
 
 ### Fixed

@@ -47,15 +47,17 @@ function fakeClient(name, { chats = [] } = {}) {
   };
 }
 
-async function setup(t, { phases, attached = {}, lastInbound = {} }) {
-  const clients = { 'conn-utama': fakeClient('utama'), 'conn-kedua': fakeClient('kedua') };
+const LAIN = { id: 'conn-lain', connectionKey: 'whatsapp-main', label: 'Milik company lain', isActive: true };
+
+async function setup(t, { phases, attached = {}, lastInbound = {}, conns: connsOf = null }) {
+  const clients = { 'conn-utama': fakeClient('utama'), 'conn-kedua': fakeClient('kedua'), 'conn-lain': fakeClient('lain') };
   const asli = { getState: WhatsappManager.prototype.getState, getClient: WhatsappManager.prototype.getClient };
   WhatsappManager.prototype.getState = function (id) { return { phase: phases[id] || 'disabled', syncPercent: null }; };
   WhatsappManager.prototype.getClient = function (id) { return phases[id] === 'ready' ? clients[id] : null; };
   t.after(() => Object.assign(WhatsappManager.prototype, asli));
 
   const pins = { ...attached };
-  const conns = { 'conn-utama': UTAMA, 'conn-kedua': KEDUA };
+  const conns = { 'conn-utama': UTAMA, 'conn-kedua': KEDUA, 'conn-lain': LAIN };
   const database = {
     enabled: true, connected: true,
     async connect() {}, async close() {},
@@ -66,7 +68,7 @@ async function setup(t, { phases, attached = {}, lastInbound = {} }) {
     async setPresence() {},
     async getAiSettings() { return { enabled: true, modelChain: [] }; },
     async getCompanyConfig() { return { planStatus: 'active', knowledgeClient: 'bzone' }; },
-    async listWhatsappConnections() { return [UTAMA, KEDUA]; },
+    async listWhatsappConnections(company) { return connsOf ? connsOf(company) : [UTAMA, KEDUA]; },
     async getWhatsappChatNumber(_company, chatId) { return pins[chatId] ? conns[pins[chatId]] : null; },
     async assignWhatsappChatNumber(_company, chatId, connectionId) {
       if (!pins[chatId]) pins[chatId] = connectionId;
@@ -141,4 +143,17 @@ test('grup: pemilik siap tetap dipakai dan menempel seperti biasa', async (t) =>
   assert.equal(res.json().connectionId, 'conn-kedua');
   assert.equal(clients['conn-utama'].sent.length, 0);
   assert.equal(pins[GRUP], 'conn-kedua');
+});
+
+test('isolasi tenant: koneksi READY milik company lain yang anggota grup tidak pernah dipakai', async (t) => {
+  // company-1 hanya punya UTAMA (mati) dan KEDUA (mati); LAIN milik company-2 ready dan "anggota" grup yang sama.
+  const { app, cookie, clients } = await setup(t, {
+    phases: { 'conn-utama': 'disconnected', 'conn-kedua': 'disconnected', 'conn-lain': 'ready' },
+    lastInbound: { [GRUP]: 'conn-kedua' },
+    conns: (company) => (company === COMPANY ? [UTAMA, KEDUA] : [LAIN]),
+  });
+  jadikanAnggota(clients['conn-lain']);
+  const res = await kirim(app, cookie, { chatId: GRUP });
+  assert.equal(res.statusCode, 503, res.body);
+  assert.equal(clients['conn-lain'].sent.length, 0, 'tidak ada pesan company-1 keluar lewat nomor company lain');
 });

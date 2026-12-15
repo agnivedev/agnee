@@ -478,8 +478,12 @@ function requestsHumanPerson(text) {
     || /\b(?:are you|is this)\s+(?:a\s+)?(?:bot|robot)\b/i.test(t);
 }
 
+// Inggris (customer internasional): "can I speak to someone", "real person", "live agent", "customer service",
+// "call me". Tanpa kata sebut brand/persona mana pun: berlaku untuk semua company.
+const HUMAN_PERSON_EN = /\b(?:speak|talk|chat|connect|transfer|escalate|get)\b[\s\S]{0,30}\b(?:someone|somebody|staff|representative|rep|operator|supervisor|manager|real\s+(?:person|human)|live\s+(?:agent|person|chat)|customer\s+(?:service|support|care)|your\s+team|the\s+team)\b|\b(?:call|phone)\s+me\b|\bhuman\s+(?:please|support|help)\b/i;
+
 function requestsHumanAgent(text) {
-  return requestsAdminContact(text) || requestsHumanPerson(text) || /\b(?:mau|ingin|boleh|bisa|tolong|hubungkan|sambungkan|bicara|ngobrol|talk|speak|connect)\b[\s\S]{0,45}\b(?:cs|agent|manusia|admin|sales|supervisor|human|person)\b/i.test(String(text || ''))
+  return requestsAdminContact(text) || requestsHumanPerson(text) || HUMAN_PERSON_EN.test(String(text || '')) || /\b(?:mau|ingin|boleh|bisa|tolong|hubungkan|sambungkan|bicara|ngobrol|talk|speak|connect)\b[\s\S]{0,45}\b(?:cs|agent|manusia|admin|sales|supervisor|human|person)\b/i.test(String(text || ''))
     || /\b(?:cs|agent|manusia|admin|sales|supervisor|human|person)\b[\s\S]{0,45}\b(?:hubungkan|sambungkan|bicara|ngobrol|talk|speak|connect)\b/i.test(String(text || ''));
 }
 
@@ -1047,7 +1051,7 @@ async function buildApp(overrides = {}) {
    * database yang bisa tertinggal.
    */
   /**
-   * Grup (penerima pemberitahuan tim, mis. "Bull Babe BOD"): hanya nomor yang ANGGOTA grup yang bisa mengirim. Bila
+   * Grup (penerima pemberitahuan tim, mis. grup internal company): hanya nomor yang ANGGOTA grup yang bisa mengirim. Bila
    * pemilik tersimpan/terdeteksi tidak siap, cari nomor ready lain yang memuat grup itu (daftar chat tersimpan, lalu
    * satu pemeriksaan getChatById). Tidak menulis apa pun; null bila tidak ada.
    */
@@ -1674,7 +1678,10 @@ async function buildApp(overrides = {}) {
   async function notifyHandoff(companyId, message, aiText, { aiFailed = false } = {}) {
     if (!canCall('getHandoffNotifyNumbers') || message.from.endsWith('@g.us')) return;
     const numbers = await database.getHandoffNotifyNumbers(companyId);
-    if (!numbers.length) return;
+    if (!numbers.length) {
+      app.log.info({ companyId, chat: maskChatId(message.from) }, 'Pemberitahuan serah-terima dilewati: nomor/grup tim (handoff_notify_numbers) belum diisi untuk company ini');
+      return;
+    }
     const key = `${companyId}:${message.from}`;
     if (!handoffCooldown.take(key)) return;
     const lidPhone = String(message.from).endsWith('@lid') && canCall('phoneForLid')
@@ -1708,7 +1715,10 @@ async function buildApp(overrides = {}) {
         app.log.warn({ err: error, recipient: `…${String(raw).slice(-4)}` }, 'Pemberitahuan serah-terima ke satu penerima gagal');
       }
     }
-    if (delivered === 0) handoffCooldown.release(key);
+    if (delivered === 0) {
+      app.log.warn({ companyId, chat: maskChatId(message.from), penerima: numbers.length }, 'Pemberitahuan serah-terima tidak sampai ke satu pun penerima tim');
+      handoffCooldown.release(key);
+    }
   }
 
   /**
@@ -4499,8 +4509,21 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     const asksForHuman = requestsHumanAgent(message.body);
     if (asksForHuman) {
       const members = await getTeamMembers(companyId);
-      const supervisor = members.find((member) => PRIVILEGED_DB_ROLES.includes(member.role) && member.status === 'active');
-      if (supervisor) {
+      // Penerima chat: supervisor/owner aktif; company tanpa itu memakai anggota aktif mana pun.
+      const supervisor = members.find((member) => PRIVILEGED_DB_ROLES.includes(member.role) && member.status === 'active')
+        || members.find((member) => member.status === 'active');
+      if (!supervisor) {
+        // Tanpa anggota aktif tidak ada yang bisa memegang chat atau task. Customer tetap dijawab jujur, tim dikabari
+        // bila nomor tim diisi, dan ini dicatat supaya terlihat di log.
+        app.log.warn({ companyId, chat: maskChatId(message.from) }, 'Customer minta bicara dengan orang tetapi company tidak punya anggota aktif: task dan routing dilewati');
+        const looksEnglishNoMember = !/\b(?:mau|ingin|boleh|bisa|tolong|hubungkan|bicara|manusia|saya|aku)\b/i.test(message.body);
+        const reply = looksEnglishNoMember
+          ? 'Sure, I’ll pass this on to our team. Someone will get back to you here.'
+          : 'Baik, saya teruskan ke tim kami. Nanti dibalas langsung di sini.';
+        notifyHandoff(companyId, message, reply).catch((error) => app.log.warn({ err: error }, 'Pemberitahuan permintaan bicara dengan manusia gagal'));
+        return reply;
+      }
+      {
         await saveRouting({
           chatId: message.from,
           mode: 'human',

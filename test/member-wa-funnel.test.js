@@ -109,7 +109,8 @@ test('sesudah semua jawaban: member baru -> email (daftar_member); @lid -> no_ph
   assert.doesNotMatch(daftar.guidance.join(' '), /kirim nomor akun trading-nya ke sini/);
   assert.match(nomor.guidance.join(' '), /wizard Hubungkan broker di https:\/\/app\.bullbabecapital\.com\/#connect/);
   assert.match(nomor.guidance.join(' '), /youtu\.be\/EHt2E3863M4/);
-  assert.match(nomor.guidance.join(' '), /Hanya bila member sendiri minta dibantu lewat chat/);
+  assert.match(nomor.guidance.join(' '), /Jangan meminta email atau nomor akun dikirim ke chat/);
+  assert.match(nomor.guidance.join(' '), /Hanya bila member sendiri sudah menulis email login brokernya di chat atau bilang tidak bisa membuka wizard/);
   assert.equal(f.nextStep({ ...base, answers: full, memberKnown: true, memberStage: 'processing' }).key, 'processing');
   assert.equal(f.nextStep({ ...base, answers: full, memberKnown: true, connectSubmitted: true }).key, 'processing');
 });
@@ -374,4 +375,17 @@ test('tahap 4: WP tahap trading (trade pertama kebaca) -> tidak ditanya deposit/
   assert.equal(f.nextStep({ ...s, wp: { stage: 'trading' } }).key, 'tunggu_trade');
   assert.equal(f.nextStep({ ...s, answers: { wp: { stage: 'trading' } } }).key, 'tunggu_trade');
   assert.deepEqual(f.wpStageInfo({ stage: 'trading', broker: 'Exness' }), { stage: 'trading', broker: 'exness' });
+});
+
+test('recordedAccountFrom: Connected menang, Processing = pending, placeholder/broker lain diabaikan', () => {
+  const f = require('../src/member-wa-funnel.js');
+  const ok = (akun_broker) => ({ status: 'ok', akun_broker });
+  assert.deepEqual(f.recordedAccountFrom(ok([{ broker: 'Vantage', status: 'Processing (sedang dicek)', akun: 'ha•••@gmail.com' }]), 'vantage'), { status: 'pending', akun: 'ha•••@gmail.com' });
+  assert.deepEqual(f.recordedAccountFrom(ok([
+    { broker: 'Vantage', status: 'Processing (sedang dicek)', akun: '•••1111' },
+    { broker: 'Vantage', status: 'Connected', akun: '•••2222' },
+  ]), 'vantage'), { status: 'connected', akun: '•••2222' });
+  assert.equal(f.recordedAccountFrom(ok([{ broker: 'Vantage', status: 'Processing (sedang dicek)', akun: '' }]), 'vantage'), null);
+  assert.equal(f.recordedAccountFrom(ok([{ broker: 'PU Prime', status: 'Connected', akun: '•••3333' }]), 'vantage'), null);
+  assert.equal(f.recordedAccountFrom({ status: 'tidak_pasti' }, 'vantage'), null);
 });

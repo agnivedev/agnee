@@ -3014,6 +3014,13 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         if (r.tahap) lookup.wp = { stage: r.tahap, ...(r.link_daftar_broker ? { broker_url: r.link_daftar_broker } : {}), ...(r.guideImageUrl ? { guide_image_url: r.guideImageUrl, guide_image_urls: r.guideImageUrls } : {}), ...(r.guideLinkUrl ? { guide_link_url: r.guideLinkUrl } : {}), ...(r.guideOpenImageUrls ? { guide_open_image_urls: r.guideOpenImageUrls } : {}), ...(r.guideTopics ? { guide_topics: r.guideTopics } : {}) };
       }
     }
+    // Akun broker yang sudah tercatat (Processing/Connected): Rosa menjawab status, tidak meminta email/nomor lagi
+    // (15 Des 2026). Lookup GET yang sama (cache 60 detik); gagal/ambigu = null, jalur lama yang berlaku.
+    if (state.broker && preConnected && lookupMember && phone) {
+      const r = await lookupMember().catch(() => null);
+      const recorded = memberWaFunnel.recordedAccountFrom(r, state.broker);
+      if (recorded) lookup.recordedAccount = recorded;
+    }
     const connectSubmitted = chatId && database.pool
       ? await database.pool.query(
         "SELECT EXISTS (SELECT 1 FROM member_connect_requests WHERE company_id = $1 AND chat_id = $2 AND status = 'submitted') AS x",

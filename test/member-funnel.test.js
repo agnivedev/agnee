@@ -300,3 +300,24 @@ test('trading (tahap 4, trade pertama kebaca di WP): event senyap diterima, taha
   assert.equal(stages.at(-1).stage, 'rebate');
   assert.equal((await sent()).length, 0);
 });
+
+test('cek_member: akun tercatat (pending/connected) memberi arahan_akun, tanpa meminta data lewat chat', () => {
+  const r = mf.shapeResult({ ok: true, found: true, member: { stage: 'broker_move', accounts: [
+    { broker: 'Vantage', status: 'pending', account: 'ha•••@gmail.com' },
+    { broker: 'PU Prime', status: 'pending', account: '' },
+  ] } });
+  assert.equal(r.status, 'ok');
+  assert.match(r.arahan_akun, /Akun broker Vantage SUDAH tercatat/);
+  assert.doesNotMatch(r.arahan_akun, /PU Prime/);
+  assert.match(r.arahan_akun, /JANGAN meminta email login/);
+  assert.equal(r.arahan_tahap, undefined, 'arahan "jangan sebut Processing" tidak boleh bertabrakan dengan akun tercatat');
+  const kosong = mf.shapeResult({ ok: true, found: true, member: { stage: 'broker_move', accounts: [{ broker: 'Vantage', status: 'pending', account: '' }] } });
+  assert.equal(kosong.arahan_akun, undefined);
+  assert.match(kosong.arahan_tahap, /pindah IB/);
+});
+
+test('SAFE_NEXT tidak lagi menyuruh minta email/nomor akun lewat chat', () => {
+  assert.match(mf.SAFE_NEXT, /app\.bullbabecapital\.com\/#connect/);
+  assert.match(mf.SAFE_NEXT, /^Jangan meminta email login broker atau nomor akun trading lewat chat/);
+  assert.doesNotMatch(mf.SAFE_NEXT, /kirim(kan)? email/i);
+});

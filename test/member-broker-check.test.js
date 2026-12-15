@@ -16,16 +16,15 @@ test('extractCheckData: email dan nomor akun terbaca; nomor HP panjang dan teks 
   assert.deepEqual(f.extractCheckData('a12345678@gmail.com'), { email: true, account: null });
 });
 
-test('brokerCheckPlan: lengkap -> check; sebagian -> ask sekali lalu check; kosong -> none', () => {
+test('brokerCheckPlan: data apa pun (lengkap atau sebagian) -> check tanpa meminta yang kurang; kosong -> none (15 Des 2026)', () => {
   assert.equal(f.brokerCheckPlan({ answers: {}, text: 'x@y.co 12345678' }).action, 'check');
   const e = f.brokerCheckPlan({ answers: {}, text: 'x@y.co' });
-  assert.equal(e.action, 'ask');
-  assert.equal(e.answers.cek_minta, 'akun');
+  assert.equal(e.action, 'check', 'email saja cukup: nomor akun boleh menyusul');
+  assert.equal(e.answers.cek_email, 'ada');
+  assert.equal(e.answers.cek_minta, undefined, 'tidak ada permintaan data tambahan');
   const n = f.brokerCheckPlan({ answers: {}, text: 'akun 12345678' });
-  assert.equal(n.action, 'ask');
-  assert.equal(n.answers.cek_minta, 'email');
-  assert.equal(f.brokerCheckPlan({ answers: e.answers, text: '12345678' }).action, 'check', 'data yang kurang datang: cek');
-  assert.equal(f.brokerCheckPlan({ answers: e.answers, text: 'x@y.co lagi' }).action, 'check', 'sudah ditanya sekali: jangan tanya lagi');
+  assert.equal(n.action, 'check');
+  assert.equal(n.accountDigits, '12345678');
   assert.equal(f.brokerCheckPlan({ answers: {}, text: 'gak tau' }).action, 'none');
 });
 
@@ -46,15 +45,18 @@ test('decideIbStatus: Connected broker itu = bull_babe; tak Connected / tak dite
 
 const base = (extra = {}) => ({ lang: 'id', broker: 'vantage', prefill: true, hasPhone: true, memberKnown: true, firstName: 'Tes', isFirstMessage: false, answers: { jalur: 'unknown_ib' }, ...extra });
 
-test('langkah broker_check: minta dua data; sesudah ditanya sebagian, minta SATU yang kurang; ID dan EN', () => {
-  const first = f.nextStep(base());
-  assert.equal(first.key, 'broker_check');
-  assert.match(first.message, /email login Vantage dan nomor akun tradingnya/);
-  const askAkun = f.nextStep(base({ answers: { jalur: 'unknown_ib', cek_email: 'ada', cek_minta: 'akun' } }));
-  assert.match(askAkun.message, /nomor akun tradingnya \(jangan password/);
-  assert.doesNotMatch(askAkun.message, /email login/);
-  const askEmailEn = f.nextStep(base({ lang: 'en', answers: { jalur: 'unknown_ib', cek_akun: 'ada', cek_minta: 'email' } }));
-  assert.match(askEmailEn.message, /the email you log in to Vantage with/);
+test('langkah broker_check: arahkan ke wizard Hubungkan broker, tanpa meminta email/nomor akun lewat chat; ID dan EN', () => {
+  for (const answers of [{ jalur: 'unknown_ib' }, { jalur: 'unknown_ib', cek_email: 'ada', cek_minta: 'akun' }]) {
+    const step = f.nextStep(base({ answers }));
+    assert.equal(step.key, 'broker_check');
+    assert.match(step.message, /app\.bullbabecapital\.com\/#connect/);
+    assert.match(step.message, /nomor akun trading boleh menyusul/);
+    assert.doesNotMatch(step.message, /boleh kirim email|kirim email login|nomor akun tradingnya\?/i);
+    assert.ok(step.guidance.some((g) => /JANGAN meminta email login atau nomor akun dikirim ke chat/.test(g)));
+  }
+  const en = f.nextStep(base({ lang: 'en' }));
+  assert.match(en.message, /Connect broker wizard/);
+  assert.doesNotMatch(en.message, /could you send/i);
 });
 
 test('larangan: tidak ada langkah akun-broker yang menyuruh model menjawab "kami cek yah" tanpa tindak lanjut', () => {

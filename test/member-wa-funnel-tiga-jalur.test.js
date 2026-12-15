@@ -129,18 +129,20 @@ test('broker_move: jalur belum tercatat (Mahadana) -> jujur, teruskan ke tim, ta
     const step = f.nextStep(other({ broker: key, wp: { stage: 'broker_move' } }));
     assert.equal(step.key, 'broker_move_tim', key);
     assert.match(step.message, /teruskan ke tim/, key);
-    assert.match(step.message, /email login/, key);
+    // 15 Des 2026: data akun diisi di wizard, bukan dikirim ke chat.
+    assert.match(step.message, /wizard Hubungkan broker/, key);
+    assert.doesNotMatch(step.message, /kirim email login|nomor akun tradingnya/, key);
     assert.doesNotMatch(step.message, URL_RE, key);
     assert.doesNotMatch(step.message, /Transfer IB|kode IB \d/, key);
   }
 });
 
-test('broker_move: sesudah member bilang sudah dipindah -> wizard Hubungkan broker (+ video), siapkan email login dan nomor akun, tanpa password', () => {
+test('broker_move: sesudah member bilang sudah dipindah -> wizard Hubungkan broker (+ video), siapkan email login, nomor akun boleh menyusul, tanpa password', () => {
   const step = f.nextStep(other({ answers: { sudah_pindah_ib: 'sudah' }, wp: { stage: 'broker_move' } }));
   assert.equal(step.key, 'broker_move_hubungkan');
   assert.match(step.message, /app\.bullbabecapital\.com\/#connect/);
   assert.match(step.message, /email login/);
-  assert.match(step.message, /nomor akun trading/);
+  assert.match(step.message, /nomor akun trading boleh menyusul/);
   assert.match(step.message, /youtu\.be\/EHt2E3863M4/);
   assert.match(step.message, /jangan password/);
   assert.doesNotMatch(step.message, URL_RE);
@@ -161,17 +163,16 @@ test('broker_move EN: full English, tanpa "Kak", tanpa link daftar', () => {
 
 /* ── broker_check ────────────────────────────────────────────────────── */
 
-test('broker_check: balasan pertama minta email login broker dan nomor akun (bukan password/OTP), tanpa link daftar', () => {
+test('broker_check: balasan pertama mengarahkan ke wizard Hubungkan broker (bukan meminta data lewat chat), tanpa link daftar', () => {
   const step = f.nextStep(unknown({ wp: { stage: 'broker_check', broker: 'vantage' } }));
   assert.equal(step.key, 'broker_check');
-  assert.match(step.message, /email login Vantage/);
-  assert.match(step.message, /nomor akun trading/);
-  assert.match(step.message, /jangan kirim password atau kode OTP/);
+  assert.match(step.message, /wizard Hubungkan broker: https:\/\/app\.bullbabecapital\.com\/#connect/);
+  assert.match(step.message, /email login Vantage \(nomor akun trading boleh menyusul/);
+  assert.match(step.message, /Jangan kirim password atau kode OTP/);
   assert.doesNotMatch(step.message, URL_RE);
-  assert.doesNotMatch(step.message, /gagal|ditolak|Processing/i);
-  assert.equal((step.message.match(/\?/g) || []).length, 1, 'satu permintaan');
-  // 11 Des 2026: pengecekan diputuskan kode begitu data datang (lihat test/member-broker-check.test.js); model tak menjanjikan "kami cek".
-  assert.ok(step.guidance.some((g) => /Pengecekan IB dilakukan sistem/.test(g) && /jangan memanggil catat_funnel ib_status sendiri/.test(g)));
+  assert.doesNotMatch(step.message, /gagal|ditolak|Processing|boleh kirim email/i);
+  // 11 Des 2026: bila member tetap menulis datanya, pengecekan diputuskan kode (lihat test/member-broker-check.test.js); model tak menjanjikan "kami cek".
+  assert.ok(step.guidance.some((g) => /sistem langsung mengecek/.test(g) && /jangan memanggil catat_funnel ib_status sendiri/.test(g)));
   assert.ok(!step.guidance.some((g) => /ib_status=bull_babe/.test(g)), 'tak lagi menyuruh model mencatat ib_status');
 });
 
@@ -208,7 +209,7 @@ test('broker_check: broker jalur belum tercatat + belum/tidak bisa dicek -> teru
 
 test('broker_check EN', () => {
   const step = f.nextStep(unknown({ lang: 'en', wp: { stage: 'broker_check' } }));
-  assert.match(step.message, /never your password or any OTP/);
+  assert.match(step.message, /Never share your password or any OTP/);
   assert.doesNotMatch(step.message, /\bKak\b|kamu|akun/i);
   const bad = f.nextStep(unknown({ lang: 'en', answers: { ib_status: 'tidak_bisa_dicek' }, wp: { stage: 'broker_check' } }));
   assert.match(bad.message, /cannot see which IB/);

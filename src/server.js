@@ -1046,10 +1046,39 @@ async function buildApp(overrides = {}) {
    * Kesiapan dibaca dari manager (keadaan hidup), bukan dari kolom `status` di
    * database yang bisa tertinggal.
    */
+  /**
+   * Grup (penerima pemberitahuan tim, mis. "Bull Babe BOD"): hanya nomor yang ANGGOTA grup yang bisa mengirim. Bila
+   * pemilik tersimpan/terdeteksi tidak siap, cari nomor ready lain yang memuat grup itu (daftar chat tersimpan, lalu
+   * satu pemeriksaan getChatById). Tidak menulis apa pun; null bila tidak ada.
+   */
+  async function waReadyGroupHolder(companyId, groupId, { exceptId = null } = {}) {
+    const rows = await listWaConns(companyId);
+    for (const row of rows) {
+      if (!row?.id || row.id === exceptId || !waSiapKirim(row.id)) continue;
+      const client = manager.getClient(row.id);
+      if (!client) continue;
+      const cached = lastChatRows.get(client);
+      if (Array.isArray(cached) && cached.some((chat) => chat?.id === groupId)) return row;
+      try {
+        const chat = await withDeadline(client.getChatById(groupId), 4_000, 'Cek grup');
+        if (chat?.isGroup || String(chat?.id?._serialized || chat?.id || '') === groupId) return row;
+      } catch { /* bukan anggota / halaman lambat: coba nomor berikutnya */ }
+    }
+    return null;
+  }
+
   async function waConnForOutbound(companyId, chatId) {
     if (!canCall('getWhatsappChatNumber')) return primaryWaConn(companyId);
+    const isGroup = String(chatId || '').endsWith('@g.us');
     const attached = await database.getWhatsappChatNumber(companyId, chatId).catch(() => null);
-    if (attached) return attached;
+    if (attached) {
+      // Tempelan lama ke nomor yang tidak siap tidak boleh membuat grup macet selamanya.
+      if (isGroup && !waSiapKirim(attached.id)) {
+        const holder = await waReadyGroupHolder(companyId, chatId, { exceptId: attached.id }).catch(() => null);
+        if (holder) return holder;
+      }
+      return attached;
+    }
 
     // Chat yang belum menempel tetapi sudah pernah ditulis customer ke nomor
     // tertentu adalah milik nomor itu, bukan percakapan baru. Rotasi di bawah
@@ -1058,6 +1087,10 @@ async function buildApp(overrides = {}) {
     // ada — di sisi customer itu chat dari nomor asing. Bila pemiliknya tidak
     // siap, pemanggil menolak dengan nama nomornya; tidak pindah diam-diam.
     const owner = await waOwnerOfUnattachedChat(companyId, chatId);
+    if (owner?.id && isGroup && !waSiapKirim(owner.id)) {
+      // Grup: pemilik terakhir mati. Pakai anggota lain yang siap, dan JANGAN menempelkan grup ke nomor yang mati.
+      return (await waReadyGroupHolder(companyId, chatId, { exceptId: owner.id }).catch(() => null)) || owner;
+    }
     if (owner?.id) {
       if (canCall('assignWhatsappChatNumber')) {
         await database.assignWhatsappChatNumber(companyId, chatId, owner.id).catch(() => {});

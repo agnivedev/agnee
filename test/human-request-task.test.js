@@ -127,3 +127,44 @@ test('ringkasan gagal dibaca: pemberitahuan tetap terkirim tanpa konteks tambaha
   assert.ok(notice);
   assert.doesNotMatch(notice.body, /Ringkasan/);
 });
+
+test('body task memuat ringkasan, chat terakhir berlabel, dan inti permintaan; kode disaring', async (t) => {
+  const turns = [
+    { role: 'customer', body: 'mau pindah IB ke PU Prime' },
+    { role: 'ai', body: 'Boleh kak, lewat Profile > Transfer IB.' },
+    { role: 'customer', body: 'kode OTP saya 482913' },
+    { role: 'human', body: 'Sudah kami cek ya' },
+  ];
+  const { state, send } = await harness(t, { summary: 'Calon member mau pindah IB ke PU Prime.', turns });
+  await send('bisa ngobrol sama orangnya langsung?');
+  const body = state.tasks[0].body;
+  assert.match(body, /^\*Ringkasan:\*\nCalon member mau pindah IB/);
+  assert.ok(body.indexOf('Ringkasan') < body.indexOf('Chat terakhir') && body.indexOf('Chat terakhir') < body.indexOf('Inti permintaan'));
+  assert.match(body, /Pelanggan: mau pindah IB ke PU Prime\nAI: Boleh kak/);
+  assert.match(body, /Tim: Sudah kami cek ya/);
+  assert.match(body, /Inti permintaan: "bisa ngobrol sama orangnya langsung[?]"/);
+  assert.match(body, /Yang diharapkan: .*dibalas langsung/);
+  assert.doesNotMatch(body, /482913/);
+});
+
+test('body task: maks 8 chat, dipotong per pesan dan total; ringkasan gagal dibaca tidak menggagalkan task', async (t) => {
+  const turns = Array.from({ length: 10 }, (_, i) => ({ role: 'customer', body: `${i}-${'x'.repeat(400)}` }));
+  const a = await harness(t, { summary: 'Ringkas.', turns });
+  await a.send('telepon aja');
+  const chatLines = a.state.tasks[0].body.split('\n').filter((l) => l.startsWith('Pelanggan: '));
+  assert.ok(chatLines.length <= 8);
+  assert.ok(chatLines.every((l) => l.length <= 'Pelanggan: '.length + 200));
+  assert.ok(chatLines.join('\n').length <= 1600);
+  const b = await harness(t, { summaryFails: true });
+  await b.send('mau bicara sama orang');
+  assert.equal(b.state.tasks.length, 1);
+  assert.doesNotMatch(b.state.tasks[0].body, /Ringkasan/);
+});
+
+test('tanpa ringkasan dan tanpa riwayat, task tetap terbuat dengan inti permintaan', async (t) => {
+  const { state, send } = await harness(t);
+  await send('telepon aja');
+  assert.equal(state.tasks.length, 1);
+  assert.doesNotMatch(state.tasks[0].body, /Ringkasan|Chat terakhir/);
+  assert.match(state.tasks[0].body, /Inti permintaan: "telepon aja"/);
+});

@@ -27,7 +27,7 @@ const crypto = require('node:crypto');
 const memberGuideImage = require('./member-guide-image.js');
 
 const TIMEOUT_MS = 8000;
-const ACCOUNT_PATH_MESSAGE_KEYS = ['broker_signup', 'broker_move', 'broker_move_tim', 'broker_check', 'broker_move_hubungkan'];
+const ACCOUNT_PATH_MESSAGE_KEYS = ['broker_signup', 'broker_move', 'broker_move_tim', 'broker_check', 'broker_move_hubungkan', 'akun_tercatat'];
 
 /* ── Broker ──────────────────────────────────────────────────────────── */
 
@@ -339,7 +339,7 @@ function guidanceFor(state) {
   if (a.frekuensi === 'baru_mulai') out.push('Member baru mau mulai: tekankan akun kecil/Cent dan risiko trading. Tanpa saran lot, entry, atau nominal modal.');
   else if (a.frekuensi === 'harian' || a.frekuensi === 'mingguan') out.push('Member trading aktif: tekankan rebate dihitung dari tiap trade di akun yang Connected.');
   if (bk && bk.mode === 'hold') out.push(`${bk.name} sedang ditunda: belum bisa didaftarkan sekarang. Tawarkan broker lain yang didukung tanpa merekomendasikan satu broker, atau "Aku teruskan ke tim ya".`);
-  if (bk && bk.mode === 'guided') out.push(`${bk.name} diproses terpandu tim (tidak otomatis): kirim link daftar, minta email login broker dan nomor akun, lalu "Aku teruskan ke tim ya". Jangan menjanjikan Connected otomatis.`);
+  if (bk && bk.mode === 'guided') out.push(`${bk.name} diproses terpandu tim (tidak otomatis): kirim link daftar, arahkan member menambahkan akunnya di wizard Hubungkan broker ${APP_CONNECT} (data akun diisi di sana, bukan dikirim ke chat), lalu "Aku teruskan ke tim ya". Jangan menjanjikan Connected otomatis.`);
   return out;
 }
 
@@ -482,13 +482,30 @@ function moveIbRoute(key, lang = 'id') {
 
 const firstName = (name) => String(name || '').trim().split(/\s+/)[0].slice(0, 40);
 
-/** Pesan pertama jalur broker_check: minta email login broker dan nomor akun (tanpa password/OTP). */
+/**
+ * Pesan pertama jalur broker_check: tambahkan akunnya di wizard Hubungkan broker (sistem mengecek IB-nya otomatis),
+ * BUKAN mengirim email/nomor akun ke chat (agnee #10, 7 Des; arahan Hanny 15 Des 2026).
+ */
 function brokerCheckText({ lang = 'id', name = '', broker = '' } = {}) {
   const first = firstName(name);
   if (lang === 'en') {
-    return `Hi${first ? ` ${first}` : ''}, thanks for letting me know. So I can check where your ${broker} account stands, could you send the email you log in to ${broker} with and your trading account number? Just those two, never your password or any OTP code.`;
+    return `Hi${first ? ` ${first}` : ''}, thanks for letting me know. The quickest way to check it: open the web app and add your ${broker} account in the Connect broker wizard: ${appLink('en')} Enter the email you log in to ${broker} with (the trading account number can follow later if ${broker} asks for it). Our system then checks automatically whether the account is under the Bull Babe IB; if it is not, I will send you the steps to move it. Never share your password or any OTP code.`;
   }
-  return `Halo Kak${first ? ` ${first}` : ''}, makasih udah kabarin. Biar aku bisa cek posisi akun ${broker} kamu, boleh kirim email login ${broker} dan nomor akun tradingnya? Cukup dua itu aja, jangan kirim password atau kode OTP ya.`;
+  return `Halo Kak${first ? ` ${first}` : ''}, makasih udah kabarin. Cara paling cepat ngeceknya: buka web app dan tambahkan akun ${broker} kamu di wizard Hubungkan broker: ${appLink('id')} Isi email login ${broker} (nomor akun trading boleh menyusul kalau ${broker} memintanya). Sistem mengecek otomatis apakah akunnya sudah di bawah IB Bull Babe; kalau belum, nanti aku kirim langkah pindah IB-nya. Jangan kirim password atau kode OTP ke siapa pun ya.`;
+}
+
+/** Akun broker ini sudah tercatat di Bull Babe (cek_member): jawab statusnya, tanpa meminta email/nomor akun. */
+function recordedAccountText({ lang = 'id', name = '', broker = '', status = 'pending' } = {}) {
+  const first = firstName(name);
+  const app = appLink(lang);
+  if (lang === 'en') {
+    return status === 'connected'
+      ? `Hi${first ? ` ${first}` : ''}, your ${broker} account is already connected to Bull Babe, so there is nothing to submit again. Just trade as usual; rebate is recorded automatically and shows in the app: ${app}`
+      : `Hi${first ? ` ${first}` : ''}, your ${broker} account is already recorded at Bull Babe and is being checked automatically, so you do not need to send your email or account number again. If the account has moved to the Bull Babe IB or was opened through the Bull Babe link, it usually connects by itself once ${broker} has processed it. You can follow the status in the app: ${app}`;
+  }
+  return status === 'connected'
+    ? `Halo Kak${first ? ` ${first}` : ''}, akun ${broker} kamu sudah terhubung (Connected) di Bull Babe, jadi tidak perlu diajukan lagi. Tinggal trading seperti biasa; rebate tercatat otomatis dan bisa dicek di app: ${app}`
+    : `Halo Kak${first ? ` ${first}` : ''}, akun ${broker} kamu sudah tercatat di Bull Babe dan sedang dicek otomatis, jadi tidak perlu kirim email atau nomor akun lagi. Kalau akunnya sudah pindah ke IB Bull Babe atau dibuat lewat link Bull Babe, biasanya terhubung sendiri sesudah ${broker} memprosesnya. Statusnya bisa dilihat di app: ${app}`;
 }
 
 /** Minta SATU data yang kurang (email atau nomor akun) di jalur broker_check, sekali saja. */
@@ -533,15 +550,27 @@ function brokerCheckPlan({ answers = {}, text = '' } = {}) {
   const next = { ...answers };
   if (d.email) next.cek_email = 'ada';
   if (d.account) next.cek_akun = 'ada';
-  const hasEmail = next.cek_email === 'ada';
-  const hasAkun = next.cek_akun === 'ada';
-  if (hasEmail && hasAkun) return { answers: next, action: 'check', accountDigits: d.account };
-  if (answers.cek_minta) return { answers: next, action: 'check', accountDigits: d.account };
-  next.cek_minta = hasEmail ? 'akun' : 'email';
-  return { answers: next, action: 'ask', accountDigits: d.account };
+  // Cek memakai cek_member atas nomor chat ini; email/nomor di chat hanya pemicu. Data yang kurang tidak diminta lagi
+  // (nomor akun boleh menyusul, 15 Des 2026): satu data saja sudah cukup untuk cek.
+  return { answers: next, action: 'check', accountDigits: d.account };
 }
 
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Akun broker `brokerKey` yang SUDAH tercatat di Bull Babe menurut hasil cek_member: { status: 'pending'|'connected', akun }
+ * atau null. Baris pending tanpa email/nomor (tempat kosong dari Sign up) tidak dihitung. Connected menang atas pending.
+ */
+function recordedAccountFrom(result, brokerKey) {
+  const bk = brokerKey ? BROKERS[brokerKey] : null;
+  if (!bk || !result || result.status !== 'ok') return null;
+  const want = new Set([normName(bk.name), normName(brokerKey)]);
+  const mine = (Array.isArray(result.akun_broker) ? result.akun_broker : []).filter((acct) => want.has(normName(acct?.broker)) && String(acct?.akun || '').trim());
+  const connected = mine.find((acct) => /^connected/i.test(String(acct?.status || '')));
+  if (connected) return { status: 'connected', akun: connected.akun };
+  const pending = mine.find((acct) => /^processing/i.test(String(acct?.status || '')));
+  return pending ? { status: 'pending', akun: pending.akun } : null;
+}
 
 /**
  * Hasil cek_member -> ib_status. Connected untuk broker ini = di bawah IB Bull Babe. Member tidak ditemukan atau
@@ -581,8 +610,8 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
   const samePhrase = (l) => (MOVE_IB[key]?.sameAccount === false ? '' : (l === 'en' ? 'Your trading account and balance stay the same. ' : 'Akun trading dan balance-nya tetap sama. '));
   if (!route) {
     return en
-      ? `${variant === 'move' ? `Hi${first ? ` ${first}` : ''}, got it.` : 'Okay.'} I do not have a confirmed way to move the IB for ${broker} yet, so I will pass this to the team. Could you send the email you log in to ${broker} with and your trading account number (never your password or OTP) so they can help?`
-      : `${variant === 'move' ? `Siap Kak${first ? ` ${first}` : ''}.` : 'Oke Kak.'} Jalur pindah IB ${broker} belum kucek langsung, jadi aku teruskan ke tim ya. Boleh kirim email login ${broker} dan nomor akun tradingnya (jangan password atau OTP) biar tim bisa bantu?`;
+      ? `${variant === 'move' ? `Hi${first ? ` ${first}` : ''}, got it.` : 'Okay.'} I do not have a confirmed way to move the IB for ${broker} yet, so I will pass this to the team. Meanwhile, add your ${broker} account in the Connect broker wizard so the team can see it: ${appLink('en')} (never share your password or OTP).`
+      : `${variant === 'move' ? `Siap Kak${first ? ` ${first}` : ''}.` : 'Oke Kak.'} Jalur pindah IB ${broker} belum kucek langsung, jadi aku teruskan ke tim ya. Sambil menunggu, tambahkan akun ${broker} kamu di wizard Hubungkan broker biar tim bisa langsung lihat: ${appLink('id')} (jangan kirim password atau OTP ke siapa pun).`;
   }
   if (en) {
     const lead = variant === 'belum'
@@ -663,9 +692,9 @@ function moveDoneText({ lang = 'id', broker = '', already = false } = {}) {
   const app = appLink(lang);
   const video = CONNECT_VIDEO.replace(/^https:\/\//, '');
   if (lang === 'en') {
-    return `${already ? `Good news, that ${broker} account already shows under the Bull Babe IB.` : 'Great!'} One step left: open the web app and follow the Connect broker wizard: ${app} Have the email you log in to ${broker} with and your trading account number ready (never your password). Stuck? Watch the video: ${video}`;
+    return `${already ? `Good news, that ${broker} account already shows under the Bull Babe IB.` : 'Great!'} One step left: open the web app and follow the Connect broker wizard: ${app} Have the email you log in to ${broker} with ready; the trading account number can follow later if ${broker} asks for it (never your password). Stuck? Watch the video: ${video}`;
   }
-  return `${already ? `Kabar baik Kak, akun ${broker} itu sudah terbaca di bawah IB Bull Babe.` : 'Mantap Kak!'} Tinggal 1 langkah: buka web app dan ikuti wizard Hubungkan broker di ${app} Siapin email login ${broker} dan nomor akun tradingnya ya (jangan password). Kalau bingung, ada videonya: ${video}`;
+  return `${already ? `Kabar baik Kak, akun ${broker} itu sudah terbaca di bawah IB Bull Babe.` : 'Mantap Kak!'} Tinggal 1 langkah: buka web app dan ikuti wizard Hubungkan broker di ${app} Siapin email login ${broker} ya; nomor akun trading boleh menyusul kalau ${broker} memintanya (jangan password). Kalau bingung, ada videonya: ${video}`;
 }
 
 /**
@@ -812,6 +841,37 @@ async function releaseOpenGuide(store, companyId, chatIds, key) {
   }
 }
 
+/**
+ * Jalur utama Connect = wizard di web app. ajukan_connect dari chat hanya jalan terakhir: dipakai bila member sudah
+ * menulis datanya sendiri di chat atau bilang tidak bisa memakai wizard. Rosa tidak memancing data dikirim ke chat.
+ */
+const CHAT_CONNECT_LAST_RESORT = 'Hanya bila member sendiri sudah menulis email login brokernya di chat atau bilang tidak bisa membuka wizard (sudah dicoba), dan alat ajukan_connect ada: ajukan dari chat dengan data yang sudah ditulis (nomor akun boleh menyusul bila broker mengizinkan); jangan meminta data tambahan selain yang wajib. Kalau alatnya tidak ada: arahkan ke wizard di app dan "Aku teruskan ke tim ya", jangan menjanjikan "kami cek" tanpa tindak lanjut.';
+
+/** Akun broker sudah tercatat (Processing/Connected): status, tanpa meminta email/nomor; pindah IB bila masih di IB lain. */
+function recordedAccountStep(path, state, { lang, bk, guidance }) {
+  const rec = state.recordedAccount;
+  const a = state.answers || {};
+  const connected = rec.status === 'connected';
+  const stillMove = !connected && path === 'broker_move' && a.sudah_pindah_ib !== 'sudah' && moveIbRoute(state.broker, lang);
+  const note = lang === 'en'
+    ? `Your ${bk.name} account is already recorded at Bull Babe, so there is no need to enter it again: once ${bk.name} has processed the IB move, it usually connects by itself.`
+    : `Akun ${bk.name} kamu sudah tercatat di Bull Babe, jadi tidak perlu diisi ulang: sesudah ${bk.name} memproses pindah IB-nya, biasanya terhubung sendiri.`;
+  return {
+    key: 'akun_tercatat',
+    message: stillMove
+      ? `${moveIbText({ lang, name: state.firstName, brokerKey: state.broker, broker: bk.name, variant: 'move', guideLink: guideAssets(state).link }).replace(/\n\n[^\n]*(?:wizard|Connect broker)[^\n]*$/, '')}\n\n${note}`
+      : recordedAccountText({ lang, name: state.firstName, broker: bk.name, status: rec.status }),
+    guidance: [
+      ...guidance,
+      `Akun ${bk.name} member ini SUDAH tercatat di Bull Babe (cek_member: ${connected ? 'Connected' : 'Processing, dicek otomatis'}${rec.akun ? `, ${rec.akun}` : ''}). JANGAN meminta email login broker atau nomor akun trading, JANGAN mengarahkan ke wizard untuk menambahkannya lagi, dan JANGAN memanggil ajukan_connect untuk ${bk.name}.`,
+      connected
+        ? 'Jawab bahwa akunnya sudah Connected; lanjutkan ke langkah berikutnya (trading seperti biasa, rebate tercatat otomatis).'
+        : `Jawab statusnya: sudah tercatat dan dicek otomatis; kalau sudah pindah IB atau dibuat lewat link Bull Babe, biasanya terhubung sendiri sesudah broker memprosesnya. Jangan menjanjikan menit, jam, atau hari tertentu, dan jangan bilang sudah Connected.${stillMove ? ` Member bilang akunnya masih di IB lain: langkah pindah IB ${bk.name} di pesan di atas tetap dikirim (akunnya tidak perlu didaftarkan ulang).` : ''}`,
+      'Kalau pesan itu sudah terkirim di chat ini, jangan kirim ulang: jawab pertanyaan member singkat sesuai status di atas.',
+    ],
+  };
+}
+
 /** Langkah jalur sudah-punya-akun (broker_move / broker_check) sesuai jawaban yang sudah tercatat. */
 function existingAccountStep(path, state, { lang, bk, guidance }) {
   const a = state.answers || {};
@@ -821,13 +881,14 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
   if (moveIbRoute(key, lang)) guidance = guidance.filter((g) => !/diproses terpandu tim/.test(g));
   const common = [
     ...guidance,
-    `Member SUDAH punya akun ${bk.name} (dia sendiri yang bilang lewat teks pendaftaran). Jangan kirim link daftar baru dan jangan minta dia membuka akun baru. Status pending / "belum ada akun broker" di cek_member hanyalah tempat kosong dari Sign up di situs, bukan kebenaran akun ${bk.name} miliknya: abaikan untuk jalur ini.`,
+    `Member SUDAH punya akun ${bk.name} (dia sendiri yang bilang lewat teks pendaftaran). Jangan kirim link daftar baru dan jangan minta dia membuka akun baru. Status "belum ada akun broker" (pending TANPA email/nomor) di cek_member hanyalah tempat kosong dari Sign up di situs, bukan kebenaran akun ${bk.name} miliknya: abaikan untuk jalur ini. Akun ${bk.name} yang tampil Processing atau Connected (dengan email/nomor tersamar) SUDAH tercatat: jawab statusnya dan jangan minta email/nomor akun lagi.`,
+    `Jangan meminta email login broker atau nomor akun trading dikirim ke chat: data akun diisi member sendiri di wizard Hubungkan broker ${APP_CONNECT}. Bila member sudah menulisnya sendiri di chat, jangan minta ulang dan jangan minta yang kurang.`,
     'Jangan pernah minta password atau kode OTP broker. Jangan menyebut Processing. Jangan menjanjikan Move IB pasti disetujui broker, dan jangan mengarang langkah atau kode IB di luar yang tertulis di pesan.',
   ];
   const doneStep = (already) => ({
     key: 'broker_move_hubungkan',
     message: moveDoneText({ lang, broker: bk.name, already }),
-    guidance: [...common, `IB akun ${bk.name} ${already ? 'terbaca di bawah Bull Babe' : 'sudah dipindah'}. Langkah berikutnya SATU: wizard Hubungkan broker ${APP_CONNECT} (email login broker dan nomor akun trading diisi di sana). Kirim pesan di atas apa adanya bila belum terkirim. Bila member lebih suka lewat chat dan alat ajukan_connect aktif: minta email login broker dan nomor akun di chat lalu ajukan (kalau alatnya tidak ada: arahkan ke wizard di app dan "Aku teruskan ke tim ya", jangan menjanjikan "kami cek" tanpa tindak lanjut).`],
+    guidance: [...common, `IB akun ${bk.name} ${already ? 'terbaca di bawah Bull Babe' : 'sudah dipindah'}. Langkah berikutnya SATU: wizard Hubungkan broker ${APP_CONNECT} (email login broker diisi di sana; nomor akun trading boleh menyusul bila broker memintanya). Kirim pesan di atas apa adanya bila belum terkirim. ${CHAT_CONNECT_LAST_RESORT}`],
     action: 'ajukan_connect',
   });
   const moveStep = (variant) => {
@@ -840,7 +901,7 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
         ...common,
         route
           ? `Balasan di tahap ini: langkah pindah IB ${bk.name} dari pesan di atas (kirim apa adanya, tanpa tambahan pertanyaan), diakhiri satu aksi: kabari kalau sudah dipindah. Sesudah member bilang sudah dipindah, panggil catat_funnel sudah_pindah_ib=sudah.`
-          : `Jalur pindah IB ${bk.name} BELUM tercatat: katakan jujur bahwa kamu teruskan ke tim, minta email login broker dan nomor akun trading (bukan password) lewat pesan di atas, jangan mengarang jalur, jangan menawarkan link daftar baru kecuali member sendiri minta akun baru.`,
+          : `Jalur pindah IB ${bk.name} BELUM tercatat: katakan jujur bahwa kamu teruskan ke tim dan arahkan member menambahkan akunnya di wizard Hubungkan broker (pesan di atas), jangan meminta email/nomor akun dikirim ke chat, jangan mengarang jalur, jangan menawarkan link daftar baru kecuali member sendiri minta akun baru.`,
         key === 'valetax'
           ? `${bk.name}: tulis menu persis "Ganti Mitra" seperti di pesan di atas. JANGAN menulis "Tetapkan Akun" (itu membuat akun trading BARU, bukan pindah IB) dan JANGAN menjanjikan "akun/balance tetap sama": Ganti Mitra memindahkan seluruh aktivitas akun ke mitra baru. Kalimat "Akun trading dan balance tetap sama" dari contoh/tabel playbook TIDAK berlaku untuk ${bk.name}.`
           : (MOVE_IB[key]?.support
@@ -855,18 +916,13 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
   // broker_check: cek IB dulu. Begitu pesan member memuat email dan/atau nomor akun, KODE yang memutuskan dan mengisi
   // ib_status (memberWaFunnelContext); model tidak boleh menjanjikan "kami cek" lalu diam (tes live 11 Des 2026).
   if (!a.ib_status) {
-    const asked = a.cek_minta === 'email' || a.cek_minta === 'akun';
     return {
       key: 'broker_check',
-      message: asked
-        ? brokerCheckMissingText({ lang, broker: bk.name, missing: a.cek_minta })
-        : brokerCheckText({ lang, name: state.firstName, broker: bk.name }),
+      message: brokerCheckText({ lang, name: state.firstName, broker: bk.name }),
       guidance: [
         ...common,
-        asked
-          ? `Member baru mengirim sebagian data. Balasan di tahap ini: minta SATU data yang kurang (pesan di atas, kirim apa adanya), sekali saja.`
-          : `Member tidak tahu akun ${bk.name}-nya di bawah IB mana. Balasan pertama: minta email login broker dan nomor akun trading (pesan di atas, kirim apa adanya).`,
-        `Pengecekan IB dilakukan sistem begitu email dan/atau nomor akun datang, lalu hasilnya langsung jadi langkah berikutnya di balasan yang sama. Jangan menulis janji menunda ("kami cek", "aku cek dulu") tanpa hasil, jangan memanggil catat_funnel ib_status sendiri, dan jangan menebak IB dari jawaban member soal IB broker, nomor akun, atau email.`,
+        `Member tidak tahu akun ${bk.name}-nya di bawah IB mana. Balasan di tahap ini: arahkan ke wizard Hubungkan broker (pesan di atas, kirim apa adanya); sistem mengecek IB-nya otomatis begitu akun ditambahkan. JANGAN meminta email login atau nomor akun dikirim ke chat.`,
+        `Bila member tetap menulis email dan/atau nomor akunnya di chat, sistem langsung mengecek dan hasilnya jadi langkah berikutnya di balasan yang sama. Jangan menulis janji menunda ("kami cek", "aku cek dulu") tanpa hasil, jangan memanggil catat_funnel ib_status sendiri, dan jangan menebak IB dari jawaban member soal IB broker, nomor akun, atau email.`,
       ],
     };
   }
@@ -920,6 +976,9 @@ function nextStepRaw(state = {}) {
   // Broker ditunda (TMGM) belum bisa didaftarkan: minta pilih broker lain dulu.
   if (!bk || bk.mode === 'hold') return { key: 'broker', question: q('broker'), guidance };
   const path = accountPath(state);
+  // Akun broker ini sudah tercatat di Bull Babe (cek_member: Processing/Connected dengan email/nomor): status dulu, tanpa
+  // meminta data (15 Des 2026). Masih di IB lain dan belum dipindah: langkah pindah IB tetap dikirim, tanpa daftar ulang.
+  if (state.recordedAccount) return recordedAccountStep(path, state, { lang, bk, guidance });
   if (path === 'broker_move' || path === 'broker_check') return existingAccountStep(path, state, { lang, bk, guidance });
   if (path === 'broker_signup') {
     const url = brokerSignupUrl(state);
@@ -939,7 +998,7 @@ function nextStepRaw(state = {}) {
     }
     return {
       key: 'hubungkan',
-      guidance: [...guidance, `Member sudah daftar akun ${bk.name}. Langkah berikutnya: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (email login broker dan nomor akun trading; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. Bila alat ajukan_connect aktif dan member lebih suka lewat chat, minta email login broker dan nomor akun di sini.`],
+      guidance: [...guidance, `Member sudah daftar akun ${bk.name}. Langkah berikutnya: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (email login broker; nomor akun trading boleh menyusul bila broker memintanya; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. ${CHAT_CONNECT_LAST_RESORT}`],
       action: 'ajukan_connect',
     };
   }
@@ -964,7 +1023,7 @@ function nextStepRaw(state = {}) {
   }
   return {
     key: 'nomor_akun',
-    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Langkah berikutnya SATU: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (isi email login broker dan nomor akun trading di sana; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. Jangan meminta nomor akun dikirim ke chat. Hanya bila member sendiri minta dibantu lewat chat (atau wizard tidak bisa dipakai) dan alat ajukan_connect ada: minta email login broker dan nomor akun di sini lalu ajukan (kalau alatnya tidak ada: arahkan ke wizard di app dan "Aku teruskan ke tim ya", jangan menjanjikan "kami cek" tanpa tindak lanjut). Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
+    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Langkah berikutnya SATU: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (isi email login broker di sana; nomor akun trading boleh menyusul bila broker memintanya; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. Jangan meminta email atau nomor akun dikirim ke chat. ${CHAT_CONNECT_LAST_RESORT} Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
     action: 'ajukan_connect',
   };
 }
@@ -1220,7 +1279,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectFreeMove, detectLanguage, detectLanguageConfident,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, claimOpenGuide, releaseOpenGuide, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, claimOpenGuide, releaseOpenGuide, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, recordedAccountText, recordedAccountFrom, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   requiredGuideLink, ensureGuideLink, brokerFromChat, brokerFromPrefill, PER_BROKER_ANSWERS, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

@@ -240,8 +240,12 @@ function phoneOf(value) {
   return digits.length >= 8 && digits.length <= 15 ? digits : '';
 }
 
-/** Langkah berikutnya saat data member tidak terbaca: sesuai playbook ("Tim bisa membantu menghubungkan akun"). */
-const SAFE_NEXT = 'Minta email login broker dan nomor akun trading dalam satu pesan, dengan "(jangan kirim password ya)". Kalau sudah dikirim: "Siap kak, kami cek yah", lalu teruskan ke tim. Jangan sebut alasan data belum terbaca.';
+/**
+ * Langkah berikutnya saat data member tidak terbaca dari chat (tidak pasti / gagal). Sejak agnee #10 (7 Des) dan arahan Hanny
+ * 15 Des 2026: data akun TIDAK dikumpulkan lewat chat; status akun yang sudah tercatat terlihat di web app, akun yang belum
+ * tercatat ditambahkan member sendiri di wizard Hubungkan broker.
+ */
+const SAFE_NEXT = `Jangan meminta email login broker atau nomor akun trading lewat chat. Arahkan member login ke web app ${memberWaFunnel.APP_CONNECT}: akun broker yang sudah tercatat beserta statusnya terlihat di sana, dan akun yang belum tercatat ditambahkan lewat wizard Hubungkan broker (IB-nya dicek otomatis; nomor akun boleh menyusul bila broker memintanya). Jangan menebak status dan jangan sebut alasan data belum terbaca.`;
 
 /** Data sudah dikirim member di percakapan ini (email login broker + nomor akun): jangan diminta lagi (S7, 14 Des 2026). */
 const DATA_SENT_NEXT = 'Email login broker dan nomor akun trading SUDAH dikirim member di percakapan ini: JANGAN minta lagi. Jawab jujur dan singkat: statusnya belum terlihat dari chat ini; pengecekan akun berjalan otomatis dan hasilnya muncul di web app Bull Babe (tab Connect). Jangan menjanjikan waktu, jangan menulis "kami cek yah" atau "aku teruskan ke tim", jangan sebut alasan data belum terbaca.';
@@ -310,11 +314,14 @@ function shapeResult(body) {
   const last = w.last && typeof w.last === 'object' ? w.last : null;
   const stage = ['broker_signup', 'broker_move', 'broker_check', 'no_account', 'pending', 'connected', 'trading'].includes(m.stage) ? m.stage : null;
   const brokerUrl = typeof m.broker_url === 'string' && /^https:\/\/bullbabecapital\.com\/go\/[a-z0-9-]+\/$/.test(m.broker_url) ? m.broker_url : null;
+  // Akun Processing/Connected yang punya email/nomor = sudah tercatat: jangan diminta lagi lewat chat (15 Des 2026).
+  const recorded = accounts.filter((a) => a.akun && (a.status === ACCOUNT_STATUS.pending || a.status === ACCOUNT_STATUS.connected));
   const shaped = {
     status: 'ok',
+    ...(recorded.length ? { arahan_akun: `Akun broker ${[...new Set(recorded.map((a) => a.broker))].join(', ')} SUDAH tercatat. Jawab statusnya dari akun_broker; JANGAN meminta email login atau nomor akun lagi untuk broker itu, jangan mengarahkan ke wizard untuk menambahkannya ulang, dan jangan ajukan_connect untuk broker itu. Processing = dicek otomatis; kalau akunnya sudah pindah IB atau dibuat lewat link Bull Babe, biasanya terhubung sendiri sesudah broker memprosesnya. Jangan menjanjikan menit, jam, atau hari tertentu.` } : {}),
     ...(stage ? { tahap: stage } : {}),
     ...(stage === 'broker_signup' ? { arahan_tahap: 'Akun Bull Babe sudah jadi, akun broker belum dibuat. Jangan sebut Processing; langkahnya daftar akun broker lewat link daftar (satu link), lalu hubungkan.' } : {}),
-    ...(stage === 'broker_move' || stage === 'broker_check' ? { arahan_tahap: 'Member bilang sudah punya akun broker (masih di IB lain / tidak tahu IB-nya). Jangan sebut Processing dan jangan kirim link daftar baru; langkahnya pindah IB (atau cek IB dulu), lalu hubungkan.' } : {}),
+    ...((stage === 'broker_move' || stage === 'broker_check') && !recorded.length ? { arahan_tahap: 'Member bilang sudah punya akun broker (masih di IB lain / tidak tahu IB-nya). Jangan sebut Processing dan jangan kirim link daftar baru; langkahnya pindah IB (atau cek IB dulu), lalu hubungkan.' } : {}),
     ...(brokerUrl ? { link_daftar_broker: brokerUrl } : {}),
     nama_depan: text(m.first_name, 40) || null,
     bergabung: text(m.joined, 10) || null,

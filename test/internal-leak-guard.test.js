@@ -98,17 +98,17 @@ test('llm-service: hasil alat yang dikirim ke model tanpa field rahasia', async 
   assert.match(toolMsg.content, /tidak_pasti/);
 });
 
-test('cek_member: alasan internal di field rahasia, langkah berikutnya sesuai playbook (email + nomor akun, teruskan ke tim)', () => {
+test('cek_member: alasan internal di field rahasia, langkah berikutnya ke wizard #connect tanpa minta data lewat chat (15 Des)', () => {
   const multi = mf.shapeResult({ ok: true, found: false, reason: 'multiple' });
   assert.equal(multi.status, 'tidak_pasti');
   assert.doesNotMatch(multi.pesan, /lebih dari satu|Support di app/);
   assert.match(multi.rahasia, /lebih dari satu member/);
-  assert.match(multi.pesan, /email login broker dan nomor akun trading/);
-  assert.match(multi.pesan, /jangan kirim password ya/);
-  assert.match(multi.pesan, /Siap kak, kami cek yah/);
+  assert.match(multi.pesan, /Jangan meminta email login broker atau nomor akun trading lewat chat/);
+  assert.match(multi.pesan, /app\.bullbabecapital\.com\/#connect/);
+  assert.doesNotMatch(multi.pesan, /kami cek yah/);
   const down = mf.shapeResult({ ok: false });
   assert.equal(down.status, 'gagal');
-  assert.match(down.pesan, /nomor akun trading/);
+  assert.match(down.pesan, /#connect/);
 });
 
 /** Model tiruan: memanggil cek_member bila ditawarkan, lalu menjawab teks yang membocorkan alasan. */

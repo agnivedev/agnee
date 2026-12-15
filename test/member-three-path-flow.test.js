@@ -96,13 +96,14 @@ test('broker_move EN dengan WP lama (tahap pending, belum tahu jalur baru): jalu
   assert.equal(jalur, 'other_ib', 'jalur dari prefill tersimpan di baris funnel chat');
 });
 
-test('broker_check ID: WP kirim broker_check -> minta email login dan nomor akun, arahan cek_member, tanpa link daftar', { skip }, async (t) => {
+test('broker_check ID: WP kirim broker_check -> arahkan ke wizard Hubungkan broker, tanpa meminta data lewat chat, tanpa link daftar', { skip }, async (t) => {
   const { prompts, send } = await setup(t, { eventBody: WP_CHECK });
   await send('saya sudah punya akun Vantage, tapi tidak tahu IB-nya', 'K1');
   const note = funnelNote(prompts[0]);
-  assert.match(note, /boleh kirim email login Vantage dan nomor akun tradingnya/);
-  assert.match(note, /jangan kirim password atau kode OTP/);
-  assert.match(note, /Pengecekan IB dilakukan sistem/);
+  assert.match(note, /tambahkan akun Vantage kamu di wizard Hubungkan broker/);
+  assert.match(note, /nomor akun trading boleh menyusul/);
+  assert.match(note, /Jangan kirim password atau kode OTP/);
+  assert.doesNotMatch(note, /boleh kirim email login Vantage/);
   assert.doesNotMatch(note, /kami cek yah|ib_status=/);
   assert.doesNotMatch(note, GO);
   assert.doesNotMatch(note, /Pertanyaan berikutnya|Udah pernah denger soal rebate/);
@@ -112,8 +113,9 @@ test('broker_check EN dengan WP lama: jalur dari prefill', { skip }, async (t) =
   const { prompts, send } = await setup(t, { eventBody: WP_OLD });
   await send('I already have a Vantage account, but I do not know which IB it is under', 'K2');
   const note = funnelNote(prompts[0]);
-  assert.match(note, /could you send the email you log in to Vantage with and your trading account number\?/);
-  assert.match(note, /never your password or any OTP code/);
+  assert.match(note, /add your Vantage account in the Connect broker wizard/);
+  assert.match(note, /Never share your password or any OTP code/);
+  assert.doesNotMatch(note, /could you send the email/);
   assert.doesNotMatch(note, GO);
 });
 
@@ -143,14 +145,15 @@ const NO_PROMISE = /Siap kak, kami cek yah|aku cek dulu ya|kami cek ya\b/i;
 const ibStatus = async (db, companyId) => (await db.pool.query('SELECT answers FROM member_chat_funnel WHERE company_id = $1 AND chat_id = $2', [companyId, CHAT])).rows[0]?.answers || {};
 const MAIL_AKUN = 'email saya hanny+tes7@gmail.com, nomor akun 12345678';
 
-test('broker_check: data lengkap dalam satu pesan + Connected -> ib_status=bull_babe, langkah hubungkan di balasan yang sama', { skip }, async (t) => {
+test('broker_check: akun Vantage sudah Connected di cek_member -> status Connected, tanpa meminta data dan tanpa wizard ulang', { skip }, async (t) => {
   const { db, companyId, prompts, send } = await setup(t, { eventBody: WP_CHECK, lookupBody: CONNECTED });
   await send('saya sudah punya akun Vantage, tapi tidak tahu IB-nya', 'C1');
+  assert.match(funnelNote(prompts[0]), /akun Vantage kamu sudah terhubung \(Connected\) di Bull Babe/);
   await send(MAIL_AKUN, 'C2');
   const note = funnelNote(prompts[1]);
   assert.equal((await ibStatus(db, companyId)).ib_status, 'bull_babe');
-  assert.match(note, /akun Vantage itu sudah terbaca di bawah IB Bull Babe/);
-  assert.match(note, /wizard Hubungkan broker/);
+  assert.match(note, /sudah terhubung \(Connected\)/);
+  assert.match(note, /JANGAN meminta email login broker atau nomor akun trading/);
   assert.doesNotMatch(note, NO_PROMISE);
   assert.doesNotMatch(note, GO);
 });
@@ -179,31 +182,38 @@ test('broker_check: lookup gagal (HTTP 500) -> ib_status=tidak_bisa_dicek, langk
   assert.doesNotMatch(note, NO_PROMISE);
 });
 
-test('broker_check: email saja -> tanya nomor akun SEKALI (ib_status belum ada); nomor menyusul -> cek', { skip }, async (t) => {
-  const { db, companyId, prompts, send } = await setup(t, { eventBody: WP_CHECK, lookupBody: CONNECTED });
+test('broker_check: email saja -> langsung dicek (nomor akun boleh menyusul, tidak diminta)', { skip }, async (t) => {
+  const { db, companyId, prompts, send } = await setup(t, { eventBody: WP_CHECK, lookupBody: NOT_CONNECTED });
   await send('saya sudah punya akun Vantage, tapi tidak tahu IB-nya', 'C7');
   await send('email saya hanny+tes7@gmail.com', 'C8');
-  const ask = funnelNote(prompts[1]);
-  assert.match(ask, /Tinggal satu lagi biar bisa kucek akun Vantage kamu: nomor akun tradingnya/);
-  assert.doesNotMatch(ask, NO_PROMISE);
-  const mid = await ibStatus(db, companyId);
-  assert.equal(mid.ib_status, undefined);
-  assert.equal(mid.cek_minta, 'akun');
-  assert.ok(!JSON.stringify(mid).includes('gmail'), 'isi email tidak disimpan');
-  await send('12345678', 'C9');
-  assert.equal((await ibStatus(db, companyId)).ib_status, 'bull_babe');
-  assert.match(funnelNote(prompts[2]), /sudah terbaca di bawah IB Bull Babe/);
+  const note = funnelNote(prompts[1]);
+  assert.doesNotMatch(note, /Tinggal satu lagi|nomor akun tradingnya \(jangan/);
+  assert.doesNotMatch(note, NO_PROMISE);
+  const a = await ibStatus(db, companyId);
+  assert.equal(a.ib_status, 'belum');
+  assert.equal(a.cek_minta, undefined);
+  assert.ok(!JSON.stringify(a).includes('gmail'), 'isi email tidak disimpan');
 });
 
-test('broker_check: nomor akun saja -> minta email sekali; bila member tetap hanya kirim data yang sama, langsung dicek', { skip }, async (t) => {
+test('broker_check: nomor akun saja -> langsung dicek, email tidak diminta', { skip }, async (t) => {
   const { db, companyId, prompts, send } = await setup(t, { eventBody: WP_CHECK, lookupBody: NOT_CONNECTED });
   await send('saya sudah punya akun Vantage, tapi tidak tahu IB-nya', 'C10');
   await send('nomor akun saya 12345678', 'C11');
-  assert.match(funnelNote(prompts[1]), /email yang kamu pakai login Vantage/);
-  assert.equal((await ibStatus(db, companyId)).ib_status, undefined);
-  await send('akun 12345678 ya', 'C12');
-  assert.equal((await ibStatus(db, companyId)).ib_status, 'belum', 'sudah ditanya sekali: tidak ditanya lagi, dicek dengan yang ada');
-  assert.doesNotMatch(funnelNote(prompts[2]), NO_PROMISE);
+  assert.doesNotMatch(funnelNote(prompts[1]), /email yang kamu pakai login Vantage/);
+  assert.equal((await ibStatus(db, companyId)).ib_status, 'belum');
+  assert.doesNotMatch(funnelNote(prompts[1]), NO_PROMISE);
+});
+
+const PENDING_RECORDED = { ok: true, found: true, member: { first_name: 'Tes', stage: 'broker_check', accounts: [{ broker: 'Vantage', status: 'pending', account: 'ha•••@gmail.com' }], rebate: {}, wd: {} } };
+
+test('akun Vantage sudah tercatat (pending, email tersamar): status dicek otomatis, tanpa meminta email/nomor; masih di IB lain -> langkah pindah IB tanpa daftar ulang', { skip }, async (t) => {
+  const check = await setup(t, { eventBody: WP_CHECK, lookupBody: PENDING_RECORDED });
+  await check.send('saya sudah punya akun Vantage, tapi tidak tahu IB-nya', 'P1');
+  const note = funnelNote(check.prompts[0]);
+  assert.match(note, /akun Vantage kamu sudah tercatat di Bull Babe dan sedang dicek otomatis/);
+  assert.match(note, /JANGAN meminta email login broker atau nomor akun trading/);
+  assert.match(note, /Jangan menjanjikan menit, jam, atau hari tertentu/);
+  assert.doesNotMatch(note, /boleh kirim email|kirim email login Vantage dan nomor/);
 });
 
 test('broker_check EN: data lengkap -> langkah berikutnya full English tanpa janji "we will check"', { skip }, async (t) => {

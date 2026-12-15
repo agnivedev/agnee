@@ -2529,6 +2529,36 @@ class Database {
     return result.rows[0]?.numbers || [];
   }
 
+  /**
+   * Ubah daftar penerima serah-terima secara atomik: baris company dikunci,
+   * `mutate(daftarSekarang)` mengembalikan { ok:false, ... } (batal, tanpa tulis)
+   * atau { ok:true, next } (disimpan). Dua admin yang menambah bersamaan tidak
+   * saling menimpa. Hanya menyentuh baris company yang disebut.
+   */
+  async mutateHandoffNotifyNumbers(companyId, mutate) {
+    if (!this.enabled) return { ok: false, code: 'no_database' };
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const row = await client.query(
+        'SELECT handoff_notify_numbers AS numbers FROM companies WHERE id = $1 FOR UPDATE', [companyId],
+      );
+      if (!row.rows[0]) { await client.query('ROLLBACK'); return { ok: false, code: 'company_not_found' }; }
+      const plan = mutate(row.rows[0].numbers || []);
+      if (!plan?.ok) { await client.query('ROLLBACK'); return plan || { ok: false, code: 'aborted' }; }
+      await client.query(
+        'UPDATE companies SET handoff_notify_numbers = $2::text[], updated_at = NOW() WHERE id = $1', [companyId, plan.next],
+      );
+      await client.query('COMMIT');
+      return plan;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async updateCompanyConfig({ plan, planStatus, knowledgeClient, aiMessageLimit, maxUsers, maxPlaybooks, maxWhatsapp, paymentMethod, paymentLink, bankName, bankAccount, bankHolder, paymentNotes, paymentProofCheck, aiReadMedia, aiEscalation, whatsappProvider, rotationEnabled, outboundRequiresInbound, replyDelayEnabled, replyDelayMinSeconds, replyDelayMaxSeconds }, companyId) {
     if (!this.enabled) return null;
     const fields = [];

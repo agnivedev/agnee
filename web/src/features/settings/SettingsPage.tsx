@@ -16,6 +16,7 @@ import { ReportSection } from './ReportSection';
 import { AgentModeSection } from './AgentModeSection';
 import { AiSettingsSection } from './AiSettingsSection';
 import { AuditSection } from './AuditSection';
+import { HandoffTeamSection } from './HandoffTeamSection';
 import { ExportSection } from './ExportSection';
 import { MayarSection } from './MayarSection';
 import { TelegramSection } from './TelegramSection';
@@ -317,6 +318,7 @@ function SettingsPageInner() {
               <TeamSection onChanged={bumpTeam} />
               <DepartmentQuestionsSection />
               <DepartmentSection />
+              {isSupervisor ? <HandoffTeamSection /> : null}
               {isSupervisor ? <ThirdPartySection /> : null}
               {isSupervisor ? <ReportSection reloadKey={teamVersion} /> : null}
               <AccountSection />

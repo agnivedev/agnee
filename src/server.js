@@ -90,6 +90,7 @@ const dealposPrices = require('./dealpos-prices.js');
 const catalog = require('./catalog.js');
 const { createReplyPacer } = require('./reply-delay.js');
 const handoffNotice = require('./handoff-notice.js');
+const handoffTeam = require('./handoff-team.js');
 const departmentAsk = require('./department-ask.js');
 const departmentBrief = require('./department-brief.js');
 const toolJournal = require('./tool-journal.js');
@@ -11897,6 +11898,158 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
     timer.unref?.();
     setTimeout(() => { jalankan().catch(() => {}); }, 90_000).unref?.();
   }
+
+  // ── Penerima pemberitahuan serah-terima tim (handoff_notify_numbers) ─────────
+  // Dulu hanya bisa diubah lewat SQL. Hanya owner/admin/supervisor company ini;
+  // semua query memakai company_id sesi, tidak ada company dari body/query.
+
+  /** true = anggota, false = bukan/keluar dari grup, null = tidak bisa dipastikan (halaman lambat). */
+  async function checkGroupMembership(client, groupId) {
+    try {
+      const chat = await withDeadline(client.getChatById(groupId), 4_000, 'Cek grup');
+      if (!chat || chat.isReadOnly) return false;
+      const me = client.info?.wid?._serialized;
+      const peserta = Array.isArray(chat.participants) ? chat.participants : [];
+      if (me && peserta.length) return peserta.some((p) => p?.id?._serialized === me);
+      return Boolean(chat.isGroup || String(chat?.id?._serialized || chat?.id || '') === groupId);
+    } catch (error) {
+      return /timeout|terlalu lama|deadline/i.test(String(error?.message)) ? null : false;
+    }
+  }
+
+  /**
+   * Koneksi pengirim sebuah grup tim + peringatan. Kode peringatan (bukan teks)
+   * supaya layar menerjemahkannya sendiri: no_sender, sender_disconnected,
+   * not_member, unverified, group_unsupported. `deep` = periksa keanggotaan ke WhatsApp (lambat).
+   */
+  async function describeTeamGroup(companyId, groupId, { deep = false } = {}) {
+    const provider = await getWhatsappProvider(companyId);
+    if (provider === 'cloud_api') return { connection: null, member: null, warning: 'group_unsupported' };
+    const attached = canCall('getWhatsappChatNumber')
+      ? await database.getWhatsappChatNumber(companyId, groupId).catch(() => null) : null;
+    const conn = attached || await waOwnerOfUnattachedChat(companyId, groupId).catch(() => null);
+    const label = (row) => (row ? { id: row.id, label: row.label || row.phoneNumber || null } : null);
+    let sender = conn;
+    if (!sender?.id || !waSiapKirim(sender.id)) {
+      const holder = await waReadyGroupHolder(companyId, groupId, { exceptId: sender?.id || null }).catch(() => null);
+      if (holder) sender = holder;
+      else return { connection: label(sender), member: null, warning: sender?.id ? 'sender_disconnected' : 'no_sender' };
+    }
+    const client = manager.getClient(sender.id);
+    const cached = client ? lastChatRows.get(client) : null;
+    if (Array.isArray(cached) && cached.some((chat) => chat?.id === groupId)) {
+      return { connection: label(sender), member: true, warning: null };
+    }
+    if (!deep || !client) return { connection: label(sender), member: null, warning: 'unverified' };
+    const member = await checkGroupMembership(client, groupId);
+    return { connection: label(sender), member, warning: member === true ? null : (member === false ? 'not_member' : 'unverified') };
+  }
+
+  const handoffTestCooldown = new Map();
+  const HANDOFF_TEST_COOLDOWN_MS = 20_000;
+
+  async function handoffTeamState(companyId, { deep = false } = {}) {
+    const stored = await database.getHandoffNotifyNumbers(companyId);
+    const items = await Promise.all(stored.map(async (raw) => {
+      const d = handoffTeam.describeStored(raw, config.defaultCountryCode);
+      const item = { value: d.value, kind: d.kind, valid: d.valid, warning: d.valid ? null : 'invalid_stored' };
+      if (d.valid && d.kind === 'group') {
+        Object.assign(item, await describeTeamGroup(companyId, d.value, { deep })
+          .catch(() => ({ connection: null, member: null, warning: 'unverified' })));
+      }
+      return item;
+    }));
+    return { recipients: items, max: handoffTeam.MAX_RECIPIENTS };
+  }
+
+  async function auditHandoffTeam(session, action, entityId, metadata) {
+    await database.recordAuditLog({ actorUserId: session.userId, action, entityType: 'handoff_team', entityId, metadata }, session.companyId)
+      .catch((error) => app.log.warn({ err: error }, 'Audit penerima serah-terima gagal dicatat'));
+  }
+
+  app.get('/v1/handoff-team', {
+    schema: { querystring: { type: 'object', properties: { check: { type: 'boolean' } } } },
+  }, async (request, reply) => {
+    if (!isSupervisor(request.agneeSession)) return reply.code(403).send({ error: 'Hanya supervisor.', code: 'forbidden' });
+    if (!requireCoachDb(reply)) return;
+    return handoffTeamState(request.agneeSession.companyId, { deep: request.query.check === true });
+  });
+
+  app.post('/v1/handoff-team', {
+    schema: { body: { type: 'object', additionalProperties: false, required: ['recipient'], properties: {
+      recipient: { type: 'string', minLength: 1, maxLength: 64 },
+    } } },
+  }, async (request, reply) => {
+    const session = request.agneeSession;
+    if (!isSupervisor(session)) return reply.code(403).send({ error: 'Hanya supervisor.', code: 'forbidden' });
+    if (!requireCoachDb(reply)) return;
+    const plan = await database.mutateHandoffNotifyNumbers(session.companyId, (current) => (
+      handoffTeam.planAdd(current, request.body.recipient, config.defaultCountryCode)
+    ));
+    if (!plan.ok) {
+      const status = plan.code === 'duplicate' || plan.code === 'limit_reached' ? 409 : (plan.code === 'company_not_found' ? 404 : 400);
+      return reply.code(status).send({ error: 'Penerima tidak bisa ditambahkan.', code: plan.code, max: plan.max });
+    }
+    await auditHandoffTeam(session, 'handoff_team.added', plan.entry.value, { kind: plan.entry.kind, count: plan.next.length });
+    return reply.code(201).send(await handoffTeamState(session.companyId));
+  });
+
+  app.delete('/v1/handoff-team', {
+    schema: { querystring: { type: 'object', additionalProperties: false, required: ['recipient'], properties: {
+      recipient: { type: 'string', minLength: 1, maxLength: 64 },
+    } } },
+  }, async (request, reply) => {
+    const session = request.agneeSession;
+    if (!isSupervisor(session)) return reply.code(403).send({ error: 'Hanya supervisor.', code: 'forbidden' });
+    if (!requireCoachDb(reply)) return;
+    const plan = await database.mutateHandoffNotifyNumbers(session.companyId, (current) => (
+      handoffTeam.planRemove(current, request.query.recipient, config.defaultCountryCode)
+    ));
+    if (!plan.ok) return reply.code(plan.code === 'not_found' ? 404 : 400).send({ error: 'Penerima tidak ditemukan.', code: plan.code });
+    await auditHandoffTeam(session, 'handoff_team.removed', plan.removed, { count: plan.next.length });
+    return handoffTeamState(session.companyId);
+  });
+
+  app.post('/v1/handoff-team/test', {
+    schema: { body: { type: 'object', additionalProperties: false, properties: {
+      recipient: { type: 'string', minLength: 1, maxLength: 64 },
+    } } },
+  }, async (request, reply) => {
+    const session = request.agneeSession;
+    if (!isSupervisor(session)) return reply.code(403).send({ error: 'Hanya supervisor.', code: 'forbidden' });
+    if (!requireCoachDb(reply)) return;
+    const companyId = session.companyId;
+    const stored = await database.getHandoffNotifyNumbers(companyId);
+    let targets = stored.map((raw) => handoffTeam.describeStored(raw, config.defaultCountryCode)).filter((d) => d.valid);
+    if (request.body?.recipient) {
+      const wanted = handoffTeam.parseRecipient(request.body.recipient, config.defaultCountryCode);
+      targets = wanted.ok ? targets.filter((d) => d.key === wanted.key) : [];
+      if (!targets.length) return reply.code(404).send({ error: 'Penerima tidak ditemukan.', code: 'not_found' });
+    }
+    if (!targets.length) return reply.code(409).send({ error: 'Belum ada penerima tim.', code: 'no_recipients' });
+    const wait = HANDOFF_TEST_COOLDOWN_MS - (Date.now() - (handoffTestCooldown.get(companyId) || 0));
+    if (wait > 0) return reply.code(429).send({ error: 'Tunggu sebentar sebelum mengirim uji lagi.', code: 'cooldown', retryAfterSeconds: Math.ceil(wait / 1000) });
+    handoffTestCooldown.set(companyId, Date.now());
+    const [companyName, members] = await Promise.all([
+      database.getCompanyName(companyId).catch(() => null),
+      canCall('listTeamMembers') ? database.listTeamMembers(companyId).catch(() => []) : [],
+    ]);
+    const me = (members || []).find((m) => (m.id || m.userId) === session.userId);
+    const text = handoffTeam.buildTestMessage({ companyName, actorName: me?.displayName || me?.name || null });
+    const results = [];
+    for (const target of targets) {
+      try {
+        await sendOutbound(companyId, normalizeChatId(target.value, config.defaultCountryCode), text);
+        results.push({ recipient: target.value, kind: target.kind, ok: true });
+      } catch (error) {
+        results.push({ recipient: target.value, kind: target.kind, ok: false, code: error?.statusCode === 409 ? 'sender_unavailable' : 'send_failed' });
+        app.log.warn({ err: error, companyId, recipient: handoffTeam.maskRecipient(target.value) }, 'Pesan uji tim gagal');
+      }
+    }
+    const sent = results.filter((r) => r.ok).length;
+    await auditHandoffTeam(session, 'handoff_team.test_sent', request.body?.recipient ? targets[0].value : null, { sent, failed: results.length - sent });
+    return { results, sent, failed: results.length - sent };
+  });
 
   app.get('/v1/follow-up/settings', async (request, reply) => {
     if (!requireCoachSupervisor(request, reply)) return;

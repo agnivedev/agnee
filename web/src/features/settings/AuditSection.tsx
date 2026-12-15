@@ -85,6 +85,9 @@ const AUDIT_ACTIONS = [
   'payment_account.updated',
   'payment_account.deleted',
   'payment_proof.reviewed',
+  'handoff_team.added',
+  'handoff_team.removed',
+  'handoff_team.test_sent',
 ] as const;
 
 /**
@@ -127,6 +130,7 @@ export function AuditSection() {
     if (entry.action === 'contacts.import_started') {
       return [m.connections != null ? t('audit.importNumbers', { count: m.connections }) : null, m.trial ? t('audit.importTrial') : null].filter(Boolean).join(' · ');
     }
+    if (entry.action.startsWith('handoff_team.')) return entry.entityId || '';
     if (entry.action === 'payment.changed') return (m.fields || []).join(', ');
     if (entry.action.startsWith('integration.')) return m.integration || entry.entityId || '';
     if (entry.action.startsWith('team.')) return [m.email, m.role].filter(Boolean).join(' · ');

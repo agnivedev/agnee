@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Changed
+- Pemberitahuan serah-terima ke grup/nomor tim (`buildNotice`/`notifyHandoff`, semua jalur: janji AI "aku teruskan", customer minta manusia, AI tidak yakin, bukti transfer) kini memuat konteks di ATAS: ringkasan percakapan yang sudah ada (`conversation_summaries`, tanpa memanggil model), lalu 8 chat terakhir berlabel Pelanggan/AI/Tim lama ke baru (tiap pesan maks 200 karakter, total sekitar 1500), baru identitas customer, inti permintaan, dan ajakan membalas. Kode 4-8 digit dan nilai setelah password/kata sandi/pin/otp disaring ("[disaring]"); nomor HP penuh tetap tampil. Ringkasan/chat gagal atau lambat (>1,5 dtk) = pemberitahuan tetap terkirim tanpa konteks. Baris "Asisten membalas" untuk permintaan bicara dengan orang kini berisi balasan yang benar-benar dikirim ke customer, bukan kalimat generik. Metode baru `database.listRecentChatTurns`.
+
 ### Fixed
 - Kirim ke grup WhatsApp (mis. grup tim "Bull Babe BOD" sebagai tujuan `handoff_notify_numbers`, 15 Des 2026): bila pemilik grup (tempelan tersimpan atau pesan masuk terakhir) tidak siap, `waConnForOutbound` memakai nomor ready lain yang memuat grup itu (daftar chat tersimpan, lalu satu `getChatById`), dan tidak lagi menempelkan grup ke nomor yang mati. Tempelan lama ke nomor mati tidak membuat grup macet. Tanpa anggota yang siap, tetap ditolak dengan nama pemiliknya. Chat non-grup tidak berubah.
 

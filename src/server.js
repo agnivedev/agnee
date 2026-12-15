@@ -1679,6 +1679,12 @@ async function buildApp(overrides = {}) {
     if (!handoffCooldown.take(key)) return;
     const lidPhone = String(message.from).endsWith('@lid') && canCall('phoneForLid')
       ? await database.phoneForLid(companyId, message.from).catch(() => null) : null;
+    // Konteks untuk orang di grup/nomor tim. Memakai ringkasan yang sudah ada (tanpa memanggil model) dan chat terakhir;
+    // gagal atau lambat = kirim tanpa konteks, pemberitahuan tidak boleh tertunda atau gagal karenanya.
+    const [summaryRow, turns] = await Promise.all([
+      canCall('getConversationSummary') ? withDeadline(database.getConversationSummary(message.from, 'id', companyId), 1500, 'Ringkasan').catch(() => null) : null,
+      canCall('listRecentChatTurns') ? withDeadline(database.listRecentChatTurns(companyId, message.from, 8), 1500, 'Chat terakhir').catch(() => []) : [],
+    ]);
     const text = handoffNotice.buildNotice({
       chatId: message.from,
       phone: lidPhone,
@@ -1686,6 +1692,8 @@ async function buildApp(overrides = {}) {
       customerText: message.body,
       aiText,
       aiFailed,
+      summary: summaryRow?.summary || '',
+      turns: turns || [],
     });
     let delivered = 0;
     for (const raw of numbers) {
@@ -4492,16 +4500,19 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         // Task + pemberitahuan tidak bergantung pada kalimat AI: pasti terjadi saat customer minta orang.
         createHumanRequestTask({ companyId, chatId: message.from, supervisor, customerText: message.body })
           .catch((error) => app.log.warn({ err: error }, 'Task permintaan bicara dengan manusia gagal dibuat'));
-        notifyHandoff(companyId, message, 'Customer meminta bicara dengan orang; chat diserahkan ke tim.')
-          .catch((error) => app.log.warn({ err: error }, 'Pemberitahuan permintaan bicara dengan manusia gagal'));
+        let handoffReply;
         if (requestsAdminContact(message.body)) {
-          return 'Baik kak, admin kami membalas langsung lewat WhatsApp ini, jadi tidak perlu nomor lain. Percakapan sudah saya teruskan ke admin dan akan dibalas langsung di sini.';
+          handoffReply = 'Baik kak, admin kami membalas langsung lewat WhatsApp ini, jadi tidak perlu nomor lain. Percakapan sudah saya teruskan ke admin dan akan dibalas langsung di sini.';
+        } else {
+          const looksEnglish = /\b(?:human|person|talk|speak|connect|agent)\b/i.test(message.body)
+            && !/\b(?:mau|ingin|boleh|bisa|tolong|hubungkan|bicara|manusia)\b/i.test(message.body);
+          handoffReply = looksEnglish
+            ? 'Sure, I’ll hand this conversation to our team. Someone will continue here shortly.'
+            : 'Baik, saya teruskan percakapan ini ke tim kami. Sebentar lagi akan dilanjutkan di sini.';
         }
-        const looksEnglish = /\b(?:human|person|talk|speak|connect|agent)\b/i.test(message.body)
-          && !/\b(?:mau|ingin|boleh|bisa|tolong|hubungkan|bicara|manusia)\b/i.test(message.body);
-        return looksEnglish
-          ? 'Sure, I’ll hand this conversation to our team. Someone will continue here shortly.'
-          : 'Baik, saya teruskan percakapan ini ke tim kami. Sebentar lagi akan dilanjutkan di sini.';
+        notifyHandoff(companyId, message, handoffReply)
+          .catch((error) => app.log.warn({ err: error }, 'Pemberitahuan permintaan bicara dengan manusia gagal'));
+        return handoffReply;
       }
     }
 

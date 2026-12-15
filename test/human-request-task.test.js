@@ -9,18 +9,23 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildApp, requestsHumanAgent } = require('../src/server');
+const { CloudApiManager } = require('../src/cloud-api-manager.js');
 
 const CHAT = '628111222333@c.us';
 const OWNER = { id: '11111111-1111-4111-8111-111111111111', role: 'owner', status: 'active', displayName: 'Sup' };
 
-async function harness(t, { notifyNumbers = [] } = {}) {
-  const state = { prompts: [], routing: [], sent: [], tasks: [], notices: [] };
+async function harness(t, { notifyNumbers = [], summary = null, turns = [], summaryFails = false } = {}) {
+  const state = { prompts: [], routing: [], sent: [], tasks: [], notices: [], wa: [] };
+  // Tidak ada pesan WhatsApp sungguhan: pengiriman Cloud API ditiru dan hanya mencatat.
+  const asli = CloudApiManager.prototype.sendText;
+  CloudApiManager.prototype.sendText = async function (_company, chatId, text) { state.wa.push({ chatId, text }); return { messageId: `m${state.wa.length}`, timestamp: 1 }; };
+  t.after(() => { CloudApiManager.prototype.sendText = asli; });
   const known = {
     enabled: true, connected: true,
     async connect() {}, async close() {},
     status() { return { driver: 'postgresql', connected: true }; },
     async getAiSettings() { return { enabled: true, modelChain: [], identity: 'team_member' }; },
-    async getCompanyConfig() { return { planStatus: 'active', status: 'active', knowledgeClient: 'bzone', aiMessageLimit: 0, aiMessageCount: 0, timezone: 'Asia/Jakarta' }; },
+    async getCompanyConfig() { return { planStatus: 'active', status: 'active', knowledgeClient: 'bzone', aiMessageLimit: 0, aiMessageCount: 0, timezone: 'Asia/Jakarta', whatsappProvider: 'cloud_api' }; },
     async getReplyDelaySettings() { return { replyDelayEnabled: false }; },
     async incrementAiMessageCount() { return { exceeded: false }; },
     async getHandoffNotifyNumbers() { return notifyNumbers; },
@@ -30,6 +35,8 @@ async function harness(t, { notifyNumbers = [] } = {}) {
     async createTask(task) { const row = { id: `task-${state.tasks.length + 1}`, ...task }; state.tasks.push(row); return row; },
     async taskRecipients() { return [OWNER.id]; },
     async recordOutboundReply(r) { state.notices.push(r); return null; },
+    async getConversationSummary() { if (summaryFails) throw new Error('db lambat'); return summary ? { summary } : null; },
+    async listRecentChatTurns() { return turns; },
   };
   const database = new Proxy(known, {
     get(target, prop) {
@@ -93,4 +100,30 @@ test('tanpa nomor tim (Bull Babe) task tetap dibuat; permintaan kedua tidak meng
   assert.equal(state.tasks.length, 1);
   await send('bisa telepon aja?');
   assert.equal(state.tasks.length, 1, 'task terbuka untuk chat ini sudah ada');
+});
+
+test('notifikasi ke grup/nomor tim memuat ringkasan dan chat terakhir di atas, tanpa kode rahasia', async (t) => {
+  const { state, send } = await harness(t, {
+    notifyNumbers: ['120363432167344861@g.us'],
+    summary: 'Budi mau pindah IB PU Prime.',
+    turns: [{ role: 'customer', body: 'kode otp saya 123456' }, { role: 'ai', body: 'Jangan kirim kode ya kak' }],
+  });
+  await send('bisa ngobrol sama orangnya langsung?');
+  await new Promise((r) => setTimeout(r, 100));
+  const notice = state.notices.find((n) => /Perlu ditindaklanjuti/.test(n.body));
+  assert.ok(notice, 'pemberitahuan terkirim ke grup');
+  assert.equal(state.wa.find((m) => /Perlu ditindaklanjuti/.test(m.text)).chatId, '120363432167344861@g.us');
+  assert.ok(notice.body.indexOf('Ringkasan') < notice.body.indexOf('Chat terakhir') && notice.body.indexOf('Chat terakhir') < notice.body.indexOf('Customer:'));
+  assert.match(notice.body, /Budi mau pindah IB PU Prime/);
+  assert.match(notice.body, /Pelanggan: kode otp saya \[disaring\]/);
+  assert.doesNotMatch(notice.body, /123456/);
+});
+
+test('ringkasan gagal dibaca: pemberitahuan tetap terkirim tanpa konteks tambahan', async (t) => {
+  const { state, send } = await harness(t, { notifyNumbers: ['628999000111'], summaryFails: true });
+  await send('mau bicara sama orang');
+  await new Promise((r) => setTimeout(r, 100));
+  const notice = state.notices.find((n) => /Perlu ditindaklanjuti/.test(n.body));
+  assert.ok(notice);
+  assert.doesNotMatch(notice.body, /Ringkasan/);
 });

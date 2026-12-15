@@ -8611,6 +8611,23 @@ class Database {
    * langsung di HP tidak tercatat di sini, jadi ini cadangan saat halaman
    * WhatsApp tidak menjawab, bukan sumber utama.
    */
+  /** Chat terakhir dengan peran (customer / ai / human), lama ke baru; untuk konteks pemberitahuan serah-terima. */
+  async listRecentChatTurns(companyId, chatId, limit = 8) {
+    if (!this.enabled) return [];
+    const result = await this.pool.query(`
+      SELECT * FROM (
+        SELECT 'customer' AS role, body, created_at AS "at" FROM inbound_messages
+        WHERE company_id = $1 AND chat_id = $2 AND body IS NOT NULL AND body <> ''
+        UNION ALL
+        SELECT author AS role, body, created_at AS "at" FROM outbound_replies
+        WHERE company_id = $1 AND chat_id = $2
+        ORDER BY "at" DESC
+        LIMIT $3
+      ) recent ORDER BY "at" ASC
+    `, [companyId, chatId, Math.min(Math.max(Number(limit) || 8, 1), 20)]);
+    return result.rows.map((row) => ({ role: row.role, body: row.body, at: row.at }));
+  }
+
   async listRecentChatTexts(companyId, chatId, limit = 10) {
     if (!this.enabled) return [];
     const result = await this.pool.query(`

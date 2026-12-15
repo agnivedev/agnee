@@ -1608,7 +1608,7 @@ async function buildApp(overrides = {}) {
     const context = { companyId, chatId: message.from, broker: item.brokerKey };
     app.log.info({ ...context, count: (item.urls || []).length }, 'Gambar pindah IB: mulai kirim');
     const { delivered, failed } = await memberGuideImage.deliverImages({
-      urls: item.urls, caption: item.caption, log: app.log, context, filenameBase: item.filenameBase || `pindah-ib-${item.brokerKey}`, photosEnabled: chromiumPhotosEnabled(),
+      urls: item.urls, caption: item.caption, restCaption: item.restCaption || '', log: app.log, context, filenameBase: item.filenameBase || `pindah-ib-${item.brokerKey}`, photosEnabled: chromiumPhotosEnabled(),
       send: async ({ caption, attachment, asDocument }) => {
         const sent = await sendOutbound(companyId, message.from, caption, { attachment, asDocument });
         if (database.enabled && database.connected) {
@@ -4746,6 +4746,8 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     seen.history = conversationHistory;
 
     ctx.systemPrompt = staffContext.withStaffContext(ctx.systemPrompt, conversationHistory);
+    // Langkah funnel yang sudah terkirim di chat ini tidak diulang (15 Des 2026); simulator memakai aturan yang sama.
+    if (ctx.memberFunnelActive) { const note = memberWaFunnel.repeatNote(conversationHistory); if (note) ctx.systemPrompt = `${ctx.systemPrompt}\n\n${note}`; }
 
     // Funnel WA member: "iya"/"ok"/"belum" adalah jawaban atau persetujuan (daftar_member, ajukan_connect)
     // yang hanya bisa diproses di jalur normal yang membawa alat. Jalur balasan pendek tidak membawa alat.
@@ -6468,7 +6470,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       const context = { companyId, chatId, broker: key };
       const { delivered, failed } = await memberGuideImage.deliverImages({
         urls: plan.urls, log: app.log, context, filenameBase: `buka-akun-${key}`, photosEnabled: chromiumPhotosEnabled(),
-        caption: plan.caption,
+        caption: plan.caption, restCaption: plan.restCaption || '',
         send: async ({ caption, attachment, asDocument }) => {
           const sent = await sendOutbound(companyId, chatId, caption, { attachment, asDocument });
           await database.recordOutboundReply({
@@ -9628,6 +9630,7 @@ Aturan:
         : (turn.role === 'staff' ? staffContext.labelStaffContent(turn.text) : turn.text),
     }));
     ctx.systemPrompt = staffContext.withStaffContext(ctx.systemPrompt, history);
+    if (ctx.memberFunnelActive) { const note = memberWaFunnel.repeatNote(history); if (note) ctx.systemPrompt = `${ctx.systemPrompt}\n\n${note}`; }
 
     let aiReply = null;
     let aiModel = null;
@@ -16912,6 +16915,12 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   const AUTO_ASSIGN_IDLE_MINUTES = 30;
 
   /**
+   * Berapa lama pesan customer di chat yang dipegang manusia boleh tidak dibalas sebelum AI kembali menjawab
+   * (returnWaitingHumanChats). Sama dengan batas pengambilalihan otomatis.
+   */
+  const HUMAN_WAIT_MINUTES = Number(overrides.humanWaitMinutes) > 0 ? Number(overrides.humanWaitMinutes) : 30;
+
+  /**
    * Kapan penyapu akan mengembalikan chat ini ke AI, atau null kalau tidak
    * akan (mode AI, atau dipegang lewat panel). Sama dengan syarat di
    * `returnIdleAutoAssignedToAi`: 30 menit sejak yang paling akhir dari
@@ -18489,6 +18498,7 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
   app.decorate('applyAnswerCorrection', applyAnswerCorrection);
   app.decorate('handleOwnMessage', handleOwnMessage);
   app.decorate('sweepAutoAssigned', sweepAutoAssigned);
+  app.decorate('returnWaitingHumanChats', returnWaitingHumanChats);
 
   const costAlertMonitor = new CostAlertMonitor({
     database,
@@ -18744,6 +18754,45 @@ Jawab HANYA JSON satu baris: {"<id>": "<jenis>", ...} untuk setiap id.`,
       app.log.info({ count: kembali.length, idleMinutes: AUTO_ASSIGN_IDLE_MINUTES },
         'Percakapan dikembalikan ke AI setelah agent-nya diam');
     }
+    await returnWaitingHumanChats();
+  }
+
+  /**
+   * Customer yang menulis duluan selalu dibalas (arahan Hanny 15 Des 2026): chat mode manusia yang pesan masuk
+   * terakhirnya tidak dibalas siapa pun (staf di Agnee atau dari HP) selama HUMAN_WAIT_MINUTES kembali ke AI, lalu AI
+   * menjawab pesan yang menunggu. Berlaku untuk semua penugasan manusia (serah-terima "minta orang", panel), bukan hanya
+   * pengambilalihan otomatis; company yang AI-nya mati dilewati. AI tetap tidak pernah memulai chat: hanya pesan masuk
+   * yang belum dibalas yang dijawab.
+   */
+  async function returnWaitingHumanChats() {
+    if (!canCall('listWaitingHumanChats')) return [];
+    const rows = await database.listWaitingHumanChats(HUMAN_WAIT_MINUTES)
+      .catch((error) => {
+        app.log.warn({ err: error }, 'Penyapu chat manusia yang menunggu gagal');
+        return [];
+      });
+    const returned = [];
+    for (const row of Array.isArray(rows) ? rows : []) {
+      try {
+        const ai = await getCompanyAi(row.companyId).catch(() => ({ enabled: false }));
+        if (!ai.enabled) continue;
+        await saveRouting({
+          chatId: row.chatId, mode: 'ai', assigneeUserId: null, actorUserId: null,
+          note: `Customer menunggu ${HUMAN_WAIT_MINUTES} menit tanpa balasan tim; AI kembali menjawab.`,
+        }, row.companyId);
+        returned.push(row);
+        answerWaitingCustomer(row.companyId, row.chatId)
+          .catch((error) => app.log.warn({ err: error, chatId: row.chatId },
+            'Pesan customer yang menunggu di chat manusia tidak bisa dijawab AI'));
+      } catch (error) {
+        app.log.warn({ err: error, companyId: row.companyId, chatId: row.chatId }, 'Chat manusia yang menunggu tidak bisa dikembalikan ke AI');
+      }
+    }
+    if (returned.length) {
+      app.log.info({ count: returned.length, waitMinutes: HUMAN_WAIT_MINUTES },
+        'Chat manusia dikembalikan ke AI: pesan customer tidak dibalas tim');
+    }
+    return returned;
   }
 
   // Pengingat ke departemen yang belum menjawab: 30 mnt, 2 jam, 8 jam, 18 jam

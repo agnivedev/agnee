@@ -31,7 +31,7 @@ const RIWAYAT_WA = [
   { id: { _serialized: STAF_ID }, fromMe: true, type: 'chat', body: 'Pagi kak Rusnandar, utk pesanan 1 lembar triplek 3mm kami bantu buatkan proforma invoice yah', timestamp: NOW - 60 },
 ];
 
-async function setup(t, { reply = 'Baik kak.', members = [SUP], history = RIWAYAT_WA, authors = null } = {}) {
+async function setup(t, { reply = 'Baik kak.', members = [SUP], history = RIWAYAT_WA, authors = null, waiting = null, unanswered = null } = {}) {
   const state = { calls: [], routing: [], unansweredAsked: [], phone: [], sent: [] };
   const chat = {
     id: { _serialized: CHAT }, isGroup: false,
@@ -76,7 +76,8 @@ async function setup(t, { reply = 'Baik kak.', members = [SUP], history = RIWAYA
     async recordPhoneReply(entry) { state.phone.push(entry); return true; },
     async recordOutboundReply() { return true; },
     async recordInboundMessage() { return true; },
-    async getUnansweredInbound(companyId, chatId) { state.unansweredAsked.push([companyId, chatId]); return null; },
+    async getUnansweredInbound(companyId, chatId) { state.unansweredAsked.push([companyId, chatId]); return unanswered; },
+    async listWaitingHumanChats(minutes) { state.waitingAsked = minutes; return waiting ? waiting() : []; },
     async returnIdleAutoAssignedToAi() { current = { mode: 'ai' }; return [{ companyId: CO, chatId: CHAT }]; },
     async createTaskNotification() { return []; },
   };
@@ -197,4 +198,44 @@ test('balasan HP: tanpa anggota aktif yang bisa dipakai, chat tidak diambil alih
   await server.handleOwnMessage(CO, { to: CHAT, id: { _serialized: `true_${CHAT}_PH2` }, body: 'halo', type: 'chat', timestamp: NOW });
   assert.equal(state.phone.length, 1, 'balasan HP tetap tercatat');
   assert.equal(state.routing.length, 0, 'tidak menyimpan routing yang pasti ditolak database');
+});
+
+test('customer minta orang lalu terus menulis: tim diam 30 menit -> chat kembali ke AI dan pesan yang menunggu dijawab (15 Des)', async (t) => {
+  const KEDUA = { id: { _serialized: `false_${CHAT}_W2` }, fromMe: false, type: 'chat', body: 'Halo, masih ada orang?', timestamp: NOW };
+  let waiting = [];
+  const { server, state, customer } = await setup(t, {
+    reply: 'Halo Kak, aku bantu jawab di sini ya.',
+    history: [...RIWAYAT_WA.filter((m) => m.id._serialized !== STAF_ID), KEDUA],
+    waiting: () => waiting,
+    unanswered: { body: KEDUA.body, messageType: 'chat', timestamp: NOW, waMessageId: KEDUA.id._serialized, connectionId: KONEKSI.id, provider: 'whatsapp_web' },
+  });
+  await server.handleInboundMessage(CO, customer('bisa ngobrol sama orangnya langsung?', `false_${CHAT}_W1`), {});
+  assert.equal(state.routing.at(-1).mode, 'human', 'serah-terima ke manusia (bukan pengambilalihan otomatis)');
+  assert.notEqual(state.routing.at(-1).autoAssigned, true);
+  const sentAfterHandoff = state.sent.length;
+  const callsAfterHandoff = () => state.calls.filter((c) => c.purpose === 'auto_reply').length;
+  const before = callsAfterHandoff();
+  // Customer menulis lagi selagi chat dipegang manusia: AI diam dulu.
+  await server.handleInboundMessage(CO, customer(KEDUA.body, KEDUA.id._serialized), {});
+  assert.equal(state.sent.length, sentAfterHandoff, 'AI tidak memotong tim sebelum batas tunggu');
+  assert.equal(callsAfterHandoff(), before);
+  // Tim tidak membalas sampai batas tunggu: penyapu menemukan chat ini.
+  waiting = [{ companyId: CO, chatId: CHAT, inboundAt: new Date().toISOString() }];
+  const returned = await server.returnWaitingHumanChats();
+  assert.equal(state.waitingAsked, 30, 'batas tunggu bawaan 30 menit');
+  assert.equal(returned.length, 1);
+  assert.equal(state.routing.at(-1).mode, 'ai', 'chat kembali ke AI');
+  assert.equal(state.routing.at(-1).assigneeUserId, null);
+  assert.deepEqual(state.unansweredAsked.at(-1), [CO, CHAT], 'pesan yang menunggu diperiksa untuk dijawab');
+  for (let i = 0; i < 100 && callsAfterHandoff() === before; i += 1) await new Promise((r) => setTimeout(r, 20));
+  const call = state.calls.filter((c) => c.purpose === 'auto_reply').at(-1);
+  assert.ok(callsAfterHandoff() > before, 'AI menyusun balasan untuk pesan customer yang menunggu');
+  assert.equal(call.text, KEDUA.body);
+});
+
+test('penyapu chat manusia: tanpa chat yang menunggu tidak mengubah routing', async (t) => {
+  const { server, state } = await setup(t);
+  const returned = await server.returnWaitingHumanChats();
+  assert.deepEqual(returned, []);
+  assert.equal(state.routing.length, 0);
 });

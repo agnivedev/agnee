@@ -9002,6 +9002,41 @@ class Database {
     return result.rows[0] || null;
   }
 
+  /**
+   * Chat mode manusia yang pesan masuk terakhirnya (ditulis SESUDAH chat dipegang manusia) belum dibalas siapa pun
+   * (AI, staf di Agnee, atau staf dari HP) selama `waitMinutes`, dan masih segar (`maxHours`). Lintas tenant seperti
+   * `returnIdleAutoAssignedToAi`; pemanggil yang memutuskan (AI company menyala) lalu mengembalikan chat ke AI.
+   * 15 Des 2026: chat yang diserahkan ke tim ("bisa ngobrol sama orangnya?") diam 3,5 jam walau customer terus menulis.
+   */
+  async listWaitingHumanChats(waitMinutes, maxHours = 24, limit = 50) {
+    if (!this.enabled) return [];
+    const result = await this.pool.query(`
+      SELECT r.company_id AS "companyId", r.chat_id AS "chatId", l.created_at AS "inboundAt"
+      FROM conversation_routing r
+      JOIN LATERAL (
+        SELECT i.created_at FROM inbound_messages i
+        WHERE i.company_id = r.company_id AND i.chat_id = r.chat_id
+        ORDER BY i.created_at DESC, i.id DESC
+        LIMIT 1
+      ) l ON TRUE
+      WHERE r.handling_mode = 'human'
+        AND l.created_at > r.updated_at
+        AND l.created_at < NOW() - ($1 || ' minutes')::INTERVAL
+        AND l.created_at > NOW() - ($2 || ' hours')::INTERVAL
+        AND NOT EXISTS (
+          SELECT 1 FROM outbound_replies o
+          WHERE o.company_id = r.company_id AND o.chat_id = r.chat_id AND o.created_at >= l.created_at
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM phone_replies p
+          WHERE p.company_id = r.company_id AND p.chat_id = r.chat_id AND p.created_at >= l.created_at
+        )
+      ORDER BY l.created_at
+      LIMIT $3
+    `, [String(waitMinutes), String(maxHours), limit]);
+    return result.rows;
+  }
+
   async returnIdleAutoAssignedToAi(idleMinutes) {
     if (!this.enabled) return [];
     const result = await this.pool.query(`

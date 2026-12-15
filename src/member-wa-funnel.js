@@ -33,21 +33,59 @@ const ACCOUNT_PATH_MESSAGE_KEYS = ['broker_signup', 'broker_move', 'broker_move_
 
 // mode: auto = dicek otomatis (proven); guided = terpandu tim; hold = ditunda.
 // Link /go/<slug>/ = redirect resmi situs ke link IB (dicek 1 Des 2026, semuanya 302 ke link IB).
+/*
+ * Isian wizard Hubungkan broker per broker (`number`, `uid`): salinan BBFX_Broker_Fields::rules() di plugin bullbabe
+ * (bull-babe-fx-social/includes/class-bbfx-broker-fields.php, dicek 15 Des 2026). number 'required' = nomor akun trading
+ * (KVB/Dupoin: UID portal) wajib sebelum akun bisa dicek; tanpa `number` = cukup email login, nomor boleh menyusul.
+ * cek_member/member_snapshot belum mengirim aturan ini, jadi salinannya di sini; teks WA = teks email (arahan Hanny 15 Des).
+ */
 const BROKERS = {
   valetax: { name: 'Valetax', slug: 'valetax', mode: 'auto', aliases: ['valetax', 'valetax indonesia'] },
   exness: { name: 'Exness', slug: 'exness', mode: 'auto', aliases: ['exness', 'exnes'] },
-  puprime: { name: 'PU Prime', slug: 'pu-prime', mode: 'auto', aliases: ['pu prime', 'puprime', 'pu-prime', 'pu'] },
+  puprime: { name: 'PU Prime', slug: 'pu-prime', mode: 'auto', number: 'required', aliases: ['pu prime', 'puprime', 'pu-prime', 'pu'] },
   vtmarkets: { name: 'VT Markets', slug: 'vt-markets', mode: 'auto', aliases: ['vt markets', 'vtmarkets', 'vt market', 'vt-markets', 'vt'] },
   vantage: { name: 'Vantage', slug: 'vantage', mode: 'auto', aliases: ['vantage', 'vantage markets', 'vantage fx'] },
   ultima: { name: 'Ultima', slug: 'ultima', mode: 'auto', aliases: ['ultima', 'ultima markets', 'ultimamarkets'] },
-  hfm: { name: 'HFM', slug: 'hfm', mode: 'auto', aliases: ['hfm', 'hf markets', 'hfmarkets', 'hotforex', 'hot forex'] },
-  kvb: { name: 'KVB', slug: 'kvb', mode: 'guided', aliases: ['kvb', 'kvb prime', 'kvb kunlun'] },
-  dupoin: { name: 'Dupoin', slug: 'dupoin', mode: 'guided', aliases: ['dupoin', 'dupoin futures'] },
+  hfm: { name: 'HFM', slug: 'hfm', mode: 'auto', number: 'required', aliases: ['hfm', 'hf markets', 'hfmarkets', 'hotforex', 'hot forex'] },
+  kvb: { name: 'KVB', slug: 'kvb', mode: 'guided', number: 'required', uid: true, aliases: ['kvb', 'kvb prime', 'kvb kunlun'] },
+  dupoin: { name: 'Dupoin', slug: 'dupoin', mode: 'guided', number: 'required', uid: true, aliases: ['dupoin', 'dupoin futures'] },
   mahadana: { name: 'Mahadana', slug: 'mahadana', mode: 'guided', aliases: ['mahadana', 'mahadana asta berjangka', 'mahadana online'] },
   tmgm: { name: 'TMGM', slug: null, mode: 'hold', aliases: ['tmgm'] },
 };
 
 const SITE = 'https://bullbabecapital.com';
+
+/** Broker dari key atau nama tampilan ('Vantage', 'PU Prime'). */
+function brokerOf(keyOrName) {
+  if (!keyOrName) return null;
+  if (BROKERS[keyOrName]) return BROKERS[keyOrName];
+  const n = String(keyOrName).toLowerCase().replace(/[^a-z0-9]/g, '');
+  return Object.values(BROKERS).find((b) => b.name.toLowerCase().replace(/[^a-z0-9]/g, '') === n) || null;
+}
+
+/**
+ * Isian wizard Hubungkan broker untuk satu broker, sama dengan email langkah (BBFX_Broker_Fields): nomor akun trading
+ * (KVB/Dupoin: UID) wajib hanya untuk broker yang mewajibkannya; broker lain cukup email login, nomor boleh menyusul.
+ */
+function wizardFields(keyOrName, lang = 'id') {
+  const bk = brokerOf(keyOrName);
+  const name = bk?.name || String(keyOrName || 'broker');
+  if (bk?.number === 'required') {
+    const noun = bk.uid ? 'UID' : (lang === 'en' ? 'trading account number' : 'nomor akun trading');
+    return lang === 'en'
+      ? `your ${name} login email and ${noun} (the ${noun} is required for ${name})`
+      : `email login ${name} dan ${noun} (${noun} wajib untuk ${name})`;
+  }
+  return lang === 'en'
+    ? `just your ${name} login email; the trading account number can come later`
+    : `cukup email login ${name}; nomor akun trading boleh menyusul`;
+}
+
+/**
+ * Penyebab umum akun belum terhubung, sama dengan email "belum terhubung" sesudah 72 jam (BB_Notify, 15 Des 2026).
+ * Dipakai bila member bertanya kenapa akunnya belum terhubung.
+ */
+const NOT_CONNECTED_REASONS_ID = 'Bila member bertanya kenapa akunnya belum terhubung dan cek_member tidak menunjukkan Connected untuk broker itu: jelaskan tiga penyebab yang paling sering (sama dengan email Bull Babe): (1) akun broker belum dibuat lewat link Bull Babe, (2) daftar broker pakai email lain dari email akun Bull Babe, atau (3) akunnya masih di bawah IB lain. Minta member cerita mana yang paling cocok (balas di chat ini), lalu bantu sesuai jawabannya (link daftar, wizard Hubungkan broker, atau langkah pindah IB). Jangan menebak penyebabnya, jangan meminta email/nomor akun dikirim ke chat, dan jangan menjanjikan waktu.';
 
 /*
  * Panduan pindah IB statis per broker, salinan manifest situs (bullbabe: plugin/bull-babe-fx-elementor/assets/panduan-ib/
@@ -401,6 +439,7 @@ function brokerSignupText({ lang = 'id', name = '', broker = '', url = '' } = {}
       `Hi${first ? ` ${first}` : ''}, your Bull Babe account is ready. Two steps left:`,
       `1. Open your ${broker} account with this link (same email): ${url}`,
       `2. Open the web app and follow the Connect broker wizard: ${app}`,
+      `   In the wizard: ${wizardFields(broker, 'en')}.`,
       '',
       `Stuck? Watch the video: ${video}`,
       'We also sent the full steps to your email. Any questions?',
@@ -410,6 +449,7 @@ function brokerSignupText({ lang = 'id', name = '', broker = '', url = '' } = {}
     `Halo Kak${first ? ` ${first}` : ''}, akun Bull Babe kamu sudah jadi. Tinggal 2 langkah:`,
     `1. Daftar akun ${broker} lewat link ini (pakai email yang sama): ${url}`,
     `2. Buka web app dan ikuti wizard Hubungkan broker: ${app}`,
+    `   Isian wizard: ${wizardFields(broker, 'id')}.`,
     '',
     `Kalau bingung, ada videonya: ${video}`,
     'Langkah lengkapnya juga kami kirim ke email kamu. Masih ada pertanyaan?',
@@ -489,9 +529,9 @@ const firstName = (name) => String(name || '').trim().split(/\s+/)[0].slice(0, 4
 function brokerCheckText({ lang = 'id', name = '', broker = '' } = {}) {
   const first = firstName(name);
   if (lang === 'en') {
-    return `Hi${first ? ` ${first}` : ''}, thanks for letting me know. The quickest way to check it: open the web app and add your ${broker} account in the Connect broker wizard: ${appLink('en')} Enter the email you log in to ${broker} with (the trading account number can follow later if ${broker} asks for it). Our system then checks automatically whether the account is under the Bull Babe IB; if it is not, I will send you the steps to move it. Never share your password or any OTP code.`;
+    return `Hi${first ? ` ${first}` : ''}, thanks for letting me know. The quickest way to check it: open the web app and add your ${broker} account in the Connect broker wizard: ${appLink('en')} In the wizard: ${wizardFields(broker, 'en')}. Our system then checks automatically whether the account is under the Bull Babe IB; if it is not, I will send you the steps to move it. Never share your password or any OTP code.`;
   }
-  return `Halo Kak${first ? ` ${first}` : ''}, makasih udah kabarin. Cara paling cepat ngeceknya: buka web app dan tambahkan akun ${broker} kamu di wizard Hubungkan broker: ${appLink('id')} Isi email login ${broker} (nomor akun trading boleh menyusul kalau ${broker} memintanya). Sistem mengecek otomatis apakah akunnya sudah di bawah IB Bull Babe; kalau belum, nanti aku kirim langkah pindah IB-nya. Jangan kirim password atau kode OTP ke siapa pun ya.`;
+  return `Halo Kak${first ? ` ${first}` : ''}, makasih udah kabarin. Cara paling cepat ngeceknya: buka web app dan tambahkan akun ${broker} kamu di wizard Hubungkan broker: ${appLink('id')} Isian wizard: ${wizardFields(broker, 'id')}. Sistem mengecek otomatis apakah akunnya sudah di bawah IB Bull Babe; kalau belum, nanti aku kirim langkah pindah IB-nya. Jangan kirim password atau kode OTP ke siapa pun ya.`;
 }
 
 /** Akun broker ini sudah tercatat di Bull Babe (cek_member): jawab statusnya, tanpa meminta email/nomor akun. */
@@ -692,9 +732,9 @@ function moveDoneText({ lang = 'id', broker = '', already = false } = {}) {
   const app = appLink(lang);
   const video = CONNECT_VIDEO.replace(/^https:\/\//, '');
   if (lang === 'en') {
-    return `${already ? `Good news, that ${broker} account already shows under the Bull Babe IB.` : 'Great!'} One step left: open the web app and follow the Connect broker wizard: ${app} Have the email you log in to ${broker} with ready; the trading account number can follow later if ${broker} asks for it (never your password). Stuck? Watch the video: ${video}`;
+    return `${already ? `Good news, that ${broker} account already shows under the Bull Babe IB.` : 'Great!'} One step left: open the web app and follow the Connect broker wizard: ${app} In the wizard: ${wizardFields(broker, 'en')} (never your password). Stuck? Watch the video: ${video}`;
   }
-  return `${already ? `Kabar baik Kak, akun ${broker} itu sudah terbaca di bawah IB Bull Babe.` : 'Mantap Kak!'} Tinggal 1 langkah: buka web app dan ikuti wizard Hubungkan broker di ${app} Siapin email login ${broker} ya; nomor akun trading boleh menyusul kalau ${broker} memintanya (jangan password). Kalau bingung, ada videonya: ${video}`;
+  return `${already ? `Kabar baik Kak, akun ${broker} itu sudah terbaca di bawah IB Bull Babe.` : 'Mantap Kak!'} Tinggal 1 langkah: buka web app dan ikuti wizard Hubungkan broker di ${app} Isian wizard: ${wizardFields(broker, 'id')} (jangan password). Kalau bingung, ada videonya: ${video}`;
 }
 
 /**
@@ -712,12 +752,12 @@ function guideImagePlan(state = {}) {
   const stepKey = bk && state.answers?.guide_open_sent !== key ? nextStep(state).key : null;
   if (stepKey === 'broker_signup' || stepKey === 'daftar_broker') {
     const open = openGuideImages(state);
-    if (open.length) return { urls: open, brokerKey: key, id: `ib-open:${key}`, kind: 'open', marker: 'guide_open_sent', filenameBase: `buka-akun-${key}`, title: `Buka akun ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, kind: 'open' }) };
+    if (open.length) return { urls: open, brokerKey: key, id: `ib-open:${key}`, kind: 'open', marker: 'guide_open_sent', filenameBase: `buka-akun-${key}`, title: `Buka akun ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, kind: 'open' }), restCaption: memberGuideImage.restCaptionText({ lang, kind: 'open', broker: bk.name }) };
   }
   const urls = guideAssets(state).images;
   if (!urls.length || !bk || state.answers?.guide_image_sent === key) return null;
   if (!ACCOUNT_PATH_STAGES.includes(accountPath(state)) || nextStep(state).key !== 'broker_move') return null;
-  return { urls, brokerKey: key, id: `ib-move:${key}`, kind: 'move', marker: 'guide_image_sent', filenameBase: `pindah-ib-${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, similar: Boolean(STATIC_GUIDES[key]?.similar), support: Boolean(STATIC_GUIDES[key]?.support) }) };
+  return { urls, brokerKey: key, id: `ib-move:${key}`, kind: 'move', marker: 'guide_image_sent', filenameBase: `pindah-ib-${key}`, title: `Pindah IB ${bk.name}`, caption: memberGuideImage.captionText({ lang, broker: bk.name, similar: Boolean(STATIC_GUIDES[key]?.similar), support: Boolean(STATIC_GUIDES[key]?.support) }), restCaption: memberGuideImage.restCaptionText({ lang, kind: 'move', broker: bk.name }) };
 }
 
 /* ── Link dan gambar per topik (PR situs #140, 14 Des 2026) ───────────── */
@@ -772,6 +812,7 @@ function topicImagePlans(state = {}, text = '') {
       urls, brokerKey: scope, id: `topic:${topic}:${scope}`, kind: 'topic', topic, marker: TOPIC_MARKER,
       filenameBase: `panduan-${topic}-${scope}`, title: `Panduan ${topic}${bk && !isApp ? ` ${bk.name}` : ''}`,
       caption: memberGuideImage.topicCaption({ lang, topic, broker: bk?.name || '' }),
+      restCaption: memberGuideImage.restCaptionText({ lang, kind: 'topic', topic }),
     });
     if (plans.length >= 2) break;
   }
@@ -807,7 +848,7 @@ function welcomeOpenGuidePlan(lead = {}, answers = {}) {
   const urls = openGuideImages({ broker: key, wp: lead.guide_open_image_urls ? { guide_open_image_urls: lead.guide_open_image_urls } : null }).slice(0, 2);
   if (!urls.length) return { skip: 'no_images' };
   const lang = lead.language === 'en' ? 'en' : 'id';
-  return { key, urls, caption: memberGuideImage.captionText({ lang, kind: 'welcome_open', broker: BROKERS[key].name, appLink: APP_CONNECT }) };
+  return { key, urls, caption: memberGuideImage.captionText({ lang, kind: 'welcome_open', broker: BROKERS[key].name, appLink: APP_CONNECT }), restCaption: memberGuideImage.restCaptionText({ lang, kind: 'welcome_open', broker: BROKERS[key].name }) };
 }
 
 /**
@@ -888,7 +929,7 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
   const doneStep = (already) => ({
     key: 'broker_move_hubungkan',
     message: moveDoneText({ lang, broker: bk.name, already }),
-    guidance: [...common, `IB akun ${bk.name} ${already ? 'terbaca di bawah Bull Babe' : 'sudah dipindah'}. Langkah berikutnya SATU: wizard Hubungkan broker ${APP_CONNECT} (email login broker diisi di sana; nomor akun trading boleh menyusul bila broker memintanya). Kirim pesan di atas apa adanya bila belum terkirim. ${CHAT_CONNECT_LAST_RESORT}`],
+    guidance: [...common, `IB akun ${bk.name} ${already ? 'terbaca di bawah Bull Babe' : 'sudah dipindah'}. Langkah berikutnya SATU: wizard Hubungkan broker ${APP_CONNECT} (isian wizard: ${wizardFields(bk.name, 'id')}). Kirim pesan di atas apa adanya bila belum terkirim. ${CHAT_CONNECT_LAST_RESORT}`],
     action: 'ajukan_connect',
   });
   const moveStep = (variant) => {
@@ -998,7 +1039,7 @@ function nextStepRaw(state = {}) {
     }
     return {
       key: 'hubungkan',
-      guidance: [...guidance, `Member sudah daftar akun ${bk.name}. Langkah berikutnya: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (email login broker; nomor akun trading boleh menyusul bila broker memintanya; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. ${CHAT_CONNECT_LAST_RESORT}`],
+      guidance: [...guidance, `Member sudah daftar akun ${bk.name}. Langkah berikutnya: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (isian wizard: ${wizardFields(bk.name, 'id')}; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. ${CHAT_CONNECT_LAST_RESORT}`],
       action: 'ajukan_connect',
     };
   }
@@ -1023,7 +1064,7 @@ function nextStepRaw(state = {}) {
   }
   return {
     key: 'nomor_akun',
-    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Langkah berikutnya SATU: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (isi email login broker di sana; nomor akun trading boleh menyusul bila broker memintanya; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. Jangan meminta email atau nomor akun dikirim ke chat. ${CHAT_CONNECT_LAST_RESORT} Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
+    guidance: [...guidance, `Member sudah punya akun ${bk.name}. Langkah berikutnya SATU: buka app dan ikuti wizard Hubungkan broker di ${APP_CONNECT} (isian wizard: ${wizardFields(bk.name, 'id')}; jangan pernah minta password). Kalau bingung: video ${CONNECT_VIDEO}. Jangan meminta email atau nomor akun dikirim ke chat. ${CHAT_CONNECT_LAST_RESORT} Panduan pindah IB ${bk.name} dari playbook dikirim hanya bila akunnya ternyata di bawah IB lain, sebagai pesan tersendiri yang diakhiri satu aksi (bila jalurnya belum tercatat: "Aku teruskan ke tim ya").`],
     action: 'ajukan_connect',
   };
 }
@@ -1070,6 +1111,39 @@ const ANSWER_LABEL = {
   frekuensi: 'frekuensi trading', sudah_deposit: 'sudah deposit', sudah_posisi: 'sudah buka posisi', sudah_share: 'sudah share link',
 };
 
+/*
+ * Anti-dobel (15 Des 2026): sambutan 2 langkah terkirim 19.18, balasan AI 19.33 mengulang langkah yang sama (#connect 3x).
+ * Dibaca dari riwayat percakapan (giliran assistant), jadi sambutan dari WP/teks bawaan ikut terhitung.
+ */
+const REPEAT_MARKERS = [
+  { key: 'signup', re: /bullbabecapital\.com\/go\/[a-z0-9-]+/i, label: 'link daftar broker (/go/...)' },
+  { key: 'connect', re: /app\.bullbabecapital\.com/i, label: 'link wizard Hubungkan broker (app.bullbabecapital.com/#connect)' },
+  { key: 'video', re: /EHt2E3863M4/, label: 'video cara hubungkan akun' },
+  { key: 'move', re: /transfer[- ]ib|ganti mitra|kode ib/i, label: 'langkah pindah IB' },
+];
+
+/** Penanda langkah yang sudah dikirim (giliran assistant di riwayat): ['signup', 'connect', ...]. */
+function sentMarkers(history = []) {
+  const said = (Array.isArray(history) ? history : [])
+    .filter((turn) => turn && (turn.role === 'assistant' || turn.role === 'ai' || turn.role === 'agent'))
+    .map((turn) => String(turn.content ?? turn.text ?? ''))
+    .join('\n');
+  return REPEAT_MARKERS.filter((m) => m.re.test(said)).map((m) => m.key);
+}
+
+/** Catatan prompt bila langkah funnel sudah terkirim di percakapan ini, atau ''. */
+function repeatNote(history = []) {
+  const keys = sentMarkers(history);
+  if (!keys.length) return '';
+  const labels = REPEAT_MARKERS.filter((m) => keys.includes(m.key)).map((m) => m.label);
+  return [
+    '## SUDAH TERKIRIM DI CHAT INI (jangan diulang)',
+    `- Sudah kamu kirim di percakapan ini: ${labels.join('; ')}.`,
+    '- JANGAN mengulang blok langkah, daftar langkah bernomor, atau pesan template yang sama. Jawab pertanyaan terakhir member saja, singkat (1-3 kalimat), lalu satu aksi jelas.',
+    '- Link di atas jangan ditempel ulang; rujuk saja ("link yang tadi aku kirim"). Tempel ulang HANYA bila member sendiri meminta linknya lagi atau bilang tidak menemukannya. Aturan "wajib sertakan link app" tidak berlaku untuk link yang sudah terkirim di chat ini.',
+  ].join('\n');
+}
+
 /** Catatan internal untuk prompt. */
 function contextSection(state = {}) {
   const lang = state.lang === 'en' ? 'en' : 'id';
@@ -1098,6 +1172,7 @@ function contextSection(state = {}) {
   lines.push(`- ATURAN LINK APP: setiap kali kamu menyebut "app", "Connect account" atau "wizard Hubungkan broker", WAJIB sertakan link ${APP_CONNECT} di pesan yang sama dan jelaskan singkat bahwa itu web app yang dibuka di browser (Chrome/Safari, login pakai email Bull Babe), bukan aplikasi yang diunduh. Jangan bilang "buka app" tanpa link dan jangan menyebut "download" atau "install".`);
   lines.push(`- ${LINK_RULE_ID}`);
   lines.push(`- ${DEPOSIT_RULE_ID}`);
+  lines.push(`- ${NOT_CONNECTED_REASONS_ID.replace('wizard Hubungkan broker,', `wizard Hubungkan broker di ${appLink('id')},`)}`);
   lines.push('- Semua dijawab AI 24 jam; jangan menulis pesan "di luar jam kerja". Tanpa sinyal, entry, saran lot/modal, janji profit, kata "gagal"/"ditolak", dan jangan pernah minta password/OTP broker.');
   return lines.join('\n');
 }
@@ -1279,7 +1354,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectFreeMove, detectLanguage, detectLanguageConfident,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, claimOpenGuide, releaseOpenGuide, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, recordedAccountText, recordedAccountFrom, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, claimOpenGuide, releaseOpenGuide, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, recordedAccountText, recordedAccountFrom, wizardFields, brokerOf, NOT_CONNECTED_REASONS_ID, sentMarkers, repeatNote, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   requiredGuideLink, ensureGuideLink, brokerFromChat, brokerFromPrefill, PER_BROKER_ANSWERS, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

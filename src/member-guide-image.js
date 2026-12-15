@@ -154,7 +154,7 @@ function withTimeout(promise, ms, label) {
  *   send({ caption, attachment, asDocument }) -> Promise
  * @returns {Promise<{ delivered: number, failed: number }>}
  */
-async function deliverImages({ urls = [], caption = '', send, download = downloadGuideImage, log = {}, context = {}, sendTimeoutMs = SEND_TIMEOUT_MS, filenameBase = 'panduan-ib', photosEnabled = true }) {
+async function deliverImages({ urls = [], caption = '', restCaption = '', send, download = downloadGuideImage, log = {}, context = {}, sendTimeoutMs = SEND_TIMEOUT_MS, filenameBase = 'panduan-ib', photosEnabled = true }) {
   const info = (msg, extra) => log.info?.({ ...context, ...extra }, msg);
   const warn = (msg, extra) => log.warn?.({ ...context, ...extra }, msg);
   let delivered = 0;
@@ -170,7 +170,8 @@ async function deliverImages({ urls = [], caption = '', send, download = downloa
       continue;
     }
     const attachment = { data: file.data, mimetype: file.mimetype, filename: `${filenameBase}-${index + 1}.${file.mimetype.split('/')[1].replace('jpeg', 'jpg')}` };
-    const text = delivered === 0 ? caption : '';
+    // Gambar kedua dst. tidak boleh tanpa keterangan (15 Des 2026: satu foto sambutan terkirim tanpa caption).
+    const text = delivered === 0 ? caption : (restCaption ? `${restCaption} (${delivered + 1}/${urls.length})` : '');
     let ok = false;
     for (const asDocument of photosEnabled ? [false, true] : [true]) {
       if (!photosEnabled && asDocument) info('Gambar pindah IB: kirim sebagai foto dilewati (Chromium jalan tanpa memuat gambar; set WA_CHROMIUM_IMAGES=1), langsung sebagai dokumen', { index });
@@ -186,6 +187,18 @@ async function deliverImages({ urls = [], caption = '', send, download = downloa
     if (ok) delivered += 1; else failed += 1;
   }
   return { delivered, failed };
+}
+
+/** Keterangan pendek untuk gambar kedua dst. dari satu kiriman (nomor urut ditambahkan deliverImages). */
+function restCaptionText({ lang = 'id', kind = 'move', broker = '', topic = '' } = {}) {
+  if (kind === 'topic') {
+    const label = (TOPIC_LABEL[topic] || { id: topic, en: topic })[lang === 'en' ? 'en' : 'id'];
+    return lang === 'en' ? `More: ${label}` : `Lanjutan contoh ${label}`;
+  }
+  if (kind === 'open' || kind === 'welcome_open') {
+    return lang === 'en' ? `More of the ${broker} account opening page` : `Lanjutan contoh halaman buka akun ${broker}`;
+  }
+  return lang === 'en' ? `More of the ${broker} IB transfer page` : `Lanjutan contoh halaman pindah IB ${broker}`;
 }
 
 /** Keterangan singkat di bawah gambar, bahasa mengikuti chat. */
@@ -237,4 +250,4 @@ function topicCaption({ lang = 'id', topic, broker = '' } = {}) {
   return lang === 'en' ? `Example of ${label}${where}, so you can see where to look.` : `Contoh ${label}${where}, Kak, biar lebih kebayang letaknya.`;
 }
 
-module.exports = { SEND_TIMEOUT_MS, deliverImages, ALLOWED_HOST, MAX_BYTES, MAX_IMAGES, TIMEOUT_MS, safeImageUrl, safeLinkUrl, topicCaption, TOPIC_LABEL, imageUrlsFrom, topicsFrom, BROKER_TOPICS, APP_TOPICS, downloadGuideImage, captionText };
+module.exports = { SEND_TIMEOUT_MS, deliverImages, ALLOWED_HOST, MAX_BYTES, MAX_IMAGES, TIMEOUT_MS, safeImageUrl, safeLinkUrl, topicCaption, TOPIC_LABEL, imageUrlsFrom, topicsFrom, BROKER_TOPICS, APP_TOPICS, downloadGuideImage, captionText, restCaptionText };

@@ -409,3 +409,17 @@ test('fallback statis Valetax = manifest situs (link Mitra Saya + valetax.jpg)',
   assert.equal(f.STATIC_GUIDES.valetax.link, 'https://ma.valetax-indonesia.com/user/settings/partner');
   assert.deepEqual(f.guideAssets({ broker: 'valetax' }).images, ['https://bullbabecapital.com/wp-content/plugins/bull-babe-fx-elementor/assets/panduan-ib/valetax.jpg']);
 });
+
+test('gambar kedua dst. diberi keterangan pendek bernomor (15 Des: satu foto sambutan tanpa caption)', async () => {
+  const mgi = require('../src/member-guide-image.js');
+  const captions = [];
+  const download = async () => ({ data: 'eA==', mimetype: 'image/jpeg', bytes: 1 });
+  const { delivered } = await mgi.deliverImages({
+    urls: ['https://bullbabecapital.com/a.jpg', 'https://bullbabecapital.com/b.jpg'],
+    caption: 'Keterangan pertama', restCaption: mgi.restCaptionText({ lang: 'id', kind: 'welcome_open', broker: 'Vantage' }),
+    download, send: async ({ caption }) => { captions.push(caption); return {}; },
+  });
+  assert.equal(delivered, 2);
+  assert.deepEqual(captions, ['Keterangan pertama', 'Lanjutan contoh halaman buka akun Vantage (2/2)']);
+  assert.match(mgi.restCaptionText({ lang: 'en', kind: 'move', broker: 'PU Prime' }), /More of the PU Prime IB transfer page/);
+});

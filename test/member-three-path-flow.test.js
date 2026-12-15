@@ -61,7 +61,7 @@ async function setup(t, { eventBody, lookupBody = null, lookupHttp = null }) {
     for (let i = 0; i < 50 && prompts.length === before; i += 1) await new Promise((r) => setTimeout(r, 100));
     await new Promise((r) => setTimeout(r, 200));
   };
-  return { db, companyId, prompts, send };
+  return { db, companyId, prompts, send, server };
 }
 
 const funnelNote = (sp) => (sp.match(/## FUNNEL WHATSAPP BULL BABE[\s\S]*?(?=\n## |$)/) || [''])[0];
@@ -234,4 +234,28 @@ test('broker_check: pesan tanpa email/nomor (mis. "gak tau") tidak memicu cek da
   const a = await ibStatus(db, companyId);
   assert.equal(a.ib_status, undefined);
   assert.equal(a.cek_minta, undefined);
+});
+
+test('anti-dobel lewat jalur produksi (generateAutoReply dryRun): sambutan 2 langkah di riwayat -> catatan jangan diulang di prompt', { skip }, async (t) => {
+  const { prompts, server, companyId } = await setup(t, { eventBody: WP_OLD });
+  const sambutan = 'Halo Kak Tes, akun Bull Babe kamu sudah jadi. Tinggal 2 langkah:\n1. Daftar akun Vantage lewat link ini (pakai email yang sama): https://bullbabecapital.com/go/vantage/\n2. Buka web app dan ikuti wizard Hubungkan broker: https://app.bullbabecapital.com/#connect\n\nKalau bingung, ada videonya: youtu.be/EHt2E3863M4';
+  const givenHistory = [
+    { role: 'user', content: 'saya mau mendaftar akun Vantage' },
+    { role: 'assistant', content: sambutan },
+  ];
+  const dry = { chatId: CHAT, givenHistory, ignoreRouting: true, transcript: [], questions: [], tasks: [], reasons: [], handoff: null };
+  const message = { from: CHAT, body: 'linknya yang mana ya kak?', type: 'chat', fromMe: false, timestamp: Math.floor(Date.now() / 1000), id: { _serialized: 'sim-dobel' } };
+  await server.generateAutoReplyForTest(message, companyId, { dryRun: dry });
+  const sp = prompts.at(-1) || '';
+  assert.match(sp, /## SUDAH TERKIRIM DI CHAT INI/);
+  assert.match(sp, /link daftar broker/);
+  assert.match(sp, /link wizard Hubungkan broker/);
+  assert.match(sp, /JANGAN mengulang blok langkah/);
+});
+
+test('anti-dobel: riwayat tanpa langkah funnel -> tanpa catatan', { skip }, async (t) => {
+  const { prompts, server, companyId } = await setup(t, { eventBody: WP_OLD });
+  const dry = { chatId: CHAT, givenHistory: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Halo Kak, ada yang bisa dibantu?' }], ignoreRouting: true, transcript: [], questions: [], tasks: [], reasons: [], handoff: null };
+  await server.generateAutoReplyForTest({ from: CHAT, body: 'mau tanya rebate', type: 'chat', fromMe: false, timestamp: Math.floor(Date.now() / 1000), id: { _serialized: 'sim-polos' } }, companyId, { dryRun: dry });
+  assert.doesNotMatch(prompts.at(-1) || '', /SUDAH TERKIRIM DI CHAT INI/);
 });

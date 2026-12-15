@@ -167,7 +167,7 @@ test('broker_check: balasan pertama mengarahkan ke wizard Hubungkan broker (buka
   const step = f.nextStep(unknown({ wp: { stage: 'broker_check', broker: 'vantage' } }));
   assert.equal(step.key, 'broker_check');
   assert.match(step.message, /wizard Hubungkan broker: https:\/\/app\.bullbabecapital\.com\/#connect/);
-  assert.match(step.message, /email login Vantage \(nomor akun trading boleh menyusul/);
+  assert.match(step.message, /Isian wizard: cukup email login Vantage; nomor akun trading boleh menyusul\./);
   assert.match(step.message, /Jangan kirim password atau kode OTP/);
   assert.doesNotMatch(step.message, URL_RE);
   assert.doesNotMatch(step.message, /gagal|ditolak|Processing|boleh kirim email/i);

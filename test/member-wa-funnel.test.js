@@ -256,6 +256,7 @@ test('broker_signup: WP bilang broker_signup -> balasan pertama template T1 (lin
     'Halo Kak Tes, akun Bull Babe kamu sudah jadi. Tinggal 2 langkah:',
     '1. Daftar akun Valetax lewat link ini (pakai email yang sama): https://bullbabecapital.com/go/valetax/',
     `2. Buka web app dan ikuti wizard Hubungkan broker: ${f.appLink('id')}`,
+    '   Isian wizard: cukup email login Valetax; nomor akun trading boleh menyusul.',
     '',
     'Kalau bingung, ada videonya: youtu.be/EHt2E3863M4',
     'Langkah lengkapnya juga kami kirim ke email kamu. Masih ada pertanyaan?',
@@ -278,6 +279,7 @@ test('broker_signup EN: padanan Inggris, nama depan tanpa "Kak"', () => {
     'Hi, your Bull Babe account is ready. Two steps left:',
     '1. Open your PU Prime account with this link (same email): https://bullbabecapital.com/go/pu-prime/',
     `2. Open the web app and follow the Connect broker wizard: ${f.appLink('en')}`,
+    '   In the wizard: your PU Prime login email and trading account number (the trading account number is required for PU Prime).',
     '',
     'Stuck? Watch the video: youtu.be/EHt2E3863M4',
     'We also sent the full steps to your email. Any questions?',
@@ -388,4 +390,46 @@ test('recordedAccountFrom: Connected menang, Processing = pending, placeholder/b
   assert.equal(f.recordedAccountFrom(ok([{ broker: 'Vantage', status: 'Processing (sedang dicek)', akun: '' }]), 'vantage'), null);
   assert.equal(f.recordedAccountFrom(ok([{ broker: 'PU Prime', status: 'Connected', akun: '•••3333' }]), 'vantage'), null);
   assert.equal(f.recordedAccountFrom({ status: 'tidak_pasti' }, 'vantage'), null);
+});
+
+test('isian wizard per broker = email langkah (BBFX_Broker_Fields): nomor wajib hanya PU Prime, HFM, Dupoin, KVB (UID)', () => {
+  for (const key of ['puprime', 'hfm']) assert.match(f.wizardFields(key, 'id'), /nomor akun trading wajib untuk/);
+  for (const key of ['dupoin', 'kvb']) {
+    assert.match(f.wizardFields(key, 'id'), /dan UID \(UID wajib untuk/);
+    assert.match(f.wizardFields(key, 'en'), /UID is required/);
+  }
+  for (const key of ['vantage', 'valetax', 'exness', 'ultima', 'vtmarkets', 'tmgm', 'mahadana']) {
+    assert.match(f.wizardFields(key, 'id'), /^cukup email login .+; nomor akun trading boleh menyusul$/);
+    assert.match(f.wizardFields(key, 'en'), /can come later/);
+  }
+  assert.equal(f.wizardFields('PU Prime'), f.wizardFields('puprime'), 'nama tampilan = key');
+  assert.match(f.wizardFields('Broker Baru'), /cukup email login Broker Baru/, 'broker tak dikenal: bawaan WP (email wajib, nomor menyusul)');
+  // Teks WA yang menyebut isian wizard memakai aturan yang sama.
+  assert.match(f.brokerCheckText({ broker: 'KVB' }), /Isian wizard: email login KVB dan UID/);
+  assert.match(f.moveDoneText({ broker: 'HFM' }), /email login HFM dan nomor akun trading \(nomor akun trading wajib untuk HFM\)/);
+  assert.match(f.moveDoneText({ broker: 'Vantage' }), /cukup email login Vantage; nomor akun trading boleh menyusul/);
+});
+
+test('kenapa belum terhubung: tiga penyebab yang sama dengan email 72 jam ada di catatan funnel', () => {
+  const section = f.contextSection({ lang: 'id', broker: 'vantage', answers: { jalur: 'unknown_ib' }, hasPhone: true });
+  assert.match(section, /belum dibuat lewat link Bull Babe/);
+  assert.match(section, /pakai email lain/);
+  assert.match(section, /masih di bawah IB lain/);
+  assert.match(section, /jangan menjanjikan waktu/);
+});
+
+test('anti-dobel: langkah yang sudah dikirim di riwayat (sambutan/AI) memberi catatan jangan diulang', () => {
+  assert.equal(f.repeatNote([]), '');
+  assert.equal(f.repeatNote([{ role: 'user', content: 'https://bullbabecapital.com/go/vantage/' }]), '', 'link dari customer tidak dihitung');
+  const history = [
+    { role: 'user', content: 'saya mau mendaftar akun Vantage' },
+    { role: 'assistant', content: 'Halo Kak, tinggal 2 langkah: 1. https://bullbabecapital.com/go/vantage/ 2. https://app.bullbabecapital.com/#connect video youtu.be/EHt2E3863M4' },
+  ];
+  assert.deepEqual(f.sentMarkers(history), ['signup', 'connect', 'video']);
+  const note = f.repeatNote(history);
+  assert.match(note, /SUDAH TERKIRIM DI CHAT INI/);
+  assert.match(note, /JANGAN mengulang blok langkah/);
+  assert.match(note, /link daftar broker/);
+  assert.doesNotMatch(note, /pindah IB/);
+  assert.deepEqual(f.sentMarkers([{ role: 'assistant', content: 'Buka halaman Transfer IB lalu isi kode IB 36012709' }]), ['move']);
 });

@@ -132,3 +132,48 @@ test('auto_assigned tersimpan dan disapu; pesan yang belum dijawab terbaca', { s
   await db.recordOutboundReply({ chatId: CHAT, author: 'human', body: 'Ada kak' }, companyId);
   assert.equal(await db.getUnansweredInbound(companyId, CHAT), null);
 });
+
+test('listWaitingHumanChats: chat manusia dengan pesan customer tak dibalas >= batas, sesudah serah-terima (15 Des)', { skip: !DB_URL && 'DATABASE_URL tidak diset' }, async (t) => {
+  const db = new Database({ connectionString: DB_URL });
+  await db.connect();
+  const slug = `wait-human-${Date.now()}`;
+  const companyId = (await db.pool.query(`INSERT INTO companies (slug, name) VALUES ($1, $1) RETURNING id`, [slug])).rows[0].id;
+  const email = `${slug}@wait-human.test`;
+  t.after(async () => {
+    for (const table of ['conversation_handoffs', 'conversation_routing', 'inbound_messages', 'outbound_replies', 'phone_replies', 'audit_logs', 'company_members']) {
+      await db.pool.query(`DELETE FROM ${table} WHERE company_id = $1`, [companyId]).catch(() => {});
+    }
+    await db.pool.query('DELETE FROM users WHERE email = $1', [email]);
+    await db.pool.query('DELETE FROM companies WHERE id = $1', [companyId]);
+    await db.close();
+  });
+  const agent = await db.createTeamMember({ email, displayName: 'Agent', password: 'password-agent', role: 'agent' }, companyId);
+  const mine = async () => (await db.listWaitingHumanChats(30)).filter((r) => r.companyId === companyId).map((r) => r.chatId);
+  const ago = (min) => `NOW() - INTERVAL '${min} minutes'`;
+  const chat = (n) => `62812000099${n}@c.us`;
+  const inbound = async (chatId, min, body = 'halo?') => {
+    await db.recordInboundMessage(companyId, { chatId, provider: 'cloud_api', waMessageId: `wamid.${slug}.${chatId}.${min}`, body, timestamp: Math.floor(Date.now() / 1000) });
+    await db.pool.query(`UPDATE inbound_messages SET created_at = ${ago(min)} WHERE company_id = $1 AND wa_message_id = $2`, [companyId, `wamid.${slug}.${chatId}.${min}`]);
+  };
+  const handoffAt = async (chatId, min) => {
+    await db.saveConversationRouting({ chatId, mode: 'human', assigneeUserId: agent.id }, companyId);
+    await db.pool.query(`UPDATE conversation_routing SET updated_at = ${ago(min)} WHERE company_id = $1 AND chat_id = $2`, [companyId, chatId]);
+  };
+  // 1: serah-terima 60 mnt lalu, customer menulis 40 mnt lalu, tak dibalas -> menunggu.
+  await handoffAt(chat(1), 60); await inbound(chat(1), 40);
+  // 2: sama tapi baru 10 mnt -> belum.
+  await handoffAt(chat(2), 60); await inbound(chat(2), 10);
+  // 3: staf membalas di Agnee sesudah pesan -> tidak.
+  await handoffAt(chat(3), 60); await inbound(chat(3), 40);
+  await db.recordOutboundReply({ chatId: chat(3), author: 'human', body: 'Ada kak' }, companyId);
+  // 4: staf membalas dari HP -> tidak.
+  await handoffAt(chat(4), 60); await inbound(chat(4), 40);
+  await db.pool.query(`INSERT INTO phone_replies (company_id, chat_id, message_id, body) VALUES ($1, $2, $3, 'ok')`, [companyId, chat(4), `p.${slug}`]);
+  // 5: pesan terakhir sebelum serah-terima (pesan minta orang itu sendiri) -> tidak.
+  await inbound(chat(5), 50); await handoffAt(chat(5), 45);
+  // 6: mode AI -> tidak.
+  await inbound(chat(6), 40);
+  // 7: terlalu lama (> 24 jam) -> tidak.
+  await handoffAt(chat(7), 60 * 30); await inbound(chat(7), 60 * 25);
+  assert.deepEqual(await mine(), [chat(1)]);
+});

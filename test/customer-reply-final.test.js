@@ -135,3 +135,30 @@ test('Valetax akun BARU tetap boleh menyebut Tetapkan Akun; Transfer IB broker l
   const vantage = 'Akun trading dan balance-nya tetap sama. Caranya: buka Profile > Transfer IB/CPA, lalu isi kode IB 36012709.';
   assert.equal(finalizeReply({ text: vantage }).text, vantage);
 });
+
+// 16 Des 2026 (chat Rosa …3094, semua company): tanpa em dash dan tanpa "belum tercatat di informasiku".
+const { stripEmDash, dropNoDataClaims } = require('../src/customer-reply-final.js');
+
+test('em dash dibuang dari balasan; en dash rentang tetap', () => {
+  assert.equal(stripEmDash('Isi alasan sesuai kondisi Kakak—misalnya ingin bergabung.').text, 'Isi alasan sesuai kondisi Kakak, misalnya ingin bergabung.');
+  assert.equal(stripEmDash('Siap kak — nanti dicek.').text, 'Siap kak, nanti dicek.');
+  assert.equal(stripEmDash('— langkah satu\n— langkah dua').text, '- langkah satu\n- langkah dua');
+  assert.equal(stripEmDash('Jeda 5–60 detik.').text, 'Jeda 5–60 detik.');
+  assert.equal(stripEmDash('Oke kak —').text, 'Oke kak');
+  const out = finalizeReply({ text: 'Akun trading tetap sama—balance juga.' });
+  assert.equal(out.text, 'Akun trading tetap sama, balance juga.');
+  assert.ok(out.dropped.some((d) => d.code === 'em_dash'));
+});
+
+test('kalimat "belum tercatat di informasiku" / "tidak ada di data saya" dibuang, saran praktis tetap', () => {
+  const t = 'Isi dengan alasan netral, misalnya "Ingin bergabung dengan komunitas dan layanan IB Bull Babe Capital." Alasan resmi dari Vantage belum tercatat di informasiku.';
+  const out = finalizeReply({ text: t });
+  assert.doesNotMatch(out.text, /informasiku/);
+  assert.match(out.text, /Ingin bergabung dengan komunitas/);
+  assert.ok(out.dropped.some((d) => d.code === 'no_data_claim'));
+  for (const claim of ['Itu tidak ada di data saya.', 'Informasi saya belum mencakup hal itu.', 'Hal itu di luar informasiku.', "That isn't in my data."]) {
+    assert.equal(dropNoDataClaims(`Aku teruskan ke tim ya. ${claim}`).text, 'Aku teruskan ke tim ya.', claim);
+  }
+  assert.equal(dropNoDataClaims('Belum tercatat di informasiku.').text, 'Belum tercatat di informasiku.', 'tanpa sisa: balasan asli tetap terkirim');
+  assert.equal(dropNoDataClaims('Akun Kakak belum ada di IB Bull Babe.').dropped.length, 0, 'status akun biasa tidak tersentuh');
+});

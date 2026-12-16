@@ -186,6 +186,14 @@ test('"pesanan sudah saya proses" tanpa pesanan yang dibuat adalah klaim kosong'
   assert.equal(run({ customerText: 'ok', finalText: 'Baik kak, saya proses ya setelah transfer masuk.' }).unsure, false);
 });
 
+test('status akun (bukan pesanan) "sudah tercatat" tidak dianggap klaim pesanan; pesanan yang menyebut akun tetap dijaga', () => {
+  const status = run({ customerText: 'akun PU Prime saya belum terhubung, kenapa ya?', finalText: 'Karena akun sudah tercatat, tidak perlu ditambahkan ulang. Akun PU Prime Kakak sudah tercatat di Bull Babe dan belum ketemu di IB Bull Babe (terakhir dicek sekitar 1 jam lalu).' });
+  assert.ok(!codes(status).includes('order_claim'));
+  assert.ok(!codes(run({ customerText: 'cek dong', finalText: 'Your PU Prime account is already recorded at Bull Babe.' })).includes('order_claim'));
+  const order = run({ customerText: 'ok saya ambil', finalText: 'Pesanan atas nama akun Kakak sudah tercatat ya.' });
+  assert.ok(codes(order).includes('order_claim'), 'menyebut pesanan: tetap dijaga');
+});
+
 test('penanda berkas customer yang bocor ke balasan ditangkap kontrak keluaran', () => {
   const found = findClaimViolations('[Customer mengirim foto]\nTerima kasih kak.');
   assert.equal(found.length, 1);

@@ -89,6 +89,9 @@ const SAYS_PROOF_ATTACHED = /\b(?:ini|nih|berikut|terlampir|sudah\s+(?:saya\s+)?
 const ASKS_PROOF = /\b(?:kirim(?:kan|lah|ulang)?|lampirkan|unggah|upload|share|sertakan|minta|boleh|mohon|silakan|foto(?:kan)?)\b[^.!?\n]{0,50}\b(?:bukti|struk|screenshot|tangkapan)\b|\b(?:bukti|struk|screenshot)\w*[^.!?\n]{0,30}\b(?:dikirim|difoto|dikirimkan|kirim(?:kan)?)\b/i;
 /** Klaim pesanan selesai diproses/dikonfirmasi (lampau), bukan janji ("saya proses ya"). */
 const ORDER_DONE = /\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:proses|diproses|dikonfirmasi|tercatat|dicatat|saya\s+catat|dibuatkan|diteruskan\s+ke\s+gudang|disiapkan)\b|\bpesanan\b[^.!?\n]{0,40}\b(?:sudah|telah)\s+(?:diproses|dikonfirmasi|tercatat|dibuat)\b/i;
+/** Kalimat tentang akun (akun broker, akun trading, account), bukan pesanan. */
+const ACCOUNT_STATUS_SENTENCE = /\b(?:akun|account)\b/i;
+const ORDER_WORD = /\b(?:pesanan|order|orderan|barang|pembelian|invoice|nota)\b/i;
 /** Menunda tanpa isi; sama maksudnya dengan EMPTY_DELAY_PATTERNS di reply-style. */
 const EMPTY_PROMISE = /\b(?:saya|aku|kami)\s+(?:(?:sedang|lagi)\s+)?(?:pastikan|cek|periksa|konfirmasi(?:kan)?|tanyakan)\b[^.!?\n]{0,40}?\b(?:dulu|terlebih\s+dahulu)\b|\b(?:sedang|lagi)\s+(?:saya\s+|kami\s+)?(?:pastikan|cek|periksa|konfirmasi(?:kan)?|tanyakan)\b|\b(?:mohon|harap|silakan)\s+(?:ditunggu|menunggu|tunggu)\b|\bnanti\s+(?:saya|aku|kami)\s+(?:info(?:kan)?|kabari|kabarkan|kasih\s+tahu|hubungi)\b/i;
 
@@ -296,7 +299,10 @@ function assess({
   }
 
   // 3c. "Pesanan sudah diproses" tanpa pesanan yang benar-benar dibuat (proforma/invoice dari alat).
+  // Status AKUN ("akun Vantage Kakak sudah tercatat di Bull Babe") bukan pesanan: kalimat yang menyebut akun tanpa kata
+  // pesanan/order dilewati (16 Des 2026: status cek akun broker diganti "detail pesanannya saya belum bisa memastikan").
   for (const sentence of splitSentences(reply)) {
+    if (ACCOUNT_STATUS_SENTENCE.test(sentence) && !ORDER_WORD.test(sentence)) continue;
     if (ORDER_DONE.test(sentence) && !/proforma|invoice|nomor\s+(?:pesanan|order)|order_id/i.test(toolText)) { add('order_claim', 'order', sentence); break; }
   }
 

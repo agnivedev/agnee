@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Added
+- Rosa: contoh alasan Transfer IB di form broker kini menyebut nilai positif Bull Babe Capital (edukasi, komunitas), 1-2 pilihan, isinya bebas asal singkat; tanpa rebate/komisi/angka (playbook `bull-babe-capital/umum.md`, semua broker).
 - Rosa temuan 5-7 simulasi funnel 16 Des 2026 (semua broker):
   - **Email lain:** "daftar broker pakai email lain" diarahkan untuk mengubah email akun broker di app (menu Broker / wizard Hubungkan) lalu dicek ulang otomatis. Teruskan ke tim hanya bila sesudah itu tetap belum terhubung.
   - **Pindah ke IB lain demi rebate:** akui alasannya, jelaskan 90% komisi IB + Network Reward, ajak bandingkan angka di menu Rebate, satu ajakan Move IB. Tanpa janji angka.

@@ -4,6 +4,8 @@
 - Rosa temuan 5-7 simulasi funnel 16 Des 2026 (semua broker):
   - **Email lain:** "daftar broker pakai email lain" diarahkan untuk mengubah email akun broker di app (menu Broker / wizard Hubungkan) lalu dicek ulang otomatis. Teruskan ke tim hanya bila sesudah itu tetap belum terhubung.
   - **Pindah ke IB lain demi rebate:** akui alasannya, jelaskan 90% komisi IB + Network Reward, ajak bandingkan angka di menu Rebate, satu ajakan Move IB. Tanpa janji angka.
+    - Penjaga `order_claim` tidak lagi menganggap "rebate yang sudah tercatat" sebagai klaim pesanan. Sebelumnya ia menambah "detail pesanannya saya belum bisa memastikan" ke jawaban retensi.
+    - Susulan: menu Rebate disebut tanpa link, dan satu-satunya link di pesan dipakai untuk ajakan Move IB. Aturan "satu link per pesan" membuat model membuang ajakannya.
   - **Saldo saat pindah IB:** aturan Valetax "Ganti Mitra" hanya disebut bila broker member Valetax; bila brokernya belum diketahui, jawab aturan umum.
   - Simulasi melaporkan balasan "aku teruskan ke tim" sebagai serah-terima (`handoff.reason = ai_forward_claim`). Di produksi kalimat itu sudah memicu kabar ke nomor tim dan kartu serah-terima.
   - Tes: `simulate-customer-message` (+1), `member-wa-funnel` (+1).

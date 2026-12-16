@@ -190,6 +190,7 @@ test('status akun (bukan pesanan) "sudah tercatat" tidak dianggap klaim pesanan;
   const status = run({ customerText: 'akun PU Prime saya belum terhubung, kenapa ya?', finalText: 'Karena akun sudah tercatat, tidak perlu ditambahkan ulang. Akun PU Prime Kakak sudah tercatat di Bull Babe dan belum ketemu di IB Bull Babe (terakhir dicek sekitar 1 jam lalu).' });
   assert.ok(!codes(status).includes('order_claim'));
   assert.ok(!codes(run({ customerText: 'cek dong', finalText: 'Your PU Prime account is already recorded at Bull Babe.' })).includes('order_claim'));
+  assert.ok(!codes(run({ customerText: 'Aku pindah ke IB lain soalnya rebatenya lebih gede', finalText: 'Kakak bisa membandingkan rebate yang sudah tercatat di menu Rebate dengan tawaran IB lain.' })).includes('order_claim'), 'rebate tercatat bukan pesanan');
   const order = run({ customerText: 'ok saya ambil', finalText: 'Pesanan atas nama akun Kakak sudah tercatat ya.' });
   assert.ok(codes(order).includes('order_claim'), 'menyebut pesanan: tetap dijaga');
 });

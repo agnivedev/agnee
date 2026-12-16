@@ -99,7 +99,8 @@ test('broker_move: balasan pertama = langkah pindah IB broker itu, tanpa link da
   assert.match(step.message, /Siap Kak Tes/);
   assert.match(step.message, /Transfer IB\/CPA/);
   assert.match(step.message, /36012709/);
-  assert.match(step.message, /kabari aku/);
+  assert.match(step.message, /sistem mendeteksi sendiri dan Kakak dapat email/);
+  assert.doesNotMatch(step.message, /kabari aku/, "16 Des 2026: tidak lagi meminta member mengabari");
   assert.doesNotMatch(step.message, URL_RE, 'tanpa link daftar');
   assert.doesNotMatch(step.message, /gagal|ditolak|Processing|password:|OTP:/i);
   assert.equal((step.message.match(/\?/g) || []).length, 0, 'tidak ada pertanyaan; satu aksi');

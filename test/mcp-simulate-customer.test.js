@@ -55,3 +55,11 @@ test('simulate_customer_message: koneksi hanya-baca tidak ditawari alatnya (mema
   const { tools } = await setup(t, ['whatsapp:read']);
   assert.equal(Boolean(tools.simulate_customer_message), false);
 });
+
+test('simulate_customer_message: memberSnapshot (data member buatan, simulasi saja) diteruskan apa adanya', async (t) => {
+  const { tools, run, calls } = await setup(t);
+  const memberSnapshot = { first_name: 'Rina', accounts: [{ broker: 'Vantage', status: 'pending', account: 'ri•••@mail.test', last_check_at: '2026-12-16T03:11:00Z', last_check_state: 'not_found' }] };
+  await run({ text: 'akun Vantage saya belum terhubung', chatId: '639558224733@c.us', memberSnapshot });
+  assert.deepEqual(calls[0].body, { text: 'akun Vantage saya belum terhubung', chatId: '639558224733@c.us', memberSnapshot });
+  assert.match(tools.simulate_customer_message.inputSchema.shape.memberSnapshot.description, /Never affects live replies/);
+});

@@ -259,3 +259,41 @@ test('anti-dobel: riwayat tanpa langkah funnel -> tanpa catatan', { skip }, asyn
   await server.generateAutoReplyForTest({ from: CHAT, body: 'mau tanya rebate', type: 'chat', fromMe: false, timestamp: Math.floor(Date.now() / 1000), id: { _serialized: 'sim-polos' } }, companyId, { dryRun: dry });
   assert.doesNotMatch(prompts.at(-1) || '', /SUDAH TERKIRIM DI CHAT INI/);
 });
+
+// 16 Des 2026: hasil cek otomatis terakhir dari WordPress (semua broker; API + robot roster).
+const iso = (min) => new Date(Date.now() + min * 60000).toISOString();
+const PENDING_CHECKED = { ok: true, found: true, member: { first_name: 'Tes', stage: 'pending', accounts: [{ broker: 'Vantage', status: 'pending', account: 'ha•••@gmail.com', last_check_at: iso(-15), last_check_state: 'not_found', next_check_at: iso(15), check_via: 'robot' }], rebate: {}, wd: {} } };
+
+test('akun tercatat + hasil cek robot (jalur produksi): Rosa diberi status nyata + waktu relatif, bukan tebakan "kabari aku"', { skip }, async (t) => {
+  const { prompts, send } = await setup(t, { eventBody: WP_CHECK, lookupBody: PENDING_CHECKED });
+  await send('saya sudah punya akun Vantage, tapi tidak tahu IB-nya', 'Q1');
+  const note = funnelNote(prompts[0]);
+  assert.match(note, /belum ketemu di IB Bull Babe \(terakhir dicek sekitar 15 menit lalu\)/);
+  assert.match(note, /pindahkan dulu ke IB Bull Babe/);
+  assert.match(note, /sistem mendeteksi sendiri/);
+  assert.doesNotMatch(note, /kabari aku ya|Lalu kabari/);
+});
+
+test('snapshot member buatan hanya di simulasi (dryRun): akun uji tak terbaca cek_member, snapshot mengisi statusnya; balasan asli tidak terpengaruh', { skip }, async (t) => {
+  // Lookup asli = nomor akun uji/owner (dilewati WordPress): tidak ditemukan.
+  const { prompts, server, companyId, send } = await setup(t, { eventBody: WP_OLD, lookupBody: { ok: true, found: false } });
+  await send('saya sudah punya akun Vantage, tapi tidak tahu IB-nya', 'S1');
+  assert.doesNotMatch(prompts.at(-1) || '', /terakhir dicek sekitar/, 'balasan asli: akun uji tak terbaca');
+  const dry = { chatId: CHAT, givenHistory: [{ role: 'user', content: 'halo' }, { role: 'assistant', content: 'Halo Kak, ada yang bisa dibantu?' }], ignoreRouting: true, transcript: [], questions: [], tasks: [], reasons: [], handoff: null, memberSnapshot: PENDING_CHECKED };
+  const sim = (body, id) => server.generateAutoReplyForTest({ from: CHAT, body, type: 'chat', fromMe: false, timestamp: Math.floor(Date.now() / 1000), id: { _serialized: id } }, companyId, { dryRun: { ...dry, questions: [], tasks: [], reasons: [] } });
+  await sim('Aku udah daftar Vantage tapi kayak nya belum di akun nya bb', 'sim-snap');
+  assert.match(prompts.at(-1) || '', /belum ketemu di IB Bull Babe \(terakhir dicek sekitar 15 menit lalu\)/);
+  // Broker lain yang disebut di pesan (chat tersimpan Vantage): status akun broker itu, tanpa link Transfer IB Vantage.
+  const multi = { ok: true, found: true, member: { first_name: 'Tes', accounts: [
+    PENDING_CHECKED.member.accounts[0],
+    { broker: 'PU Prime', status: 'pending', account: '4321', last_check_at: iso(-62), last_check_state: 'not_found', next_check_at: iso(4) },
+  ] } };
+  await server.generateAutoReplyForTest({ from: CHAT, body: 'akun PU Prime saya belum terhubung, kenapa ya?', type: 'chat', fromMe: false, timestamp: Math.floor(Date.now() / 1000), id: { _serialized: 'sim-pu' } }, companyId, { dryRun: { ...dry, memberSnapshot: multi, questions: [], tasks: [], reasons: [] } });
+  const note = funnelNote(prompts.at(-1) || '');
+  assert.match(note, /akun PU Prime Kakak sudah tercatat di Bull Babe dan belum ketemu di IB Bull Babe \(terakhir dicek sekitar 1 jam lalu\)/);
+  assert.doesNotMatch(note, /vtg-mkt|36012709/, 'tanpa link/kode IB Vantage');
+  assert.match(note, /27136264/, 'langkah pindah IB milik PU Prime');
+  // Pesan asli sesudahnya: snapshot tidak bocor ke produksi.
+  await send('Aku udah daftar Vantage tapi kayak nya belum di akun nya bb', 'S2');
+  assert.doesNotMatch(prompts.at(-1) || '', /terakhir dicek sekitar/);
+});

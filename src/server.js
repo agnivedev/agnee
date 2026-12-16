@@ -3016,10 +3016,17 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     }
     // Akun broker yang sudah tercatat (Processing/Connected): Rosa menjawab status, tidak meminta email/nomor lagi
     // (15 Des 2026). Lookup GET yang sama (cache 60 detik); gagal/ambigu = null, jalur lama yang berlaku.
-    if (state.broker && preConnected && lookupMember && phone) {
+    // Broker yang disebut di pesan ini menang untuk giliran ini saja (16 Des 2026: "akun PU Prime saya belum terhubung" di chat
+    // yang tersimpan sebagai Vantage dijawab dengan status PU Prime); broker funnel tersimpan tidak diubah.
+    const spokenBroker = memberWaFunnel.brokerMentioned(text);
+    const statusBroker = spokenBroker || state.broker;
+    if (statusBroker && preConnected && lookupMember && phone) {
       const r = await lookupMember().catch(() => null);
-      const recorded = memberWaFunnel.recordedAccountFrom(r, state.broker);
-      if (recorded) lookup.recordedAccount = recorded;
+      const recorded = memberWaFunnel.recordedAccountFrom(r, statusBroker);
+      if (recorded) {
+        lookup.recordedAccount = recorded;
+        if (statusBroker !== state.broker) lookup.recordedBroker = statusBroker;
+      }
     }
     const connectSubmitted = chatId && database.pool
       ? await database.pool.query(
@@ -3032,8 +3039,12 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       if (wp && lookup.wp) {
         for (const k of ['guide_image_url', 'guide_image_urls', 'guide_link_url', 'guide_open_image_urls', 'guide_topics']) if (!wp[k] && lookup.wp[k]) wp = { ...wp, [k]: lookup.wp[k] };
       }
+      // Status akun broker lain yang disebut di pesan ini: jawaban per broker milik broker lama tidak dipakai.
+      const other = lookup.recordedBroker && lookup.recordedBroker !== s.broker;
+      const answers = other ? Object.fromEntries(Object.entries(s.answers || {}).filter(([k]) => !memberWaFunnel.PER_BROKER_ANSWERS.includes(k))) : s.answers;
+      if (other) wp = null; // tahap, link, dan gambar panduan WP milik broker lama
       return {
-        ...s, ...lookup, wp, broker: s.broker || wp?.broker || null,
+        ...s, ...lookup, wp, answers, broker: lookup.recordedBroker || s.broker || wp?.broker || null,
         memberStage: stageRow?.stage || null, hasPhone: dry ? true : Boolean(phone), connectSubmitted, isFirstMessage,
         memberKnown: s.memberStatus === 'created' || s.memberStatus === 'exists' || Boolean(stageRow?.stage) || Boolean(lookup.lookupFound),
       };
@@ -3210,7 +3221,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     });
   }
 
-  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, simulatedTasks = null, mediaOutbox = false, guidePreview = false, funnelInbound = null, funnelTranscript = null, dryRun = false }) {
+  async function buildReplyContext({ companyId, text, chatId = null, productId = null, ks = null, allowDepartments = false, allowOrders = false, agentMode = 'standard', sender = null, extraPlaybook = '', simulatedQuestions = null, simulatedTasks = null, mediaOutbox = false, guidePreview = false, funnelInbound = null, funnelTranscript = null, dryRun = false, memberSnapshot = null }) {
     const mode = agentModes.normalizeMode(agentMode);
     const ops = mode === 'internal_ops';
     const kb = await getKnowledgeBase(companyId);
@@ -3449,6 +3460,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
     let memberConnectGuide = '';
     let memberPhone = '';
     let memberStageRow = null;
+    let fakeMember = {};
     if (!ops && !ks && chatId && dbLive) {
       memberPhone = memberFunnel.phoneOf(chatId);
       if (!memberPhone && String(chatId).endsWith('@lid') && canCall('phoneForLid')) {
@@ -3462,12 +3474,16 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         memberStageRow = row;
       }
       const memberCfg = memberFunnel.readConfig();
+      // Snapshot member buatan: HANYA simulasi (dryRun). Akun uji/owner dilewati cek_member di produksi, jadi status akun
+      // hanya bisa diuji lewat sini (16 Des 2026). Nomor chat tidak dibutuhkan; server member tidak dipanggil.
+      fakeMember = dryRun && memberSnapshot ? { snapshot: memberSnapshot } : {};
+      if (fakeMember.snapshot && !memberPhone) memberPhone = 'simulasi';
       if (memberFunnel.enabledFor(memberCfg, { companyId, slug: companyConfig?.slug })) {
         memberTools = [memberFunnel.toolSpec({ run: async () => {
           // Email + nomor akun yang sudah dikirim member tidak diminta lagi (S7, 14 Des 2026).
           const rows = canCall('listRecentChatTexts') ? await database.listRecentChatTexts(companyId, chatId, 12).catch(() => []) : [];
           const dataSent = memberFunnel.credentialsShared([...rows.filter((r) => !r.fromMe).map((r) => r.body), text]);
-          return memberFunnel.check(memberCfg, { companyId, phone: memberPhone, dataSent, statusAsk: credentialsReaskGuard.latestIsAboutStatus(text) });
+          return memberFunnel.check(memberCfg, { companyId, phone: memberPhone, dataSent, statusAsk: credentialsReaskGuard.latestIsAboutStatus(text) }, fakeMember);
         } })];
         // ajukan_connect: pengajuan akun broker dari chat (dua langkah, persetujuan ditegakkan di kode).
         const connectCfg = memberConnect.readConfig();
@@ -3489,7 +3505,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
         inbound: funnelInbound, transcript: funnelTranscript,
         hasConnectTool: memberTools.some((tool) => tool.name === 'ajukan_connect'),
         lookupMember: memberTools.some((tool) => tool.name === 'cek_member')
-          ? () => memberFunnel.check(memberFunnel.readConfig(), { companyId, phone: memberPhone })
+          ? () => memberFunnel.check(memberFunnel.readConfig(), { companyId, phone: memberPhone }, fakeMember)
           : null,
       }).catch((error) => { app.log.warn({ err: error, companyId }, 'Konteks funnel WhatsApp member gagal disusun'); return null; })
       : null;
@@ -4657,7 +4673,7 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       ? await buildReplyContext({
         companyId, text: customerText, chatId: scenario ? null : message.from, agentMode, sender: opsSender,
         simulatedQuestions: dry.questions, simulatedTasks: dry.tasks, guidePreview: true, funnelInbound: 'dry',
-        funnelTranscript: dry.transcript || [], dryRun: true,
+        funnelTranscript: dry.transcript || [], dryRun: true, memberSnapshot: dry.memberSnapshot || null,
       })
       : await buildReplyContext({ companyId, text: customerText, chatId: message.from, allowDepartments: true, allowOrders: true, agentMode, sender: opsSender, mediaOutbox: true, funnelInbound: 'live' });
     if (dry) dry.ctx = ctx;
@@ -9800,6 +9816,23 @@ Aturan:
       },
       // Chat yang sedang dipegang manusia tetap disimulasikan (produksi akan diam; alasannya tetap dilaporkan).
       ignoreRouting: { type: 'boolean', default: false },
+      // Data member buatan (bentuk jawaban WordPress member_snapshot) menggantikan cek_member, HANYA di simulasi ini.
+      // Untuk menguji status akun broker tanpa member asli (akun uji/owner tidak dibaca cek_member di produksi).
+      memberSnapshot: { type: ['object', 'null'], additionalProperties: false, properties: {
+        first_name: { type: 'string', maxLength: 60 },
+        stage: { type: 'string', maxLength: 30 },
+        accounts: { type: 'array', maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['broker', 'status'], properties: {
+          broker: { type: 'string', maxLength: 40 },
+          status: { type: 'string', enum: ['pending', 'connected', 'rejected', 'left'] },
+          account: { type: 'string', maxLength: 60 },
+          connected_at: { type: 'string', maxLength: 20 },
+          note: { type: 'string', maxLength: 160 },
+          last_check_at: { type: 'string', maxLength: 40 },
+          last_check_state: { type: 'string', maxLength: 20 },
+          next_check_at: { type: 'string', maxLength: 40 },
+          check_via: { type: 'string', maxLength: 20 },
+        } } },
+      } },
     } } },
   }, async (request, reply) => {
     if (!requireCoachSupervisor(request, reply)) return;
@@ -9821,6 +9854,7 @@ Aturan:
       chatId, givenHistory, ignoreRouting: request.body.ignoreRouting === true,
       transcript: (historyIn || []).map((turn) => ({ role: turn.role === 'ai' ? 'agent' : turn.role, text: turn.text })),
       questions: [], tasks: [], reasons: [], handoff: null,
+      memberSnapshot: request.body.memberSnapshot ? { ok: true, found: true, member: request.body.memberSnapshot } : null,
     };
     const message = {
       from: chatId || 'simulasi@c.us', body: request.body.text, type: 'chat', fromMe: false,

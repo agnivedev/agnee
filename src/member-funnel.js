@@ -22,6 +22,7 @@
 const crypto = require('node:crypto');
 const memberWaFunnel = require('./member-wa-funnel.js');
 const memberGuideImage = require('./member-guide-image.js');
+const relativeTime = require('./relative-time.js');
 
 const STAGES = ['signup', 'processing', 'connected', 'rebate', 'wd'];
 const rank = (stage) => STAGES.indexOf(stage);
@@ -282,7 +283,31 @@ const text = (v, max = 60) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, '
  * yang dikenal yang lolos; nomor akun sudah disamarkan oleh server dan
  * disamarkan lagi di sini untuk berjaga-jaga.
  */
-function shapeResult(body) {
+/*
+ * Hasil cek otomatis terakhir per akun pending (WordPress member_snapshot, 16 Des 2026; semua broker, API + robot roster).
+ * Waktu dijadikan kalimat relatif ("sekitar 15 menit lalu") di sini supaya model tidak menghitung jam sendiri.
+ * Tanpa field dari server (WordPress lama), tidak ada yang ditambahkan: jalur lama "dicek otomatis" tetap berlaku.
+ */
+const CHECK_STATES = new Set(['not_found', 'other_partner', 'no_account', 'connected', 'confirm', 'error']);
+const CHECK_GUIDE = 'Bila akun punya hasil_cek, sebut status itu apa adanya beserta dicek_terakhir (sudah berupa waktu relatif, tulis seperti itu), lalu SATU langkah sesuai kasus; jangan menebak penyebab lain. JANGAN meminta member mengabari kalau sudah diajukan/dipindah: sistem mendeteksi sendiri begitu broker menyetujui dan member dapat email "terhubung"; jangan menjanjikan kabar lewat WhatsApp.';
+function checkFields(a, now) {
+  if (a?.status !== 'pending') return {};
+  const state = CHECK_STATES.has(a?.last_check_state) ? a.last_check_state : null;
+  const ago = state ? relativeTime.agoText(a?.last_check_at, { now }) : null;
+  if (!state || !ago) return {};
+  const next = relativeTime.inText(a?.next_check_at, { now });
+  const out = {
+    status_cek: state,
+    hasil_cek: memberWaFunnel.CHECK_STATE_TEXT[state].id,
+    dicek_terakhir: ago,
+    ...(next ? { cek_berikutnya: next } : {}),
+  };
+  // Waktu mentah untuk pesan siap kirim per bahasa (funnel WA); Symbol tidak ikut JSON ke model.
+  out[memberWaFunnel.CHECK_RAW] = { at: Date.parse(a.last_check_at), next: Date.parse(a.next_check_at) || null, now };
+  return out;
+}
+
+function shapeResult(body, { now = Date.now() } = {}) {
   if (!body || typeof body !== 'object' || body.ok !== true) return { status: 'gagal', pesan: `Data member belum terbaca. Jangan menebak. ${SAFE_NEXT}` };
   if (!body.found) {
     // Alasannya (nomor dipakai beberapa member) hanya untuk sistem: field `rahasia` tidak dikirim ke model
@@ -308,6 +333,7 @@ function shapeResult(body) {
     akun: mask(a?.account),
     terhubung_sejak: text(a?.connected_at, 10) || null,
     catatan: text(a?.note, 160) || null,
+    ...checkFields(a, now),
   }));
   const r = m.rebate || {};
   const w = m.wd || {};
@@ -318,7 +344,7 @@ function shapeResult(body) {
   const recorded = accounts.filter((a) => a.akun && (a.status === ACCOUNT_STATUS.pending || a.status === ACCOUNT_STATUS.connected));
   const shaped = {
     status: 'ok',
-    ...(recorded.length ? { arahan_akun: `Akun broker ${[...new Set(recorded.map((a) => a.broker))].join(', ')} SUDAH tercatat. Jawab statusnya dari akun_broker; JANGAN meminta email login atau nomor akun lagi untuk broker itu, jangan mengarahkan ke wizard untuk menambahkannya ulang, dan jangan ajukan_connect untuk broker itu. Processing = dicek otomatis; kalau akunnya sudah pindah IB atau dibuat lewat link Bull Babe, biasanya terhubung sendiri sesudah broker memprosesnya. Jangan menjanjikan menit, jam, atau hari tertentu.` } : {}),
+    ...(recorded.length ? { arahan_akun: `Akun broker ${[...new Set(recorded.map((a) => a.broker))].join(', ')} SUDAH tercatat. Jawab statusnya dari akun_broker; JANGAN meminta email login atau nomor akun lagi untuk broker itu, jangan mengarahkan ke wizard untuk menambahkannya ulang, dan jangan ajukan_connect untuk broker itu. Processing = dicek otomatis; kalau akunnya sudah pindah IB atau dibuat lewat link Bull Babe, biasanya terhubung sendiri sesudah broker memprosesnya. Jangan menjanjikan menit, jam, atau hari tertentu untuk terhubungnya. ${CHECK_GUIDE}` } : {}),
     ...(stage ? { tahap: stage } : {}),
     ...(stage === 'broker_signup' ? { arahan_tahap: 'Akun Bull Babe sudah jadi, akun broker belum dibuat. Jangan sebut Processing; langkahnya daftar akun broker lewat link daftar (satu link), lalu hubungkan.' } : {}),
     ...((stage === 'broker_move' || stage === 'broker_check') && !recorded.length ? { arahan_tahap: 'Member bilang sudah punya akun broker (masih di IB lain / tidak tahu IB-nya). Jangan sebut Processing dan jangan kirim link daftar baru; langkahnya pindah IB (atau cek IB dulu), lalu hubungkan.' } : {}),
@@ -387,6 +413,9 @@ const cache = new Map(); // `${companyId}|${phone}` -> { at, result }
 
 /** Sekali per menit per nomor; kegagalan tidak di-cache. */
 async function check(cfg, { companyId, phone, dataSent = false, statusAsk = true }, opts = {}) {
+  // Simulasi saja (dryRun supervisor): snapshot WordPress buatan menggantikan lookup. Tanpa cache, tanpa panggilan ke server
+  // member; aturan produksi (akun uji/owner tidak dibaca cek_member) tidak berubah.
+  if (opts.snapshot) return withNext(shapeResult(opts.snapshot, { now: opts.now ?? Date.now() }), dataSent, statusAsk);
   if (!phone) return withNext({ status: 'gagal', pesan: `Data member belum terbaca dari chat ini. ${SAFE_NEXT}`, rahasia: 'Nomor chat tidak terbaca (alamat @lid tanpa pemetaan nomor).' }, dataSent, statusAsk);
   const key = `${companyId}|${phone}`;
   const now = Date.now();

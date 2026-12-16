@@ -4513,7 +4513,16 @@ Jawab HANYA satu angka. Jawab 0 kalau pesannya belum cukup menunjukkan topik (mi
       notifyHandoff(companyId, message, text).catch((error) => app.log.warn({ err: error }, 'Pemberitahuan (catatan staf dibuang) gagal'));
       return null;
     }
-    if (!nonCustomerGuard.isStuckLoop({ history, reply: finalized.text, customerText: message.body })) return finalized.text;
+    if (!nonCustomerGuard.isStuckLoop({ history, reply: finalized.text, customerText: message.body })) {
+      // Balasan yang menjanjikan "aku teruskan ke tim": di produksi pengirim (kind ai) memberi tahu nomor tim dan membuat
+      // kartu serah-terima. Simulasi melaporkannya supaya terlihat (16 Des 2026: sim menulis handoff null).
+      if (dry && !dry.handoff && handoffNotice.claimsForward(finalized.text)) {
+        const numbers = canCall('getHandoffNotifyNumbers') ? await database.getHandoffNotifyNumbers(companyId).catch(() => []) : [];
+        dry.handoff = { reason: 'ai_forward_claim', routing: null, task: false, card: true, notifyTeam: numbers.length > 0,
+          ...(numbers.length ? {} : { note: 'Nomor/grup tim (handoff_notify_numbers) belum diisi: pemberitahuan WA dilewati, kartu tetap dibuat.' }) };
+      }
+      return finalized.text;
+    }
     app.log.warn({ companyId, chatId: message.from },
       'AI berputar: tiga tawaran kosong berturut-turut, chat diserahkan ke manusia');
     if (dry) {

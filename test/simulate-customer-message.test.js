@@ -218,3 +218,14 @@ test('simulate-customer: balasan dari model cadangan ditandai fallback tanpa mem
   assert.equal(out.fallback, true);
   assert.doesNotMatch(res.body, /classai|gpt-6-luna/);
 });
+
+test('simulate-customer: balasan "aku teruskan ke tim ya" dilaporkan sebagai serah-terima (produksi: kabar tim + kartu)', async (t) => {
+  const { simulate } = await setup(t, { script: (message) => ({ text: /WD/.test(String(message)) ? 'Soal itu aku teruskan ke tim ya, Kak.' : 'Rebate dibayar tiap Senin, Kak.', model: 'tiruan', usage: {} }) });
+  const out = (await simulate({ text: 'kalau WD saya nyangkut gimana?', chatId: CHAT })).json();
+  assert.match(out.reply, /teruskan ke tim/);
+  assert.equal(out.handoff.reason, 'ai_forward_claim');
+  assert.equal(out.handoff.card, true);
+  assert.equal(typeof out.handoff.notifyTeam, 'boolean');
+  const plain = (await simulate({ text: 'kapan rebate masuk?', chatId: CHAT })).json();
+  assert.equal(plain.handoff, null, 'balasan biasa tanpa serah-terima');
+});

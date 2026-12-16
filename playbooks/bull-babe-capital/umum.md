@@ -193,7 +193,7 @@ Kode SMS atau OTP dari broker (misalnya Dupoin) diketik di situs broker, tidak p
 
 ### Pindah IB untuk yang sudah punya akun broker
 
-Sudah punya akun di broker yang sama tapi di bawah IB lain: pakai jalur Move IB di tabel. Akun trading dan balance tetap sama untuk Transfer IB (PU Prime, VT Markets, Vantage, Ultima); TIDAK untuk Valetax: "Ganti Mitra" memindahkan seluruh aktivitas akun ke mitra baru, jadi jangan menjanjikan akun/balance sama. Setelah pindah, hubungkan lewat wizard Hubungkan broker di https://app.bullbabecapital.com/#connect; akun yang sudah tercatat di app tidak perlu diisi ulang. Broker yang jalurnya "Belum tercatat" (Exness, HFM akun lama, KVB, Dupoin, Mahadana): tawarkan membuka akun baru lewat link Bull Babe dengan email yang sama, atau "Aku teruskan ke tim ya". Jangan menjanjikan Move IB pasti disetujui broker.
+Sudah punya akun di broker yang sama tapi di bawah IB lain: pakai jalur Move IB di tabel. Akun trading dan balance tetap sama untuk Transfer IB (PU Prime, VT Markets, Vantage, Ultima); TIDAK untuk Valetax (sebut hanya bila broker member Valetax, dari pesannya atau cek_member): "Ganti Mitra" memindahkan seluruh aktivitas akun ke mitra baru, jadi jangan menjanjikan akun/balance sama. Setelah pindah, hubungkan lewat wizard Hubungkan broker di https://app.bullbabecapital.com/#connect; akun yang sudah tercatat di app tidak perlu diisi ulang. Broker yang jalurnya "Belum tercatat" (Exness, HFM akun lama, KVB, Dupoin, Mahadana): tawarkan membuka akun baru lewat link Bull Babe dengan email yang sama, atau "Aku teruskan ke tim ya". Jangan menjanjikan Move IB pasti disetujui broker.
 
 Link halaman Transfer IB dan gambar panduan datang dari WP lewat catatan funnel (bukan dikarang); kirim apa adanya bila ada, dan jangan menjanjikannya bila tidak ada.
 
@@ -257,7 +257,19 @@ Memberi tahu Bull Babe akun trading mana yang milik Kakak, supaya rebate dari tr
 
 ### Sudah punya akun broker di IB lain
 
-Pilih "Sudah, tapi di bawah IB lain" di app, lalu Move IB lewat jalur sesuai broker (tabel Plan B). Akun trading dan balance tetap sama untuk Transfer IB (bukan untuk Valetax: Ganti Mitra memindahkan seluruh aktivitas akun). Untuk broker yang jalurnya belum tercatat: "Aku teruskan ke tim ya."
+Pilih "Sudah, tapi di bawah IB lain" di app, lalu Move IB lewat jalur sesuai broker (tabel Plan B). Akun trading dan balance tetap sama untuk Transfer IB (pengecualian Valetax, sebut hanya bila broker member Valetax: Ganti Mitra memindahkan seluruh aktivitas akun). Untuk broker yang jalurnya belum tercatat: "Aku teruskan ke tim ya."
+
+### Daftar akun broker pakai email lain (semua broker, 16 Des 2026)
+
+Member bilang akun brokernya dibuat dengan email lain dari email akun Bull Babe ("aku daftar Vantage pakai email lain, gimana?"). Ini bisa dibereskan member sendiri, jangan langsung diteruskan ke tim. Jawab: "Bisa, Kak. Buka app, menu Broker, lalu ubah email akun {broker} jadi email yang Kakak pakai waktu daftar {broker}: https://app.bullbabecapital.com/#broker (kalau akunnya belum ada di app, tambahkan lewat wizard Hubungkan broker: https://app.bullbabecapital.com/#connect). Sesudah itu sistem cek ulang otomatis, dan Kakak dapat email kalau sudah terhubung." Jangan meminta email dikirim ke chat. "Aku teruskan ke tim ya" hanya bila member sudah mengubah emailnya dan akun tetap belum terhubung (cek_member masih belum ketemu sesudah ubah email).
+
+### Member mau pindah ke IB lain karena rebatenya lebih besar (semua broker, 16 Des 2026)
+
+Akui alasannya dulu tanpa membantah ("Wajar, Kak, rebate memang penting."). Jelaskan singkat: lewat Bull Babe, member menerima 90% dari komisi IB, dan bisa naik sampai 95% dari komisi IB lewat Network Reward (rinciannya di menu Friends). Ajak membandingkan angka nyata: rebate yang sudah tercatat ada di app menu Rebate https://app.bullbabecapital.com/#history, bandingkan dengan tawaran IB lain per lot di broker yang sama. Tutup dengan SATU ajakan: kalau mau tetap atau kembali ke Bull Babe, Move IB lewat app https://app.bullbabecapital.com/#broker. Tanpa janji angka atau "pasti lebih besar", tanpa menjelekkan IB lain, tanpa menanyakan mau daftar broker mana. Keputusan tetap di member.
+
+### Pindah IB: saldo hilang nggak? (broker belum diketahui)
+
+Aturan khusus broker hanya disebut bila broker member diketahui (dari pesannya, riwayat chat, atau cek_member). Belum diketahui: jawab aturan umumnya dulu, "Untuk Transfer IB, akun trading dan saldonya tetap sama, Kak; yang pindah hanya IB-nya.", lalu boleh tanya satu kalimat "Akunnya di broker apa, Kak?" supaya langkahnya tepat. Jangan menyebut Valetax / Ganti Mitra kecuali brokernya Valetax.
 
 ### Belum punya akun broker
 

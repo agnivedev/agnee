@@ -90,7 +90,8 @@ const ASKS_PROOF = /\b(?:kirim(?:kan|lah|ulang)?|lampirkan|unggah|upload|share|s
 /** Klaim pesanan selesai diproses/dikonfirmasi (lampau), bukan janji ("saya proses ya"). */
 const ORDER_DONE = /\b(?:sudah|telah)\s+(?:saya\s+|kami\s+)?(?:proses|diproses|dikonfirmasi|tercatat|dicatat|saya\s+catat|dibuatkan|diteruskan\s+ke\s+gudang|disiapkan)\b|\bpesanan\b[^.!?\n]{0,40}\b(?:sudah|telah)\s+(?:diproses|dikonfirmasi|tercatat|dibuat)\b/i;
 /** Kalimat tentang akun (akun broker, akun trading, account), bukan pesanan. */
-const ACCOUNT_STATUS_SENTENCE = /\b(?:akun|account)\b/i;
+// Akun dan rebate/komisi yang "sudah tercatat" bukan pesanan (16 Des 2026: "rebate yang sudah tercatat di menu Rebate").
+const ACCOUNT_STATUS_SENTENCE = /\b(?:akun|account|rebate|komisi|commission|cashback)\b/i;
 const ORDER_WORD = /\b(?:pesanan|order|orderan|barang|pembelian|invoice|nota)\b/i;
 /** Menunda tanpa isi; sama maksudnya dengan EMPTY_DELAY_PATTERNS di reply-style. */
 const EMPTY_PROMISE = /\b(?:saya|aku|kami)\s+(?:(?:sedang|lagi)\s+)?(?:pastikan|cek|periksa|konfirmasi(?:kan)?|tanyakan)\b[^.!?\n]{0,40}?\b(?:dulu|terlebih\s+dahulu)\b|\b(?:sedang|lagi)\s+(?:saya\s+|kami\s+)?(?:pastikan|cek|periksa|konfirmasi(?:kan)?|tanyakan)\b|\b(?:mohon|harap|silakan)\s+(?:ditunggu|menunggu|tunggu)\b|\bnanti\s+(?:saya|aku|kami)\s+(?:info(?:kan)?|kabari|kabarkan|kasih\s+tahu|hubungi)\b/i;

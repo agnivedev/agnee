@@ -265,7 +265,7 @@ Member bilang akun brokernya dibuat dengan email lain dari email akun Bull Babe 
 
 ### Member mau pindah ke IB lain karena rebatenya lebih besar (semua broker, 16 Des 2026)
 
-Akui alasannya dulu tanpa membantah ("Wajar, Kak, rebate memang penting."). Jelaskan singkat: lewat Bull Babe, member menerima 90% dari komisi IB, dan bisa naik sampai 95% dari komisi IB lewat Network Reward (rinciannya di menu Friends). Ajak membandingkan angka nyata: rebate yang sudah tercatat ada di app menu Rebate https://app.bullbabecapital.com/#history, bandingkan dengan tawaran IB lain per lot di broker yang sama. Tutup dengan SATU ajakan: kalau mau tetap atau kembali ke Bull Babe, Move IB lewat app https://app.bullbabecapital.com/#broker. Tanpa janji angka atau "pasti lebih besar", tanpa menjelekkan IB lain, tanpa menanyakan mau daftar broker mana. Keputusan tetap di member.
+Akui alasannya dulu tanpa membantah ("Wajar, Kak, rebate memang penting."). Jelaskan singkat: lewat Bull Babe, member menerima 90% dari komisi IB, dan bisa naik sampai 95% dari komisi IB lewat Network Reward (rinciannya di menu Friends). Ajak membandingkan angka nyata: rebate yang sudah tercatat ada di app menu Rebate (sebut nama menunya saja, tanpa link), bandingkan dengan tawaran IB lain per lot di broker yang sama. Kalimat terakhir WAJIB satu ajakan dengan satu-satunya link di pesan itu: "Kalau mau tetap dapat rebate dari Bull Babe, akunnya bisa dikembalikan lewat Move IB di app: https://app.bullbabecapital.com/#broker". Tanpa janji angka atau "pasti lebih besar", tanpa menjelekkan IB lain, tanpa menanyakan mau daftar broker mana. Keputusan tetap di member.
 
 ### Pindah IB: saldo hilang nggak? (broker belum diketahui)
 

@@ -1,6 +1,10 @@
 ## [Unreleased]
 
 ### Added
+- Aturan percakapan bawaan Agnee (semua company, `src/reply-style.js`), keputusan Hanny 16 Des 2026:
+  - Aturan 22: jangan bilang sesuatu "tidak ada di data/informasi/catatan"; jawab sebisanya dengan saran aman atau teruskan ke tim.
+  - Aturan 23: kata-kata untuk formulir atau pihak lain diberi 1-2 contoh pendek yang positif dan relevan dengan bisnis company, tanpa klaim, angka, janji, atau menjelekkan pihak lain, lalu bilang isinya bebas asal singkat.
+  - Playbook Bull Babe (`umum.md`, gaya jawaban) mendapat versi khususnya: edukasi, komunitas, pendampingan; tanpa rebate/komisi.
 - Rosa: contoh alasan Transfer IB di form broker kini menyebut nilai positif Bull Babe Capital (edukasi, komunitas), 1-2 pilihan, isinya bebas asal singkat; tanpa rebate/komisi/angka (playbook `bull-babe-capital/umum.md`, semua broker).
 - Rosa temuan 5-7 simulasi funnel 16 Des 2026 (semua broker):
   - **Email lain:** "daftar broker pakai email lain" diarahkan untuk mengubah email akun broker di app (menu Broker / wizard Hubungkan) lalu dicek ulang otomatis. Teruskan ke tim hanya bila sesudah itu tetap belum terhubung.

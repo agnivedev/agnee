@@ -760,6 +760,8 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
   return `${lead} ${samePhrase('id')}Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, tambahkan akunnya di wizard Hubungkan broker kalau belum: ${appLink('id')} ${AUTO_DETECT.id(broker)}`;
 }
 
+/** Pertanyaan berisiko (uang, saldo, dana, WD, keamanan akun): "aku teruskan ke tim" tidak dibuang pagar link. */
+const RISKY_ASK = /\b(?:saldo|balance|dana|duit|uang|modal|wd|withdraw\w*|tarik\s+dana|profit|hilang|aman(?:\s+nggak|\s+gak|\s+ga)?|rugi|loss|equity|posisi\s+terbuka)\b/i;
 const MOVE_TALK = /\b(?:pindah\w*|dipindah\w*|transfer\s+ib|move\s*ib|ganti\s+mitra|mitra\s+saya|change\s+partner|my\s+partner|support|moved?)\b/i;
 
 /**
@@ -785,7 +787,8 @@ function dropNoLinkClaims(text) {
   const lines = String(text || '').split('\n');
   let changed = false;
   const out = lines.map((line) => {
-    const parts = line.match(/[^.!?]+[.!?]*\s*/g) || [line];
+    // Kutip penutup ikut kalimatnya ("... Capital.” Kalau ..."): dulu tanda kutip terbuang bersama kalimat sesudahnya.
+    const parts = line.match(/[^.!?]+[.!?]*["\u201d\u2019'*_]*\s*/g) || [line];
     const kept = parts.filter((p) => !NO_LINK_CLAIM.test(p));
     if (kept.length === parts.length) return line;
     changed = true;
@@ -802,7 +805,10 @@ function ensureGuideLink({ text, required, history = [], customerText = '' } = {
   const out = String(text || '');
   if (!required?.link || !out.trim()) return { text: out, added: false };
   // Broker ini PUNYA link panduan: klaim "belum punya link" / "aku teruskan ke tim" salah dan dibuang (retest …2800, PU Prime).
-  const cleaned = dropNoLinkClaims(out);
+  // Hanya bila member bertanya soal jalur pindah IB dan bukan soal uang/saldo/akun (16 Des 2026: "Aku teruskan ke tim ya"
+  // untuk pertanyaan berisiko adalah jawaban yang benar, dan isian alasan transfer terpotong di tanda kutip).
+  const aboutMove = Boolean(detectPrefill(customerText) || detectFreeMove(customerText)) || MOVE_TALK.test(String(customerText || ''));
+  const cleaned = aboutMove && !RISKY_ASK.test(String(customerText || '')) ? dropNoLinkClaims(out) : out;
   if (cleaned !== out) {
     const r = ensureGuideLink({ text: cleaned || required.message || '', required, history, customerText });
     return { ...r, added: true };

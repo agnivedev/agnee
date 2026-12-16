@@ -160,7 +160,61 @@ function fixValetaxPartnerMenu(text) {
   return { text: out, dropped };
 }
 
+/*
+ * 16 Des 2026 (chat Rosa, semua company): kalimat yang mengaku "belum tercatat di informasiku" / "tidak ada di data saya"
+ * membocorkan cara kerja AI dan tidak menolong customer. Kalimat itu dibuang; sisanya (saran praktis atau "aku teruskan ke
+ * tim") tetap terkirim. Bila tak ada sisa, balasan asli dibiarkan (lebih baik terkirim daripada diam).
+ */
+const NO_DATA_CLAIM = [
+  /\b(?:belum|tidak|nggak|ngga|gak|ga|tak)\s+(?:tercatat|ada|tersedia|termuat|tertulis|kutemukan|saya\s+temukan)\s+(?:di|dalam|pada)\s+(?:informasi|info|data|catatan|sumber|knowledge|pengetahuan|database)\s*(?:ku|saya|aku|kami|yang\s+(?:aku|saya|kami)\s+(?:punya|miliki))?\b/i,
+  /\b(?:informasi|info|data|catatan|pengetahuan)\s*(?:ku|saya|aku|kami|yang\s+(?:aku|saya|kami)\s+(?:punya|miliki))\s+(?:belum|tidak|nggak|gak)\s+(?:mencatat|memuat|mencakup|menyebut|ada|punya)\b/i,
+  /\b(?:di\s+luar|bukan\s+bagian\s+dari)\s+(?:informasi|data|pengetahuan)\s*(?:ku|saya|aku|kami)\b/i,
+  /\b(?:not|isn't|is\s+not)\s+(?:in|part\s+of)\s+my\s+(?:data|information|records|knowledge|notes)\b|\bI\s+(?:don't|do\s+not)\s+have\s+(?:that|this|any)\s+(?:information|info|data)\b/i,
+];
+
+function dropNoDataClaims(text) {
+  const original = String(text || '');
+  if (!NO_DATA_CLAIM.some((re) => re.test(original))) return { text: original, dropped: [] };
+  const dropped = [];
+  const lines = original.split('\n').map((line) => {
+    // Pemecah bersama tidak memotong sesudah kutipan ("... Capital." Alasan ...): dipecah lagi di sini saja.
+    const parts = sentenceSplit.split(line).flatMap((part) => part.split(/(?<=[.!?]["\u201d\u2019'])\s+/));
+    const kept = parts.filter((sentence) => {
+      const hit = NO_DATA_CLAIM.some((re) => re.test(sentence));
+      if (hit) dropped.push({ code: 'no_data_claim', sentence });
+      return !hit;
+    });
+    if (kept.length === parts.length) return line;
+    return kept.length ? kept.join(' ') : null;
+  });
+  const out = lines.filter((line) => line !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return out ? { text: out, dropped } : { text: original, dropped: [] };
+}
+
+/** Em dash (—) diganti koma; tanda pisah pembuka baris jadi "- ". En dash (rentang "5–60") tidak disentuh. */
+function stripEmDash(text) {
+  const original = String(text || '');
+  if (!original.includes('\u2014')) return { text: original, dropped: [] };
+  const out = original
+    .replace(/^[ \t]*\u2014[ \t]*/gm, '- ')
+    .replace(/[ \t]*\u2014[ \t]*(?=[.!?,;:)]|$)/gm, '')
+    .replace(/[ \t]*\u2014+[ \t]*/g, ', ')
+    .replace(/,\s*,/g, ',');
+  return { text: out, dropped: [{ code: 'em_dash', sentence: '' }] };
+}
+
 function finalizeReply(input = {}) {
+  const dash = stripEmDash(input.text);
+  const noData = dropNoDataClaims(dash.text);
+  const pre = [...dash.dropped, ...noData.dropped];
+  if (pre.length) {
+    const res = finalizeInner({ ...input, text: noData.text });
+    return { text: res.text, dropped: [...pre, ...res.dropped] };
+  }
+  return finalizeInner(input);
+}
+
+function finalizeInner(input = {}) {
   const fixed = fixValetaxPartnerMenu(input.text);
   if (!fixed.dropped.length) return finalizeCore(input);
   const res = finalizeCore({ ...input, text: fixed.text });
@@ -210,4 +264,4 @@ function finalizeCore({ text, history = [], departmentNames = [], openQuestion =
   return { text: null, dropped };
 }
 
-module.exports = { finalizeReply, fixValetaxPartnerMenu, OPEN_QUESTION_ACK };
+module.exports = { finalizeReply, fixValetaxPartnerMenu, stripEmDash, dropNoDataClaims, OPEN_QUESTION_ACK };

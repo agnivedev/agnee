@@ -86,7 +86,7 @@ function wizardFields(keyOrName, lang = 'id') {
  * Penyebab umum akun belum terhubung, sama dengan email "belum terhubung" sesudah 72 jam (BB_Notify, 15 Des 2026).
  * Dipakai bila member bertanya kenapa akunnya belum terhubung.
  */
-const NOT_CONNECTED_REASONS_ID = 'Bila member bertanya kenapa akunnya belum terhubung dan cek_member tidak menunjukkan Connected untuk broker itu: jelaskan tiga penyebab yang paling sering (sama dengan email Bull Babe): (1) akun broker belum dibuat lewat link Bull Babe, (2) daftar broker pakai email lain dari email akun Bull Babe, atau (3) akunnya masih di bawah IB lain. Minta member cerita mana yang paling cocok (balas di chat ini), lalu bantu sesuai jawabannya (link daftar, wizard Hubungkan broker, atau langkah pindah IB). Jangan menebak penyebabnya, jangan meminta email/nomor akun dikirim ke chat, dan jangan menjanjikan waktu.';
+const NOT_CONNECTED_REASONS_ID = 'Bila member bertanya kenapa akunnya belum terhubung dan cek_member tidak menunjukkan Connected untuk broker itu: jelaskan tiga penyebab yang paling sering (sama dengan email Bull Babe): (1) akun broker belum dibuat lewat link Bull Babe, (2) daftar broker pakai email lain dari email akun Bull Babe (bisa dibereskan member sendiri: ubah email akun broker di app menu Broker https://app.bullbabecapital.com/#broker, lalu dicek ulang otomatis; teruskan ke tim hanya bila sesudah itu tetap belum terhubung), atau (3) akunnya masih di bawah IB lain. Minta member cerita mana yang paling cocok (balas di chat ini), lalu bantu sesuai jawabannya (link daftar, wizard Hubungkan broker, atau langkah pindah IB). Jangan menebak penyebabnya, jangan meminta email/nomor akun dikirim ke chat, dan jangan menjanjikan waktu.';
 
 /*
  * Panduan pindah IB statis per broker, salinan manifest situs (bullbabe: plugin/bull-babe-fx-elementor/assets/panduan-ib/
@@ -559,6 +559,9 @@ function brokerCheckText({ lang = 'id', name = '', broker = '' } = {}) {
  * Hasil cek otomatis terakhir (cek_member <- WordPress member_snapshot: last_check_state, 16 Des 2026). Semua broker; kalimat
  * untuk customer, tanpa "gagal"/"ditolak". Rosa menyebut status nyata dan waktunya (relatif), bukan menebak.
  */
+/** Menu Broker di web app: ubah email/nomor akun broker; status kembali Pending dan dicek ulang (event account_edited). */
+const SITE_APP_BROKER = 'https://app.bullbabecapital.com/#broker';
+
 /** Kunci properti tersembunyi akun_broker berisi waktu cek mentah ({at, next, now} dalam ms). */
 const CHECK_RAW = Symbol.for('agnee.memberCheckRaw');
 
@@ -597,8 +600,8 @@ function checkNextStep(state, { lang = 'id', broker = '', path = null } = {}) {
   }
   if (state === 'not_found') {
     return en
-      ? `please check that the email you used to open the ${broker} account is the same one you entered in the Connect broker wizard`
-      : `coba cek lagi email yang dipakai waktu daftar ${broker}: harus sama dengan yang diisi di wizard Hubungkan broker`;
+      ? `please check that the email you used to open the ${broker} account is the same one in the app; if not, change the ${broker} account email in the app's Broker menu (${SITE_APP_BROKER}) and it is re-checked automatically`
+      : `coba cek lagi email yang dipakai waktu daftar ${broker}: harus sama dengan yang diisi di app; kalau beda, ubah email akun ${broker} di app menu Broker (${SITE_APP_BROKER}) dan sistem cek ulang otomatis`;
   }
   if (state === 'no_account') return en ? `please finish opening a live trading account in the ${broker} portal` : `selesaikan dulu pembukaan akun trading (live) di portal ${broker}`;
   if (state === 'confirm') return en ? 'please open the confirmation email from Bull Babe and tap the link' : 'buka email konfirmasi dari Bull Babe lalu klik link di dalamnya';

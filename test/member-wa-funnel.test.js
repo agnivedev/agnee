@@ -531,3 +531,10 @@ test('pagar link panduan: "aku teruskan ke tim" untuk pertanyaan uang/non-pindah
   assert.doesNotMatch(move.text, /teruskan ke tim/);
   assert.match(move.text, /“Ingin bergabung\.”/);
 });
+
+test('akun belum ketemu + daftar lewat link: arahkan ubah email di app menu Broker (cek ulang otomatis), bukan langsung ke tim', () => {
+  const t = f.recordedAccountText({ broker: 'Vantage', check: ck('not_found'), path: 'broker_signup' });
+  assert.match(t, /ubah email akun Vantage di app menu Broker \(https:\/\/app\.bullbabecapital\.com\/#broker\) dan sistem cek ulang otomatis/);
+  assert.doesNotMatch(t, /teruskan ke tim/);
+  assert.match(f.contextSection({ lang: 'id', broker: 'vantage', answers: { jalur: 'unknown_ib' }, hasPhone: true }), /ubah email akun broker di app menu Broker/);
+});

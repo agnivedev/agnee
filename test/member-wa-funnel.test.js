@@ -433,3 +433,89 @@ test('anti-dobel: langkah yang sudah dikirim di riwayat (sambutan/AI) memberi ca
   assert.doesNotMatch(note, /pindah IB/);
   assert.deepEqual(f.sentMarkers([{ role: 'assistant', content: 'Buka halaman Transfer IB lalu isi kode IB 36012709' }]), ['move']);
 });
+
+// 16 Des 2026 (uji WA asli Vantage): Rosa menebak "pindah IB dulu ... kabari aku kalau sudah diajukan" padahal robot sudah
+// mencari akunnya 15 menit sebelumnya. Sekarang: status nyata + waktu relatif + satu langkah, sistem mendeteksi sendiri.
+const CK_NOW = Date.parse('2026-12-16T03:26:00Z');
+const ck = (state, extra = {}) => ({ state, at: CK_NOW - 15 * 60000, next: CK_NOW + 15 * 60000, now: CK_NOW, ...extra });
+
+test('akun tercatat + hasil cek: status nyata dan waktunya, satu langkah per kasus, tanpa "kabari aku" (semua broker)', () => {
+  const brokers = Object.values(f.BROKERS).map((b) => b.name);
+  for (const broker of brokers) {
+    const signup = f.recordedAccountText({ name: 'Rina', broker, check: ck('not_found'), path: 'broker_signup' });
+    assert.match(signup, new RegExp(`akun ${broker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} Kakak sudah tercatat di Bull Babe dan belum ketemu di IB Bull Babe \\(terakhir dicek sekitar 15 menit lalu\\)`));
+    assert.match(signup, /cek lagi email yang dipakai waktu daftar/);
+    assert.match(signup, /Pengecekan otomatis berikutnya sekitar 15 menit lagi/);
+    assert.match(signup, /sistem mendeteksi sendiri dan Kakak dapat email/);
+    const move = f.recordedAccountText({ broker, check: ck('not_found'), path: 'broker_move' });
+    assert.match(move, /pindahkan dulu ke IB Bull Babe/);
+    assert.match(move, new RegExp(`Begitu ${broker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} menyetujuinya, sistem mendeteksi sendiri`));
+    for (const t of [signup, move]) {
+      assert.doesNotMatch(t, /kabari|kabarin|lapor|WhatsApp|WA /i, 'tanpa minta dikabari, tanpa janji WA');
+      assert.doesNotMatch(t, /gagal|ditolak/i);
+    }
+  }
+});
+
+test('akun tercatat + hasil cek: tiap state punya langkahnya; EN full English', () => {
+  assert.match(f.recordedAccountText({ broker: 'Valetax', check: ck('other_partner') }), /masih di bawah IB lain.*pindahkan dulu ke IB Bull Babe/s);
+  assert.match(f.recordedAccountText({ broker: 'PU Prime', check: ck('no_account') }), /belum ada akun trading aktif.*selesaikan dulu pembukaan akun trading \(live\) di portal PU Prime/s);
+  assert.match(f.recordedAccountText({ broker: 'Vantage', check: ck('confirm') }), /buka email konfirmasi dari Bull Babe/);
+  const err = f.recordedAccountText({ broker: 'Vantage', check: ck('error') });
+  assert.match(err, /dicoba lagi otomatis/);
+  assert.doesNotMatch(err, /Supaya terhubung/, 'error: tidak ada yang perlu dilakukan member');
+  const kemarin = f.recordedAccountText({ broker: 'Vantage', check: ck('not_found', { at: Date.parse('2026-12-15T13:05:00Z'), next: null }) });
+  assert.match(kemarin, /terakhir dicek kemarin sekitar jam 20/);
+  assert.doesNotMatch(kemarin, /Pengecekan otomatis berikutnya/);
+  const en = f.recordedAccountText({ lang: 'en', name: 'Rina', broker: 'PU Prime', check: ck('not_found'), path: 'broker_check' });
+  assert.match(en, /^Hi Rina, your PU Prime account is recorded at Bull Babe and is not found under the Bull Babe IB yet \(last checked about 15 minutes ago\)\. To connect it, the step is to move it to the Bull Babe IB first\. The next automatic check is in about 15 minutes\. As soon as PU Prime approves it/);
+  assert.doesNotMatch(en, /sekitar|Kakak|let me know/i);
+});
+
+test('recordedAccountFrom membawa waktu cek mentah dari cek_member; tanpa field cek = jalur lama', () => {
+  const mf = require('../src/member-funnel.js');
+  const shaped = mf.shapeResult({ ok: true, found: true, member: { accounts: [{ broker: 'Vantage', status: 'pending', account: 'ri•••@mail.test', last_check_at: '2026-12-16T03:11:00Z', last_check_state: 'not_found', next_check_at: '2026-12-16T03:41:00Z' }] } }, { now: CK_NOW });
+  const rec = f.recordedAccountFrom(shaped, 'vantage');
+  assert.deepEqual(rec.check, { state: 'not_found', at: Date.parse('2026-12-16T03:11:00Z'), next: Date.parse('2026-12-16T03:41:00Z'), now: CK_NOW });
+  const old = f.recordedAccountFrom(mf.shapeResult({ ok: true, found: true, member: { accounts: [{ broker: 'Vantage', status: 'pending', account: 'ri•••@mail.test' }] } }), 'vantage');
+  assert.equal(old.status, 'pending');
+  assert.equal(old.check, undefined);
+});
+
+test('langkah akun tercatat: hasil cek masuk catatan funnel; IB lain -> langkah pindah IB; tanpa "kabari aku"', () => {
+  const state = (path, check) => ({ lang: 'id', broker: 'vantage', firstName: 'Rina', answers: { jalur: path === 'broker_move' ? 'other_ib' : 'new' }, hasPhone: true, recordedAccount: { status: 'pending', akun: 'ri•••@mail.test', check } });
+  const signup = f.nextStep(state('broker_signup', ck('not_found')));
+  assert.equal(signup.key, 'akun_tercatat');
+  assert.match(signup.message, /belum ketemu di IB Bull Babe \(terakhir dicek sekitar 15 menit lalu\)/);
+  assert.match(signup.guidance.join('\n'), /Hasil cek otomatis terakhir untuk Vantage: belum ketemu di IB Bull Babe, terakhir dicek sekitar 15 menit lalu/);
+  assert.match(signup.guidance.join('\n'), /JANGAN menulis "kabari aku kalau sudah diajukan\/dipindah"/);
+  const other = f.nextStep(state('broker_signup', ck('other_partner')));
+  assert.match(other.message, /masih di bawah IB lain/);
+  assert.match(other.message, /Transfer IB\/CPA/);
+  assert.match(other.message, /36012709/);
+  assert.match(other.message, /Begitu Vantage menyetujuinya, sistem mendeteksi sendiri/);
+  for (const s of [signup, other]) assert.doesNotMatch(`${s.message}\n${s.guidance.join('\n')}`, /kabari aku ya|Lalu kabari|let me know|kabari kalau sudah dipindah/i);
+});
+
+test('pesan pindah IB (semua broker yang punya jalur): tidak lagi menutup dengan "kabari aku"', () => {
+  for (const key of Object.keys(f.MOVE_IB)) {
+    if (!f.moveIbRoute(key, 'id')) continue;
+    const id = f.moveIbText({ brokerKey: key, broker: f.BROKERS[key]?.name || key });
+    const en = f.moveIbText({ lang: 'en', brokerKey: key, broker: f.BROKERS[key]?.name || key });
+    assert.doesNotMatch(id, /kabari aku|kabarin aku/i, key);
+    assert.doesNotMatch(en, /let me know/i, key);
+    assert.match(id, /sistem mendeteksi sendiri dan Kakak dapat email/, key);
+    assert.match(en, /our system detects it automatically and you get an email/, key);
+  }
+  const g = f.nextStep({ lang: 'id', broker: 'vantage', answers: { jalur: 'other_ib' }, hasPhone: true }).guidance.join('\n');
+  assert.doesNotMatch(g, /diakhiri satu aksi: kabari/);
+  assert.match(g, /JANGAN meminta member mengabari kalau sudah diajukan\/dipindah/);
+});
+
+test('pagar link panduan: tidak menempel link broker funnel saat member bertanya soal broker lain', () => {
+  const required = { broker: 'vantage', link: 'https://secure.vtg-mkt-apac.com/profile/transfer-ib-affiliate', line: 'Buka halaman Transfer IB di sini: https://secure.vtg-mkt-apac.com/profile/transfer-ib-affiliate' };
+  const text = 'Akun PU Prime Kakak sudah dipindahkan ke IB Bull Babe?';
+  assert.equal(f.ensureGuideLink({ text, required, customerText: 'akun PU Prime saya belum terhubung, kenapa ya?' }).added, false);
+  assert.equal(f.ensureGuideLink({ text: 'Akun Vantage Kakak sudah dipindahkan ke IB Bull Babe?', required, customerText: 'akun Vantage saya belum terhubung' }).added, true);
+  assert.equal(f.ensureGuideLink({ text: 'Akunnya sudah dipindahkan ke IB Bull Babe?', required, customerText: 'kenapa belum terhubung ya' }).added, true, 'tanpa sebut broker: perilaku lama');
+});

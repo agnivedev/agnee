@@ -233,10 +233,25 @@ export function buildMcpServer() {
         text: z.string().min(1).max(4000),
       })).max(40).optional().describe('Earlier turns, oldest first, for a scenario from scratch. Optional.'),
       ignoreRouting: z.boolean().optional().describe('Simulate even when a human holds the chat (live, the AI would stay silent). Default false.'),
+      memberSnapshot: z.object({
+        first_name: z.string().max(60).optional(),
+        stage: z.string().max(30).optional(),
+        accounts: z.array(z.object({
+          broker: z.string().max(40),
+          status: z.enum(['pending', 'connected', 'rejected', 'left']),
+          account: z.string().max(60).optional(),
+          connected_at: z.string().max(20).optional(),
+          note: z.string().max(160).optional(),
+          last_check_at: z.string().max(40).optional().describe('ISO 8601 time of the last automatic check.'),
+          last_check_state: z.string().max(20).optional().describe('connected | confirm | other_partner | not_found | no_account | error'),
+          next_check_at: z.string().max(40).optional().describe('ISO 8601 estimate of the next automatic check.'),
+          check_via: z.string().max(20).optional(),
+        })).max(10).optional(),
+      }).optional().describe('Member funnel companies only, simulation only: a made-up member record (same shape as the member server answer) used instead of the real member lookup, to test broker account status replies without a real member. Requires chatId. Never affects live replies.'),
     }),
     // Tidak mengubah apa pun, tetapi memakai kredit AI; seperti hub_draft_reply hanya ditawarkan ke koneksi berizin tulis.
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  }, async ({ text, chatId, history, ignoreRouting }) => {
+  }, async ({ text, chatId, history, ignoreRouting, memberSnapshot }) => {
     if (!canWrite()) {
       return { isError: true, content: [{ type: 'text', text: 'This connection may only read. Reconnect and allow writing (whatsapp:write) to run simulations, which use AI credits.' }] };
     }
@@ -251,6 +266,7 @@ export function buildMcpServer() {
         ...(chatId ? { chatId } : {}),
         ...(history?.length ? { history } : {}),
         ...(ignoreRouting ? { ignoreRouting: true } : {}),
+        ...(memberSnapshot ? { memberSnapshot } : {}),
       }),
     }));
   });

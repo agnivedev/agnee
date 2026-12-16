@@ -25,6 +25,7 @@ const crypto = require('node:crypto');
  */
 
 const memberGuideImage = require('./member-guide-image.js');
+const relativeTime = require('./relative-time.js');
 
 const TIMEOUT_MS = 8000;
 const ACCOUNT_PATH_MESSAGE_KEYS = ['broker_signup', 'broker_move', 'broker_move_tim', 'broker_check', 'broker_move_hubungkan', 'akun_tercatat'];
@@ -288,6 +289,26 @@ function detectFreeMove(text) {
   return { lang: detectLanguage(raw), path: 'other_ib', broker: best.key, brokerText: BROKERS[best.key].name.slice(0, 40), free: true };
 }
 
+/**
+ * Broker yang disebut di pesan ini (alias >= 3 huruf, sebutan terakhir menang), tanpa syarat kata kerja. Dipakai hanya untuk
+ * menjawab status akun broker itu di giliran ini (16 Des 2026: "akun PU Prime saya belum terhubung" di chat yang tersimpan
+ * sebagai Vantage); broker funnel yang tersimpan tidak diubah.
+ */
+function brokerMentioned(text) {
+  const raw = String(text || '').slice(0, 300);
+  if (!raw.trim()) return null;
+  const t = ` ${normBrokerText(raw)} `;
+  let best = null;
+  for (const [key, b] of Object.entries(BROKERS)) {
+    for (const a of b.aliases) {
+      if (a.length < 3) continue;
+      const i = t.lastIndexOf(` ${normBrokerText(a)} `);
+      if (i >= 0 && (!best || i > best.i)) best = { key, i };
+    }
+  }
+  return best ? best.key : null;
+}
+
 const EN_WORDS = /\b(i|i'm|im|you|your|want|register|account|how|what|please|thanks|thank|hello|yes|no|already|have|my|is|are|the|do|does|can)\b/gi;
 const ID_WORDS = /\b(saya|aku|kak|mau|daftar|akun|bagaimana|gimana|apa|tolong|terima|kasih|sudah|udah|belum|ya|iya|nggak|gak|tidak|bisa|dong|nih|yg|yang)\b/gi;
 
@@ -534,10 +555,73 @@ function brokerCheckText({ lang = 'id', name = '', broker = '' } = {}) {
   return `Halo Kak${first ? ` ${first}` : ''}, makasih udah kabarin. Cara paling cepat ngeceknya: buka web app dan tambahkan akun ${broker} kamu di wizard Hubungkan broker: ${appLink('id')} Isian wizard: ${wizardFields(broker, 'id')}. Sistem mengecek otomatis apakah akunnya sudah di bawah IB Bull Babe; kalau belum, nanti aku kirim langkah pindah IB-nya. Jangan kirim password atau kode OTP ke siapa pun ya.`;
 }
 
+/*
+ * Hasil cek otomatis terakhir (cek_member <- WordPress member_snapshot: last_check_state, 16 Des 2026). Semua broker; kalimat
+ * untuk customer, tanpa "gagal"/"ditolak". Rosa menyebut status nyata dan waktunya (relatif), bukan menebak.
+ */
+/** Kunci properti tersembunyi akun_broker berisi waktu cek mentah ({at, next, now} dalam ms). */
+const CHECK_RAW = Symbol.for('agnee.memberCheckRaw');
+
+const CHECK_STATE_TEXT = {
+  not_found: { id: 'belum ketemu di IB Bull Babe', en: 'not found under the Bull Babe IB yet' },
+  other_partner: { id: 'sudah terbaca di broker, tapi masih di bawah IB lain', en: 'found at the broker, but still under another IB' },
+  no_account: { id: 'emailnya terbaca di broker, tapi belum ada akun trading aktif', en: 'the email is known at the broker, but there is no active trading account yet' },
+  connected: { id: 'sudah terbaca di bawah IB Bull Babe dan sedang diproses', en: 'already found under the Bull Babe IB and being processed' },
+  confirm: { id: 'sudah terbaca di bawah IB Bull Babe, tinggal konfirmasi lewat email dari Bull Babe', en: 'already found under the Bull Babe IB; it only needs the confirmation in the email from Bull Babe' },
+  error: { id: 'pengecekan terakhir belum selesai dan dicoba lagi otomatis', en: 'the last check did not finish and is retried automatically' },
+};
+
+/** Kalimat "sistem mendeteksi sendiri" (pengganti "kabari aku kalau sudah"): WA member tidak dijanjikan, Rosa tidak chat duluan. */
+const AUTO_DETECT = {
+  id: (broker, { move = true } = {}) => move
+    ? `Begitu ${broker} menyetujuinya, sistem mendeteksi sendiri dan Kakak dapat email kalau akunnya sudah terhubung.`
+    : 'Begitu akunnya terbaca di IB Bull Babe, sistem mendeteksi sendiri dan Kakak dapat email kalau akunnya sudah terhubung.',
+  en: (broker, { move = true } = {}) => move
+    ? `As soon as ${broker} approves it, our system detects it automatically and you get an email once the account is connected.`
+    : 'As soon as the account shows up under the Bull Babe IB, our system detects it automatically and you get an email once it is connected.',
+};
+
+/** Langkah "pindahkan ke IB Bull Babe" berlaku untuk hasil cek ini? (akun di IB lain, atau belum ketemu padahal akunnya sudah ada) */
+function checkNeedsMove(state, path) {
+  return state === 'other_partner' || (state === 'not_found' && (path === 'broker_move' || path === 'broker_check'));
+}
+
+/**
+ * Satu langkah sesuai hasil cek terakhir. not_found: jalur member yang menentukan (akun yang sudah ada / di IB lain = pindah IB;
+ * daftar lewat link Bull Babe = cek email yang dipakai daftar). Null = tidak ada yang perlu dilakukan member selain menunggu.
+ */
+function checkNextStep(state, { lang = 'id', broker = '', path = null } = {}) {
+  const en = lang === 'en';
+  if (checkNeedsMove(state, path)) {
+    return en ? `the step is to move it to the Bull Babe IB first` : 'langkahnya pindahkan dulu ke IB Bull Babe';
+  }
+  if (state === 'not_found') {
+    return en
+      ? `please check that the email you used to open the ${broker} account is the same one you entered in the Connect broker wizard`
+      : `coba cek lagi email yang dipakai waktu daftar ${broker}: harus sama dengan yang diisi di wizard Hubungkan broker`;
+  }
+  if (state === 'no_account') return en ? `please finish opening a live trading account in the ${broker} portal` : `selesaikan dulu pembukaan akun trading (live) di portal ${broker}`;
+  if (state === 'confirm') return en ? 'please open the confirmation email from Bull Babe and tap the link' : 'buka email konfirmasi dari Bull Babe lalu klik link di dalamnya';
+  return null;
+}
+
 /** Akun broker ini sudah tercatat di Bull Babe (cek_member): jawab statusnya, tanpa meminta email/nomor akun. */
-function recordedAccountText({ lang = 'id', name = '', broker = '', status = 'pending' } = {}) {
+function recordedAccountText({ lang = 'id', name = '', broker = '', status = 'pending', check = null, path = null } = {}) {
   const first = firstName(name);
   const app = appLink(lang);
+  // Ada hasil cek otomatis terakhir: sebut status nyata + waktunya, satu langkah sesuai kasus, lalu deteksi otomatis.
+  if (status !== 'connected' && check?.state && CHECK_STATE_TEXT[check.state]) {
+    const en = lang === 'en';
+    const what = CHECK_STATE_TEXT[check.state][en ? 'en' : 'id'];
+    const ago = relativeTime.agoText(check.at, { now: check.now, lang });
+    const soon = check.next ? relativeTime.inText(check.next, { now: check.now, lang }) : null;
+    const when = ago ? (en ? ` (last checked ${ago})` : ` (terakhir dicek ${ago})`) : '';
+    const step = checkNextStep(check.state, { lang, broker, path });
+    const next = soon ? (en ? ` The next automatic check is ${soon}.` : ` Pengecekan otomatis berikutnya ${soon}.`) : '';
+    const head = en ? `Hi${first ? ` ${first}` : ''}, your ${broker} account is recorded at Bull Babe and is ${what}${when}.` : `Halo Kak${first ? ` ${first}` : ''}, akun ${broker} Kakak sudah tercatat di Bull Babe dan ${what}${when}.`;
+    const todo = step ? (en ? ` To connect it, ${step}.` : ` Supaya terhubung, ${step}.`) : '';
+    return `${head}${todo}${next} ${AUTO_DETECT[en ? 'en' : 'id'](broker, { move: checkNeedsMove(check.state, path) })}`;
+  }
   if (lang === 'en') {
     return status === 'connected'
       ? `Hi${first ? ` ${first}` : ''}, your ${broker} account is already connected to Bull Babe, so there is nothing to submit again. Just trade as usual; rebate is recorded automatically and shows in the app: ${app}`
@@ -609,7 +693,12 @@ function recordedAccountFrom(result, brokerKey) {
   const connected = mine.find((acct) => /^connected/i.test(String(acct?.status || '')));
   if (connected) return { status: 'connected', akun: connected.akun };
   const pending = mine.find((acct) => /^processing/i.test(String(acct?.status || '')));
-  return pending ? { status: 'pending', akun: pending.akun } : null;
+  if (!pending) return null;
+  // Hasil cek otomatis terakhir dari WordPress (16 Des 2026); tanpa itu jalur lama ("dicek otomatis") yang berlaku.
+  // Waktu mentah disimpan member-funnel sebagai properti tersembunyi (tidak ikut ke model); kalimat relatif dibuat per bahasa.
+  const raw = pending.status_cek && CHECK_STATE_TEXT[pending.status_cek] ? pending[CHECK_RAW] : null;
+  const check = raw?.at ? { state: pending.status_cek, at: raw.at, next: raw.next || null, now: raw.now } : null;
+  return { status: 'pending', akun: pending.akun, ...(check ? { check } : {}) };
 }
 
 /**
@@ -660,7 +749,7 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
         ? `Thanks. I cannot see which IB that ${broker} account is under from here, so to be sure the step is to move it to Bull Babe (if it is already under Bull Babe, you can skip this).`
         : `Hi${first ? ` ${first}` : ''}, got it. Your existing ${broker} account just needs to be moved to the Bull Babe IB.`;
     const help = link ? `Open the ${MOVE_IB[key]?.linkLabel?.en || 'Transfer IB page'} here: ${link}` : `If you get stuck on a step, reply here or ask ${broker} support.`;
-    return `${lead} ${samePhrase('en')}To do it, ${route}.\n\n${help}\n\nOnce it is done, open the web app and follow the Connect broker wizard: ${appLink('en')} Then let me know.`;
+    return `${lead} ${samePhrase('en')}To do it, ${route}.\n\n${help}\n\nOnce it is done, add the account in the Connect broker wizard if you have not yet: ${appLink('en')} ${AUTO_DETECT.en(broker)}`;
   }
   const lead = variant === 'belum'
     ? `Makasih Kak. Dari yang bisa kucek, akun ${broker} itu belum tercatat di bawah IB Bull Babe, jadi perlu dipindah dulu.`
@@ -668,7 +757,7 @@ function moveIbText({ lang = 'id', name = '', brokerKey: key = null, broker = ''
       ? `Makasih Kak. Aku belum bisa lihat akun ${broker} itu ada di bawah IB mana dari sini, jadi biar pasti langkahnya pindahin IB ke Bull Babe (kalau ternyata udah di Bull Babe, langkah ini boleh dilewati).`
       : `Siap Kak${first ? ` ${first}` : ''}, akun ${broker} yang udah kamu punya tinggal dipindah ke IB Bull Babe.`;
   const help = link ? `Buka ${MOVE_IB[key]?.linkLabel?.id || 'halaman Transfer IB'} di sini: ${link}` : `Kalau bingung di salah satu langkah, balas aku di sini atau tanya support ${broker} ya.`;
-  return `${lead} ${samePhrase('id')}Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, buka web app dan ikuti wizard Hubungkan broker di ${appLink('id')} Lalu kabari aku ya.`;
+  return `${lead} ${samePhrase('id')}Caranya: ${route}.\n\n${help}\n\nKalau udah selesai, tambahkan akunnya di wizard Hubungkan broker kalau belum: ${appLink('id')} ${AUTO_DETECT.id(broker)}`;
 }
 
 const MOVE_TALK = /\b(?:pindah\w*|dipindah\w*|transfer\s+ib|move\s*ib|ganti\s+mitra|mitra\s+saya|change\s+partner|my\s+partner|support|moved?)\b/i;
@@ -686,7 +775,7 @@ function requiredGuideLink(state = {}) {
   const link = memberGuideImage.safeLinkUrl(guideAssets(state).link);
   if (!link) return null;
   const label = MOVE_IB[key]?.linkLabel?.[lang] || (lang === 'en' ? 'Transfer IB page' : 'halaman Transfer IB');
-  return { link, line: lang === 'en' ? `Open the ${label} here: ${link}` : `Buka ${label} di sini: ${link}`, message: nextStep(state).message };
+  return { broker: key, link, line: lang === 'en' ? `Open the ${label} here: ${link}` : `Buka ${label} di sini: ${link}`, message: nextStep(state).message };
 }
 
 const NO_LINK_CLAIM = /\b(?:belum|tidak|nggak|gak|ga|tak)\s+(?:punya|ada|memiliki|bisa\s+(?:kasih|kirim|berikan))\s+(?:link|tautan|url)\b|\b(?:link|tautan)\w*\s+(?:langsung\s+)?(?:belum|tidak|nggak|gak)\s+(?:ada|tersedia|punya)\b|\b(?:aku|saya|kami)\s+(?:akan\s+|bisa\s+)?(?:teruskan|sampaikan|forward|oper)\w*\b[^.!?\n]{0,40}\b(?:tim|team|support|staf|staff)\b/i;
@@ -719,6 +808,10 @@ function ensureGuideLink({ text, required, history = [], customerText = '' } = {
     return { ...r, added: true };
   }
   if (out.includes(required.link)) return { text: out, added: false };
+  // Member sedang bertanya soal broker LAIN: link panduan broker funnel tidak ditempel (16 Des 2026: jawaban soal PU Prime
+  // berakhir dengan link Transfer IB Vantage).
+  const spoken = brokerMentioned(customerText);
+  if (required.broker && spoken && spoken !== required.broker) return { text: out, added: false };
   if ((history || []).some((h) => h?.role === 'assistant' && String(h?.content ?? '').includes(required.link))) return { text: out, added: false };
   // Member baru menekan tombol "sudah punya akun X, tapi masih di IB lain" dan pesan siap kirim belum pernah terkirim: pesan itu
   // yang dikirim (kode), bukan tiruan model dari balasan lama di riwayat (retest …2800: "belum kucek langsung / aku teruskan ke tim").
@@ -889,27 +982,46 @@ async function releaseOpenGuide(store, companyId, chatIds, key) {
 const CHAT_CONNECT_LAST_RESORT = 'Hanya bila member sendiri sudah menulis email login brokernya di chat atau bilang tidak bisa membuka wizard (sudah dicoba), dan alat ajukan_connect ada: ajukan dari chat dengan data yang sudah ditulis (nomor akun boleh menyusul bila broker mengizinkan); jangan meminta data tambahan selain yang wajib. Kalau alatnya tidak ada: arahkan ke wizard di app dan "Aku teruskan ke tim ya", jangan menjanjikan "kami cek" tanpa tindak lanjut.';
 
 /** Akun broker sudah tercatat (Processing/Connected): status, tanpa meminta email/nomor; pindah IB bila masih di IB lain. */
-function recordedAccountStep(path, state, { lang, bk, guidance }) {
+function recordedAccountStep(accountPathNow, state, { lang, bk, guidance }) {
   const rec = state.recordedAccount;
   const a = state.answers || {};
+  // Akun ber-nomor membuat accountPath() null; jalur yang diucapkan member (atau tahap WP) tetap menentukan langkahnya.
+  const wpPath = ['broker_move', 'broker_check'].includes(state.wp?.stage) ? state.wp.stage : null;
+  const path = accountPathNow || wpPath || { other_ib: 'broker_move', unknown_ib: 'broker_check' }[a.jalur] || null;
   const connected = rec.status === 'connected';
-  const stillMove = !connected && path === 'broker_move' && a.sudah_pindah_ib !== 'sudah' && moveIbRoute(state.broker, lang);
-  const note = lang === 'en'
-    ? `Your ${bk.name} account is already recorded at Bull Babe, so there is no need to enter it again: once ${bk.name} has processed the IB move, it usually connects by itself.`
-    : `Akun ${bk.name} kamu sudah tercatat di Bull Babe, jadi tidak perlu diisi ulang: sesudah ${bk.name} memproses pindah IB-nya, biasanya terhubung sendiri.`;
+  const check = connected ? null : (rec.check || null);
+  // Pindah IB masih perlu: member bilang di IB lain dan belum pindah, atau cek terakhir melihat akunnya di IB lain / belum ketemu
+  // padahal ia sudah punya akun. Langkah pindah IB broker itu dikirim (akunnya tidak perlu didaftarkan ulang).
+  const moveNeeded = !connected && a.sudah_pindah_ib !== 'sudah' && moveIbRoute(state.broker, lang)
+    && (check ? checkNeedsMove(check.state, path) : path === 'broker_move');
+  const en = lang === 'en';
+  const note = en
+    ? `Your ${bk.name} account is already recorded at Bull Babe, so there is no need to enter it again.`
+    : `Akun ${bk.name} Kakak sudah tercatat di Bull Babe, jadi tidak perlu diisi ulang.`;
+  const status = check
+    ? recordedAccountText({ lang, name: state.firstName, broker: bk.name, status: rec.status, check: { ...check, next: null }, path }).split(/(?<=\.)\s/)[0]
+    : null;
+  const moveSteps = moveNeeded
+    ? moveIbText({ lang, name: state.firstName, brokerKey: state.broker, broker: bk.name, variant: 'move', guideLink: guideAssets(state).link }).replace(/\n\n[^\n]*(?:wizard|Connect broker)[^\n]*$/, '')
+    : null;
+  const message = moveSteps
+    ? [status, moveSteps, `${note} ${AUTO_DETECT[en ? 'en' : 'id'](bk.name, { move: true })}`].filter(Boolean).join('\n\n')
+    : recordedAccountText({ lang, name: state.firstName, broker: bk.name, status: rec.status, check, path });
+  const checkLine = check
+    ? `Hasil cek otomatis terakhir untuk ${bk.name}: ${CHECK_STATE_TEXT[check.state].id}, terakhir dicek ${relativeTime.agoText(check.at, { now: check.now })}${check.next ? `, pengecekan berikutnya ${relativeTime.inText(check.next, { now: check.now })}` : ''}. Sebut status itu apa adanya beserta waktunya (relatif, seperti tertulis; jangan dipertegas jadi jam/menit pasti), lalu SATU langkah sesuai kasus${checkNextStep(check.state, { lang: 'id', broker: bk.name, path }) ? ` (${checkNextStep(check.state, { lang: 'id', broker: bk.name, path })})` : ' (tidak ada yang perlu dilakukan member selain menunggu)'}. Jangan menebak penyebab lain.`
+    : `Jawab statusnya: sudah tercatat dan dicek otomatis; kalau sudah pindah IB atau dibuat lewat link Bull Babe, biasanya terhubung sendiri sesudah broker memprosesnya. Jangan menjanjikan menit, jam, atau hari tertentu, dan jangan bilang sudah Connected.`;
   return {
     key: 'akun_tercatat',
-    message: stillMove
-      ? `${moveIbText({ lang, name: state.firstName, brokerKey: state.broker, broker: bk.name, variant: 'move', guideLink: guideAssets(state).link }).replace(/\n\n[^\n]*(?:wizard|Connect broker)[^\n]*$/, '')}\n\n${note}`
-      : recordedAccountText({ lang, name: state.firstName, broker: bk.name, status: rec.status }),
+    message,
     guidance: [
       ...guidance,
       `Akun ${bk.name} member ini SUDAH tercatat di Bull Babe (cek_member: ${connected ? 'Connected' : 'Processing, dicek otomatis'}${rec.akun ? `, ${rec.akun}` : ''}). JANGAN meminta email login broker atau nomor akun trading, JANGAN mengarahkan ke wizard untuk menambahkannya lagi, dan JANGAN memanggil ajukan_connect untuk ${bk.name}.`,
       connected
         ? 'Jawab bahwa akunnya sudah Connected; lanjutkan ke langkah berikutnya (trading seperti biasa, rebate tercatat otomatis).'
-        : `Jawab statusnya: sudah tercatat dan dicek otomatis; kalau sudah pindah IB atau dibuat lewat link Bull Babe, biasanya terhubung sendiri sesudah broker memprosesnya. Jangan menjanjikan menit, jam, atau hari tertentu, dan jangan bilang sudah Connected.${stillMove ? ` Member bilang akunnya masih di IB lain: langkah pindah IB ${bk.name} di pesan di atas tetap dikirim (akunnya tidak perlu didaftarkan ulang).` : ''}`,
+        : `${checkLine}${moveNeeded ? ` Langkah pindah IB ${bk.name} di pesan di atas dikirim (akunnya tidak perlu didaftarkan ulang).` : ''}`,
+      connected ? '' : 'JANGAN menulis "kabari aku kalau sudah diajukan/dipindah": sistem mendeteksi sendiri begitu broker menyetujui dan member dapat email "terhubung". Jangan menjanjikan kabar lewat WhatsApp.',
       'Kalau pesan itu sudah terkirim di chat ini, jangan kirim ulang: jawab pertanyaan member singkat sesuai status di atas.',
-    ],
+    ].filter(Boolean),
   };
 }
 
@@ -941,7 +1053,7 @@ function existingAccountStep(path, state, { lang, bk, guidance }) {
       guidance: [
         ...common,
         route
-          ? `Balasan di tahap ini: langkah pindah IB ${bk.name} dari pesan di atas (kirim apa adanya, tanpa tambahan pertanyaan), diakhiri satu aksi: kabari kalau sudah dipindah. Sesudah member bilang sudah dipindah, panggil catat_funnel sudah_pindah_ib=sudah.`
+          ? `Balasan di tahap ini: langkah pindah IB ${bk.name} dari pesan di atas (kirim apa adanya, tanpa tambahan pertanyaan). JANGAN meminta member mengabari kalau sudah diajukan/dipindah: sistem mendeteksi sendiri (API broker atau robot) begitu broker menyetujui, dan member dapat email \"terhubung\"; jangan menjanjikan kabar lewat WhatsApp. Bila member sendiri bilang sudah dipindah, panggil catat_funnel sudah_pindah_ib=sudah.`
           : `Jalur pindah IB ${bk.name} BELUM tercatat: katakan jujur bahwa kamu teruskan ke tim dan arahkan member menambahkan akunnya di wizard Hubungkan broker (pesan di atas), jangan meminta email/nomor akun dikirim ke chat, jangan mengarang jalur, jangan menawarkan link daftar baru kecuali member sendiri minta akun baru.`,
         key === 'valetax'
           ? `${bk.name}: tulis menu persis "Ganti Mitra" seperti di pesan di atas. JANGAN menulis "Tetapkan Akun" (itu membuat akun trading BARU, bukan pindah IB) dan JANGAN menjanjikan "akun/balance tetap sama": Ganti Mitra memindahkan seluruh aktivitas akun ke mitra baru. Kalimat "Akun trading dan balance tetap sama" dari contoh/tabel playbook TIDAK berlaku untuk ${bk.name}.`
@@ -1354,7 +1466,7 @@ const GUIDE = [
 module.exports = {
   BROKERS, SITE, brokerKey, goLink, detectPrefill, detectFreeMove, detectLanguage, detectLanguageConfident,
   ANSWER_VALUES, PRE_CONNECT, QUESTION, SIMULATION, RISK, nextStep, guidanceFor, contextSection,
-  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, claimOpenGuide, releaseOpenGuide, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, recordedAccountText, recordedAccountFrom, wizardFields, brokerOf, NOT_CONNECTED_REASONS_ID, sentMarkers, repeatNote, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
+  WP_STAGES, ACCOUNT_PATH_STAGES, wpStageInfo, accountPath, MOVE_IB, moveIbRoute, moveIbText, guideImagePlan, welcomeOpenGuidePlan, claimOpenGuide, releaseOpenGuide, topicImagePlans, topicLinks, topicNote, TOPIC_TRIGGERS, TOPIC_MARKER, guideAssets, STATIC_GUIDES, STATIC_OPEN_GUIDES, openGuideImages, appLink, withAppLink, APP_NOTE, APP_LOGIN, LINK_RULE_ID, DEPOSIT_RULE_ID, moveDoneText, brokerCheckText, brokerCheckMissingText, recordedAccountText, recordedAccountFrom, wizardFields, brokerOf, NOT_CONNECTED_REASONS_ID, CHECK_STATE_TEXT, CHECK_RAW, brokerMentioned, AUTO_DETECT, checkNextStep, checkNeedsMove, sentMarkers, repeatNote, extractCheckData, brokerCheckPlan, decideIbStatus, brokerSignupMode, brokerSignupUrl, brokerSignupText, APP_CONNECT, CONNECT_VIDEO, sendEventDetail,
   cleanAnswers, preambleFor, EDUCATION, toolSpec, GUIDE,
   requiredGuideLink, ensureGuideLink, brokerFromChat, brokerFromPrefill, PER_BROKER_ANSWERS, chatStartedData, readConfig, enabledFor, eventsReady, createReady, sign, postSigned, sendEvent, qualifiedData, preConnectComplete, EVENT_TYPES,
 };

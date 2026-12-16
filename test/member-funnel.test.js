@@ -321,3 +321,46 @@ test('SAFE_NEXT tidak lagi menyuruh minta email/nomor akun lewat chat', () => {
   assert.match(mf.SAFE_NEXT, /^Jangan meminta email login broker atau nomor akun trading lewat chat/);
   assert.doesNotMatch(mf.SAFE_NEXT, /kirim(kan)? email/i);
 });
+
+// 16 Des 2026: cek_member membawa hasil cek otomatis terakhir (WordPress member_snapshot) supaya Rosa menyebut status nyata.
+const CHECK_NOW = Date.parse('2026-12-16T03:26:00Z');
+const CHECK_BODY = { ok: true, found: true, member: { first_name: 'Rina', accounts: [
+  { broker: 'Vantage', status: 'pending', account: 'ri•••@mail.test', last_check_at: '2026-12-16T03:11:00+00:00', last_check_state: 'not_found', next_check_at: '2026-12-16T03:41:00+00:00', check_via: 'robot' },
+  { broker: 'PU Prime', status: 'pending', account: '4321', last_check_at: '2026-12-16T03:20:00+00:00', last_check_state: 'aneh' },
+  { broker: 'Valetax', status: 'connected', account: '9876', connected_at: '2026-12-01', last_check_at: '2026-12-16T03:20:00+00:00', last_check_state: 'connected' },
+  { broker: 'HFM', status: 'pending', account: '1111', last_check_at: '', last_check_state: '' },
+], rebate: {}, wd: {} } };
+
+test('shapeResult: hasil cek terakhir jadi kalimat aman + waktu relatif; waktu mentah tidak ikut JSON ke model', () => {
+  const out = mf.shapeResult(CHECK_BODY, { now: CHECK_NOW });
+  const [vantage, puprime, valetax, hfm] = out.akun_broker;
+  assert.equal(vantage.status_cek, 'not_found');
+  assert.equal(vantage.hasil_cek, 'belum ketemu di IB Bull Babe');
+  assert.equal(vantage.dicek_terakhir, 'sekitar 15 menit lalu');
+  assert.equal(vantage.cek_berikutnya, 'sekitar 15 menit lagi');
+  assert.equal(puprime.status_cek, undefined, 'state tak dikenal dibuang');
+  assert.equal(valetax.status_cek, undefined, 'akun connected tanpa field cek');
+  assert.equal(hfm.dicek_terakhir, undefined, 'belum pernah dicek: tanpa field');
+  const json = JSON.stringify(out);
+  assert.doesNotMatch(json, /2026-12-16T03:11|last_check|check_via|robot/);
+  assert.match(out.arahan_akun, /hasil_cek/);
+  assert.match(out.arahan_akun, /JANGAN meminta member mengabari kalau sudah diajukan/);
+});
+
+test('shapeResult: WordPress lama tanpa field cek = jawaban lama apa adanya', () => {
+  const out = mf.shapeResult({ ok: true, found: true, member: { accounts: [{ broker: 'Vantage', status: 'pending', account: 'ri•••@mail.test' }] } });
+  assert.deepEqual(Object.keys(out.akun_broker[0]).sort(), ['akun', 'broker', 'catatan', 'status', 'terhubung_sejak']);
+});
+
+test('check: snapshot buatan (simulasi) menggantikan lookup tanpa memanggil server, tanpa cache, tanpa nomor', async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; return { ok: true, json: async () => ({ ok: true, found: false }) }; };
+  const cfg = { url: 'https://bb.test/agnee/member', secret: 's' };
+  const fake = await mf.check(cfg, { companyId: 'c-snap', phone: '' }, { snapshot: CHECK_BODY, now: CHECK_NOW, fetchImpl });
+  assert.equal(fake.status, 'ok');
+  assert.equal(fake.akun_broker[0].dicek_terakhir, 'sekitar 15 menit lalu');
+  assert.equal(calls, 0);
+  const real = await mf.check(cfg, { companyId: 'c-snap', phone: '628111' }, { fetchImpl });
+  assert.equal(real.status, 'tidak_ditemukan', 'lookup asli sesudahnya tidak memakai snapshot (tidak di-cache)');
+  assert.equal(calls, 1);
+});

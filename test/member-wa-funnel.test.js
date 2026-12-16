@@ -519,3 +519,15 @@ test('pagar link panduan: tidak menempel link broker funnel saat member bertanya
   assert.equal(f.ensureGuideLink({ text: 'Akun Vantage Kakak sudah dipindahkan ke IB Bull Babe?', required, customerText: 'akun Vantage saya belum terhubung' }).added, true);
   assert.equal(f.ensureGuideLink({ text: 'Akunnya sudah dipindahkan ke IB Bull Babe?', required, customerText: 'kenapa belum terhubung ya' }).added, true, 'tanpa sebut broker: perilaku lama');
 });
+
+test('pagar link panduan: "aku teruskan ke tim" untuk pertanyaan uang/non-pindah tidak dibuang; kutip penutup utuh', () => {
+  const required = { broker: 'vantage', link: 'https://secure.vtg-mkt-apac.com/profile/transfer-ib-affiliate', line: 'Buka halaman Transfer IB di sini: https://secure.vtg-mkt-apac.com/profile/transfer-ib-affiliate' };
+  const money = f.ensureGuideLink({ text: 'Soal saldo setelah transfer IB, aku teruskan ke tim ya.', required, customerText: 'kalau transfer IB, saldo saya hilang nggak?' });
+  assert.match(money.text, /aku teruskan ke tim ya/);
+  const reason = 'Isi dengan: “Ingin bergabung dengan komunitas dan layanan IB Bull Babe Capital.” Kalau kolomnya lain, aku teruskan ke tim ya.';
+  assert.match(f.ensureGuideLink({ text: reason, required, customerText: 'Bukan alasan transfer di web vantage diisi apa' }).text, /Capital\.”/);
+  // Pertanyaan jalur pindah IB: klaim "teruskan ke tim" tetap dibuang dan kutipan tetap utuh.
+  const move = f.ensureGuideLink({ text: 'Caranya: tulis alasan “Ingin bergabung.” Kalau menunya tidak ketemu, aku teruskan ke tim ya.', required, customerText: 'akun vantage saya nyangkut di ib lain' });
+  assert.doesNotMatch(move.text, /teruskan ke tim/);
+  assert.match(move.text, /“Ingin bergabung\.”/);
+});
